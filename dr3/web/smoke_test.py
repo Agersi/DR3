@@ -4486,6 +4486,63 @@ def main() -> int:
           _penalty_ms({'penalties_ms': 'garbage', 'repair_penalty_ms': 123}) == 123
           and _penalty_ms(None) == 0, '')
 
+    # ── Docs & client-script consistency ─────────────────
+    # The install page's manual-setup panel, the bundled player scripts and
+    # the README build section must stay in sync with the client sources.
+    # Values are parsed from source files (no dr3_app import - tkinter) so
+    # this runs on headless CI too. When any of these drifts, update docs +
+    # scripts + source together.
+    _dr3_src = (HERE.parent / 'dr3_app.py').read_text(encoding='utf-8')
+    _m_begin = re.search(r'^HOSTS_BEGIN\s*=\s*(.+)$', _dr3_src, re.M)
+    _m_end = re.search(r'^HOSTS_END\s*=\s*(.+)$', _dr3_src, re.M)
+    _m_dom = re.search(r'^REDIRECT_DOMAINS\s*=\s*\[(.*?)\]', _dr3_src, re.M | re.S)
+    check('docs: dr3_app.py exposes hosts markers + redirect domains',
+          bool(_m_begin and _m_end and _m_dom), '')
+    if _m_begin and _m_end and _m_dom:
+        _app_begin = _m_begin.group(1).strip()
+        _app_end = _m_end.group(1).strip()
+        _app_domains = re.findall(r'"([^"]+)"', _m_dom.group(1))
+
+        _scripts = HERE.parent / 'scripts'
+        _setup_ps1 = (_scripts / 'setup_windows_redirect.ps1').read_text(encoding='utf-8')
+        _remove_ps1 = (_scripts / 'remove_windows_redirect.ps1').read_text(encoding='utf-8')
+        _cert_ps1 = (_scripts / 'install_dev_cert.ps1').read_text(encoding='utf-8')
+
+        check('docs: setup ps1 uses the app hosts markers',
+              _app_begin in _setup_ps1 and _app_end in _setup_ps1, '')
+        _m_psdom = re.search(r'\$domains\s*=\s*@\s*\((.*?)\)', _setup_ps1, re.S)
+        check('docs: setup ps1 redirect domains match dr3_app.REDIRECT_DOMAINS',
+              bool(_m_psdom) and re.findall(r'"([^"]+)"', _m_psdom.group(1)) == _app_domains,
+              str(re.findall(r'"([^"]+)"', _m_psdom.group(1)) if _m_psdom else 'no $domains block'))
+        check('docs: remove ps1 strips current + legacy hosts blocks',
+              _app_begin in _remove_ps1 and _app_end in _remove_ps1
+              and '# BEGIN DR2 COMMUNITY SERVER' in _remove_ps1, '')
+        check('docs: cert ps1 trusts the app cert path into the machine Root store',
+              'DR3\\certs\\dr2server-cert.pem' in _cert_ps1
+              and 'Cert:\\LocalMachine\\Root' in _cert_ps1, '')
+
+        _install_html = client.get('/install').get_data(as_text=True)
+        check('docs: install manual panel points at the app cert dir + scripts',
+              '%APPDATA%\\DR3\\certs' in _install_html
+              and 'dr2server-cert.pem' in _install_html
+              and 'scripts\\setup_windows_redirect.ps1' in _install_html
+              and 'scripts\\install_dev_cert.ps1' in _install_html
+              and 'scripts\\remove_windows_redirect.ps1' in _install_html, '')
+        check('docs: install manual panel no longer references removed cert script / headless run',
+              'generate_dev_cert.py' not in _install_html
+              and 'runtime\\certs' not in _install_html
+              and 'dr2server.httpd' not in _install_html, '')
+
+    _readme = (HERE.parent.parent / 'README.md').read_text(encoding='utf-8')
+    _build_src = (HERE.parent / 'build_exe.py').read_text(encoding='utf-8')
+    _m_buildsec = re.search(r'^## Building the client exe\n(.*?)(?=^## |\Z)', _readme, re.M | re.S)
+    _m_req = re.search(r'pip install [A-Za-z0-9_ -]+', _build_src)
+    check('docs: README build section matches build_exe.py requirements + output',
+          bool(_m_buildsec and _m_req)
+          and _m_req.group(0) in _m_buildsec.group(1)
+          and 'dist/DR3-windows.zip' in _m_buildsec.group(1),
+          f'req={_m_req.group(0) if _m_req else None}')
+
     print()
     if failures:
         print(f'{len(failures)} FAILURES: {failures}')

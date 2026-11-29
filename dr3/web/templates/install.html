@@ -71,15 +71,17 @@
      Everything below lives inside the extracted <code>DR3</code> folder.</p>
   <ol class="steps">
     <li><strong>Redirect the game's online domains</strong> to your PC.
-        Run as administrator:
+        Run this (it asks for admin rights):
         <pre><code>powershell -ExecutionPolicy Bypass -File scripts\setup_windows_redirect.ps1</code></pre>
         This adds a marked block to <code>C:\Windows\System32\drivers\etc\hosts</code>
         pointing the game's EgoNet domains at 127.0.0.1.</li>
-    <li><strong>Generate and trust a local TLS certificate:</strong>
-        <pre><code>python scripts\generate_dev_cert.py --cert runtime\certs\dr2server-cert.pem --key runtime\certs\dr2server-key.pem
-powershell -ExecutionPolicy Bypass -File scripts\install_dev_cert.ps1</code></pre></li>
-    <li><strong>Run the server headless:</strong>
-        <pre><code>python -m dr2server.httpd --data-dir data --ssl-cert runtime\certs\dr2server-cert.pem --ssl-key runtime\certs\dr2server-key.pem --api-url https://byagersi.com/rally --api-token dr3_...</code></pre></li>
+    <li><strong>Generate the local TLS certificate:</strong> open DR3 and press
+        <strong>START</strong> — with Easy Setup off it skips the admin prompt and just
+        (re)generates the certificate in <code>%APPDATA%\DR3\certs</code>.</li>
+    <li><strong>Trust the certificate:</strong> run this (it asks for admin rights):
+        <pre><code>powershell -ExecutionPolicy Bypass -File scripts\install_dev_cert.ps1</code></pre>
+        It installs <code>%APPDATA%\DR3\certs\dr2server-cert.pem</code> into the Windows
+        machine Root store, so DiRT Rally 2.0 trusts the local server.</li>
   </ol>
   <p class="meta">To undo the redirect later:
     <code>powershell -ExecutionPolicy Bypass -File scripts\remove_windows_redirect.ps1</code></p>

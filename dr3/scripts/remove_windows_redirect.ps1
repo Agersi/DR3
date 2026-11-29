@@ -24,8 +24,6 @@ if (-not (Test-IsAdministrator)) {
 }
 
 $hostsPath = Join-Path $env:WINDIR "System32\drivers\etc\hosts"
-$beginMarker = "# BEGIN DR2 COMMUNITY SERVER"
-$endMarker = "# END DR2 COMMUNITY SERVER"
 
 if (-not (Test-Path $hostsPath)) {
     Write-Host "Hosts file not found."
@@ -36,10 +34,12 @@ $existing = Get-Content -LiteralPath $hostsPath -Raw
 if ($null -eq $existing) {
     $existing = ""
 }
-$escapedBegin = [regex]::Escape($beginMarker)
-$escapedEnd = [regex]::Escape($endMarker)
-$pattern = "(?ms)^$escapedBegin\r?\n.*?^$escapedEnd\r?\n?"
-$cleaned = [regex]::Replace($existing, $pattern, "")
+# Remove our current block plus the legacy pre-rename block.
+$cleaned = $existing
+foreach ($pair in @(@("# BEGIN DR3", "# END DR3"), @("# BEGIN DR2 COMMUNITY SERVER", "# END DR2 COMMUNITY SERVER"))) {
+    $pattern = "(?ms)^" + [regex]::Escape($pair[0]) + "\r?\n.*?^" + [regex]::Escape($pair[1]) + "\r?\n?"
+    $cleaned = [regex]::Replace($cleaned, $pattern, "")
+}
 $cleaned = $cleaned.TrimEnd("`r", "`n")
 
 if ([string]::IsNullOrWhiteSpace($cleaned)) {
