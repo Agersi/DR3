@@ -126,6 +126,34 @@ def _stage_position(event: dict, event_index, stage_index):
     return sum(layout[:ei]) + si
 
 
+def _submission_leg_class(event: dict, pos, event_index) -> str:
+    """Vehicle-class label the dispatcher served for the driven leg.
+
+    A Rally Season gives every rally its own class while the top-level
+    ``Event.car_class`` only carries the first leg's — so resolve the leg
+    from the payload's ``event_index`` (the dispatcher sends the sub-event
+    index) and, when absent, from the flat stage position. Falls back to the
+    top-level value for legacy single-stage events."""
+    legs = event.get('events') or []
+    layout = champ_stage_layout(event)
+    idx = None
+    ei = _as_int(event_index or 0)
+    if ei is not None and ei > 0 and ei < len(legs):
+        idx = ei
+    elif pos is not None and layout:
+        acc = 0
+        for i, count in enumerate(layout):
+            if pos < acc + count:
+                idx = i
+                break
+            acc += count
+    if idx is not None and idx < len(legs):
+        cls = legs[idx].get('car_class') or ''
+        if cls:
+            return cls
+    return event.get('car_class') or ''
+
+
 def _submission_window_ok(event: dict) -> bool:
     """Active flag + start/end window, with a clock-skew grace on both ends."""
     now = utcnow()
@@ -865,8 +893,10 @@ def api_game_stage_complete():
     # challenge requirement, same mapping the dispatcher serves); a submission
     # claiming another class can only come from a tampered local server.
     # Compare by VehicleClassId — the event carries the builder label, the
-    # vehicle its enum id; an unresolvable label skips the check.
-    car_class = event.get('car_class') or ''
+    # vehicle its enum id; an unresolvable label skips the check. Season
+    # championships serve the ACTIVE leg's class (each rally may differ), so
+    # validate against the driven leg, not the top-level first-leg value.
+    car_class = _submission_leg_class(event, pos, data.get('event_index', 0))
     if car_class and vid is not None:
         want_id = vehicle_class_id_for_label(car_class)
         try:

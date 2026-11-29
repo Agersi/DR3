@@ -4360,6 +4360,63 @@ def main() -> int:
           r.status_code == 403
           and (r.get_json() or {}).get('error') == 'vehicle class does not match the event',
           str(r.get_json()))
+    # Season mode: each leg may carry its own class and the dispatcher serves
+    # the driven leg's, so the check must use that leg — not the top-level
+    # first-leg class (regression for per-leg season classes).
+    with app.app_context():
+        _sleg0 = {
+            'location': 'Lydden Hill', 'car_class': 'H2 (RWD)', 'surface': 'Gravel',
+            'duration': {'days': 2, 'hours': 0, 'mins': 0}, 'stages': [_hs, dict(_hs)],
+        }
+        _sleg1 = {
+            'location': 'Lydden Hill', 'car_class': 'H1 FWD', 'surface': 'Gravel',
+            'duration': {'days': 2, 'hours': 0, 'mins': 0}, 'stages': [_hs, dict(_hs)],
+        }
+        db.session.add(_Ev(
+            id='smoke-season-class', schema_version=2, name='Season Class Event',
+            type='daily', location='Lydden Hill', car_class='H2 (RWD)',
+            surface='Gravel', conditions='Wet',
+            stages_json=json.dumps([_hs, dict(_hs)]),
+            settings_json=json.dumps({'mode': 'season'}),
+            legs_json=json.dumps([dict(_sleg0), dict(_sleg1)]),
+            start_time=_now - _td(hours=48), end_time=_now + _td(hours=2),
+            active=True, featured=False, club_id=None, system=False))
+        db.session.commit()
+    # Leg 1 is H1 FWD: vid 385 (Mini, H1 FWD) matches the driven leg even
+    # though the top-level class is H2 (RWD) — must be accepted.
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': 'smoke-season-class', 'username': 'smokedriver',
+        'stage_index': 0, 'event_index': 1, 'time_ms': 234567, 'vehicle_id': 385,
+    })
+    check('harden W1: season leg class matches driven leg (accepted)',
+          r.status_code == 200 and (r.get_json() or {}).get('ok') is True,
+          str(r.get_json()))
+    # Same leg with an H2 RWD car (vid 399) — mismatch against the driven leg.
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': 'smoke-season-class', 'username': 'smokedriver',
+        'stage_index': 0, 'event_index': 1, 'time_ms': 234567, 'vehicle_id': 399,
+    })
+    check('harden W1: season leg wrong-class vehicle rejected (403)',
+          r.status_code == 403
+          and (r.get_json() or {}).get('error') == 'vehicle class does not match the event',
+          str(r.get_json()))
+    # Leaderboard pre-persist path: event_index=0 with a FLAT index into leg 1.
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': 'smoke-season-class', 'username': 'smokedriver',
+        'stage_index': 2, 'event_index': 0, 'time_ms': 345678, 'vehicle_id': 385,
+    })
+    check('harden W1: flat-index pre-persist resolves leg class (accepted)',
+          r.status_code == 200 and (r.get_json() or {}).get('ok') is True,
+          str(r.get_json()))
+    # The accepted submissions above persist Result/StageRun rows that would
+    # leak into the home recent-times pins — wipe the fixture's data.
+    from app.models import ClubStageState as _CSS, Result as _Res, StageRun as _SR
+    with app.app_context():
+        for _m in (_SR, _Res, _CSS):
+            db.session.query(_m).filter(_m.event_id == 'smoke-season-class') \
+                .delete(synchronize_session=False)
+        db.session.delete(db.session.get(_Ev, 'smoke-season-class'))
+        db.session.commit()
 
     # W3: private-club events hidden from non-members.
     r = client.get('/api/game/leaderboard/smoke-harden-private', headers=headers)

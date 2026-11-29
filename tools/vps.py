@@ -63,12 +63,19 @@ class Vps:
         rc = stdout.channel.recv_exit_status()
         return rc, out, err
 
+    @staticmethod
+    def _shell_wrap(cmd):
+        # Wrap so sudo escalates the WHOLE command string (pipes, ; chains),
+        # not just its first word.
+        return "sh -c " + "'" + cmd.replace("'", "'\\''") + "'"
+
     def sudo(self, cmd, timeout=120):
+        wrapped = self._shell_wrap(cmd)
         rc, out, err = self.run("sudo -n true", 30)
         if rc == 0:
-            return self.run("sudo " + cmd, timeout)
+            return self.run("sudo " + wrapped, timeout)
         chan = self.client.get_transport().open_session()
-        chan.exec_command("sudo -S " + cmd)
+        chan.exec_command("sudo -S " + wrapped)
         chan.sendall((self.password + "\n").encode())
         chan.shutdown_write()
         out_b, err_b = b"", b""
