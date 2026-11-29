@@ -74,6 +74,10 @@ jobs:
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           umask 077
+          if ! printf '%s' "$VPS_SSH_HOST" | grep -Eq '^[a-z0-9]+@[0-9.]+$'; then
+            echo "ERROR: VPS_SSH_HOST malformed (len=${#VPS_SSH_HOST}) - re-set the repo secret" >&2
+            exit 1
+          fi
           printf '%s\n' "$VPS_SSH_KEY" > /tmp/vps_key
           printf '%s\n' "$VPS_KNOWN_HOSTS" > /tmp/vps_known_hosts
           chmod 600 /tmp/vps_key
