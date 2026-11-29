@@ -1623,6 +1623,27 @@ def main() -> int:
               r.status_code == 200 and j.get('version') == '9.9.9'
               and str(j.get('download_url', '')).endswith('/download/DR3-windows.zip'),
               str(j))
+        # The Linux build is only advertised while a binary is actually
+        # published next to VERSION.txt.
+        linux_bin = ver_file.parent / 'DR3-linux-x86_64'
+        had_linux = linux_bin.is_file()
+        saved_linux = linux_bin.read_bytes() if had_linux else None
+        try:
+            if had_linux:
+                linux_bin.unlink()
+            j2 = client.get('/api/client-version').get_json() or {}
+            check('client-version omits the Linux link while no build is published',
+                  'download_url_linux' not in j2, str(j2))
+            linux_bin.write_bytes(b'\x7fELF smoke-test dummy')
+            j3 = client.get('/api/client-version').get_json() or {}
+            check('client-version advertises the Linux build when present',
+                  str(j3.get('download_url_linux', ''))
+                  .endswith('/download/DR3-linux-x86_64'), str(j3))
+        finally:
+            if had_linux:
+                linux_bin.write_bytes(saved_linux)
+            elif linux_bin.is_file():
+                linux_bin.unlink()
     finally:
         if had_ver:
             ver_file.write_text(saved_ver, encoding='utf-8')
@@ -4521,6 +4542,23 @@ def main() -> int:
               'DR3\\certs\\dr2server-cert.pem' in _cert_ps1
               and 'Cert:\\LocalMachine\\Root' in _cert_ps1, '')
 
+        _setup_sh = (_scripts / 'setup_linux_redirect.sh').read_text(encoding='utf-8')
+        _remove_sh = (_scripts / 'remove_linux_redirect.sh').read_text(encoding='utf-8')
+        _cert_sh = (_scripts / 'install_dev_cert_linux.sh').read_text(encoding='utf-8')
+
+        check('docs: setup sh uses the app hosts markers',
+              _app_begin in _setup_sh and _app_end in _setup_sh, '')
+        _m_shdom = re.search(r'^DOMAINS="([^"]+)"', _setup_sh, re.M)
+        check('docs: setup sh redirect domains match dr3_app.REDIRECT_DOMAINS',
+              bool(_m_shdom) and _m_shdom.group(1).split() == _app_domains,
+              str(_m_shdom.group(1).split()) if _m_shdom else 'no DOMAINS line')
+        check('docs: remove sh strips current + legacy hosts blocks',
+              _app_begin in _remove_sh and _app_end in _remove_sh
+              and '# BEGIN DR2 COMMUNITY SERVER' in _remove_sh, '')
+        check('docs: cert sh trusts the app cert into the Proton prefix Root store',
+              '~/.config/dr3/certs/dr2server-cert.pem' in _cert_sh
+              and 'certutil -addstore Root' in _cert_sh, '')
+
         _install_html = client.get('/install').get_data(as_text=True)
         check('docs: install manual panel points at the app cert dir + scripts',
               '%APPDATA%\\DR3\\certs' in _install_html
@@ -4528,6 +4566,12 @@ def main() -> int:
               and 'scripts\\setup_windows_redirect.ps1' in _install_html
               and 'scripts\\install_dev_cert.ps1' in _install_html
               and 'scripts\\remove_windows_redirect.ps1' in _install_html, '')
+        check('docs: install page offers the Linux client + manual bash scripts',
+              'DR3-linux-x86_64' in _install_html
+              and 'scripts/setup_linux_redirect.sh' in _install_html
+              and 'scripts/install_dev_cert_linux.sh' in _install_html
+              and 'scripts/remove_linux_redirect.sh' in _install_html
+              and '~/.config/dr3/certs' in _install_html, '')
         check('docs: install manual panel no longer references removed cert script / headless run',
               'generate_dev_cert.py' not in _install_html
               and 'runtime\\certs' not in _install_html

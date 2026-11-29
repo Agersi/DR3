@@ -1427,14 +1427,20 @@ def _linux_admin_script(add: bool, setcap_target: Optional[Path]) -> str:
 
 
 def _game_process_running() -> bool:
-    """True while dirtrally2.exe is running (Windows only; tasklist probe)."""
-    if not IS_WIN:
-        return False
+    """True while the game client process is running — tasklist on Windows,
+    pgrep on Linux (under Proton the exe's path appears in the cmdline)."""
+    if IS_WIN:
+        try:
+            out = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq dirtrally2.exe", "/NH"],
+                capture_output=True, text=True, timeout=5)
+            return "dirtrally2" in (out.stdout or "").lower()
+        except Exception:
+            return False
     try:
-        out = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq dirtrally2.exe", "/NH"],
-            capture_output=True, text=True, timeout=5)
-        return "dirtrally2" in (out.stdout or "").lower()
+        out = subprocess.run(["pgrep", "-f", "dirtrally2"],
+                             capture_output=True, timeout=5)
+        return out.returncode == 0
     except Exception:
         return False
 
@@ -1618,7 +1624,11 @@ def run_gui():
             with robust_urlopen(req, timeout=5) as resp:
                 data = json.loads(resp.read())
             remote_tag = str(data.get("version", "")).lstrip("v")
-            dl_url = data.get("download_url", "")
+            # The endpoint advertises one download per platform; the Linux
+            # build is only advertised once it has been published, so a missing
+            # key simply means "no update for this platform".
+            dl_url = data.get(
+                "download_url_linux" if IS_LINUX else "download_url", "")
             if not remote_tag or not dl_url:
                 return
             # C3: only our own domain may host client downloads — a foreign
@@ -1950,8 +1960,9 @@ def run_gui():
         # its first launch), so the one-shot normalization found nothing. While
         # the server runs, retry until our stream is in — throttled to the same
         # 10 s cadence as _game_udp(), and skipped entirely once the port is
-        # present (steady state costs nothing).
-        if (server_running.is_set() and IS_WIN
+        # present (steady state costs nothing). On Linux the config lives inside
+        # the Proton prefix; game_config_path() resolves it.
+        if (server_running.is_set()
                 and bool(config.get("telemetry_enabled", True))):
             game = _game_udp()
             if TELEMETRY_PORT not in ((game or {}).get("ports") or []):
@@ -2011,7 +2022,7 @@ def run_gui():
         dedicated <udp> stream when none points there (existing streams for
         SimHub & co are never touched; writes a .bak backup + a log line only
         when something actually changes)."""
-        if not IS_WIN or not bool(config.get("telemetry_enabled", True)):
+        if not bool(config.get("telemetry_enabled", True)):
             return
         from dr2server.telemetry import ensure_game_udp_for_dr3
         ensure_game_udp_for_dr3(TELEMETRY_PORT, log=log)

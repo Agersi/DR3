@@ -1,0 +1,84 @@
+name: Build Linux client
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy the built binary to the VPS"
+        type: boolean
+        default: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build + web deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+          python -m pip install --quiet pyinstaller cryptography
+          python -m pip install --quiet -r dr3/web/requirements.txt
+
+      - name: Byte-compile all Python sources
+        run: python -m compileall -q dr3
+
+      - name: Smoke test
+        working-directory: dr3/web
+        run: python smoke_test.py
+
+      - name: Render check
+        working-directory: dr3/web
+        run: python render_check.py
+
+      - name: Build client
+        working-directory: dr3
+        run: python build_exe.py
+
+      - name: Sign release binary
+        env:
+          SIGNING_KEY: ${{ secrets.DR3_UPDATE_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > /tmp/dr3_update_ed25519.key
+          python - <<'EOF'
+          from pathlib import Path
+          from cryptography.hazmat.primitives import serialization
+          key = serialization.load_pem_private_key(
+              Path('/tmp/dr3_update_ed25519.key').read_bytes(), password=None)
+          elf = Path('dr3/dist/DR3-linux-x86_64')
+          sig = key.sign(elf.read_bytes())
+          out = elf.with_name(elf.name + '.sig')
+          out.write_bytes(sig)
+          print(f'signed {elf} -> {out} (Ed25519, {len(sig)} bytes)')
+          EOF
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DR3-linux-x86_64
+          path: |
+            dr3/dist/DR3-linux-x86_64
+            dr3/dist/DR3-linux-x86_64.sig
+
+      - name: Deploy to VPS
+        if: inputs.deploy == true
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$VPS_SSH_KEY" > /tmp/vps_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > /tmp/vps_known_hosts
+          chmod 600 /tmp/vps_key
+          scp -i /tmp/vps_key -o UserKnownHostsFile=/tmp/vps_known_hosts \
+              dr3/dist/DR3-linux-x86_64 dr3/dist/DR3-linux-x86_64.sig \
+              "$VPS_SSH_HOST:/opt/dr3/dist/"
+          ssh -i /tmp/vps_key -o UserKnownHostsFile=/tmp/vps_known_hosts \
+              "$VPS_SSH_HOST" 'chmod 755 /opt/dr3/dist/DR3-linux-x86_64'

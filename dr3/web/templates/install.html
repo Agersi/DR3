@@ -6,15 +6,15 @@
 
 <ol class="steps">
   <li><strong>Download the DR3 client:</strong>
-      <a href="{{ url_for('pages.download_client') }}">DR3-windows.zip</a>.
-      Extract it anywhere — keep the <code>DR3</code> folder intact.</li>
-  <li><strong>Run <code>DR3\DR3.exe</code></strong></li>
+      Windows — <a href="{{ url_for('pages.download_client') }}">DR3-windows.zip</a>, extract it anywhere — keep the <code>DR3</code> folder intact.
+      Linux — <a href="{{ url_for('pages.download_client_linux') }}">DR3-linux-x86_64</a>.</li>
+  <li><strong>Run the client:</strong> Windows — <code>DR3\DR3.exe</code>; Linux — make it executable (<code>chmod +x DR3-linux-x86_64</code>) and run it.</li>
   <li><a href="{{ url_for('pages.register') }}">Register</a> on this site and verify your email.</li>
   <li>Generate a game token on your <a href="{{ url_for('pages.dashboard') }}">dashboard</a>.</li>
     <li>Paste the token into the DR3 app and press <strong>Save</strong>, then press
-         <strong>START</strong> to start the server — DR3 asks for admin rights once and configures
-         everything for you. Launch DiRT Rally 2.0 — club championships and results sync to this site,
-         while Dailies/Weeklies/Monthlies and TimeTrials stays on the normal game servers.</li>
+          <strong>START</strong> to start the server — DR3 asks for admin rights once and configures
+          everything for you. Launch DiRT Rally 2.0 — club championships and results sync to this site,
+          while Dailies/Weeklies/Monthlies and TimeTrials stays on the normal game servers.</li>
 </ol>
 
 <p class="meta uninstall-note">If you want to uninstall DR3, go to the <strong>Logs</strong> tab and click <strong>Uninstall DR3</strong> at the bottom — it removes the program and your settings.</p>
@@ -41,8 +41,31 @@
   </ul>
 </div>
 
+<div class="panel" id="linux">
+  <h2>Linux setup</h2>
+  <p>DR3 runs natively on x86_64 Linux (Steam + DiRT Rally 2.0 via Proton). The game must be installed and
+      launched once through Steam first — DR3 finds its settings inside the Proton prefix.</p>
+  <ol class="steps">
+    <li><strong>Download</strong> <a href="{{ url_for('pages.download_client_linux') }}">DR3-linux-x86_64</a>.</li>
+    <li><strong>Make it executable and run it:</strong>
+        <pre><code>chmod +x DR3-linux-x86_64
+./DR3-linux-x86_64</code></pre></li>
+    <li>Press <strong>START</strong> — a system prompt asks you to confirm once; DR3 then sets up the local
+        server (port 443) and the game's domain redirects by itself. Everything from step 3 of the main list
+        above (register, token, paste, START) works exactly like on Windows.</li>
+    <li>If the game never shows telemetry in the app, trust the local certificate into the Proton prefix:
+        <pre><code>sh scripts/install_dev_cert_linux.sh</code></pre>
+        (the script ships inside the DR3 folder; it needs no admin rights and finds the Proton prefix itself).</li>
+  </ol>
+  <p class="meta">Manual setup on Linux (Easy Setup off) — run these from the DR3 folder instead:
+    <code>sh scripts/setup_linux_redirect.sh</code> (asks for sudo, adds the marked block to
+    <code>/etc/hosts</code>) and <code>sh scripts/install_dev_cert_linux.sh</code> (trusts
+    <code>~/.config/dr3/certs/dr2server-cert.pem</code> into the game's Proton Root store). To undo the
+    redirect later: <code>sh scripts/remove_linux_redirect.sh</code>.</p>
+</div>
+
 <div class="panel" id="auto-launch">
-  <h2>Auto-launching DR3 and the game</h2>
+  <h2>Auto-launching DR3 and the game (Windows)</h2>
   <p>Make sure <strong>Start automatically when DR3 opens</strong> option in the Main tab is ticked.</p>
   <p>To start DR3 and DiRT Rally 2.0 with one click from Steam, make a small launcher
       file: create a new text file, paste in the lines below (adjust the DR3 path to your
@@ -66,7 +89,7 @@
 </div>
 
 <div class="panel" id="manual">
-  <h2>Manual setup (Easy Setup off)</h2>
+  <h2>Manual setup (Windows, Easy Setup off)</h2>
   <p>If you switch off Easy Setup Mode in the app, do these steps yourself instead.
      Everything below lives inside the extracted <code>DR3</code> folder.</p>
   <ol class="steps">

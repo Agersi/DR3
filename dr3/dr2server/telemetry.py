@@ -90,12 +90,54 @@ _MAX_COMPLETED = 32
 SIMHUB_UDP_PORT = 20777
 
 
-def game_config_path() -> str:
-    """Absolute path of the game's hardware_settings_config.xml."""
+# In a Proton/Wine prefix the game's Documents tree lives here (drive_c is
+# Windows' C:). Shared with dr3_app._find_dr2_proton_prefix.
+DR2_GAME_DOC_REL = ("drive_c", "users", "steamuser", "Documents",
+                    "My Games", "DiRT Rally 2.0")
+
+
+def _proton_prefix_dir() -> Optional[str]:
+    """DR2's Proton/Wine prefix on Linux (Steam compatdata), if present.
+
+    Known AppID (690790) first, then any compatdata prefix that actually
+    contains the game's Documents tree (covers non-default installs)."""
     home = os.path.expanduser("~")
-    return os.path.join(
-        home, "Documents", "My Games", "DiRT Rally 2.0",
-        "hardwaresettings", "hardware_settings_config.xml")
+    roots = [os.path.join(home, ".steam", "steam"),
+             os.path.join(home, ".local", "share", "Steam")]
+    for root in roots:
+        pfx = os.path.join(root, "steamapps", "compatdata", "690790", "pfx")
+        if os.path.isdir(os.path.join(pfx, *DR2_GAME_DOC_REL)):
+            return pfx
+    for root in roots:
+        cd = os.path.join(root, "steamapps", "compatdata")
+        if not os.path.isdir(cd):
+            continue
+        try:
+            entries = sorted(os.listdir(cd))
+        except OSError:
+            continue
+        for entry in entries:
+            pfx = os.path.join(cd, entry, "pfx")
+            if os.path.isdir(os.path.join(pfx, *DR2_GAME_DOC_REL)):
+                return pfx
+    return None
+
+
+def game_config_path() -> str:
+    """Absolute path of the game's hardware_settings_config.xml.
+
+    On Linux the game runs under Proton, so its config lives inside the Wine
+    prefix; when no prefix is found fall back to the native path (harmless —
+    read_game_udp() treats a missing file as "no stream")."""
+    home = os.path.expanduser("~")
+    native = os.path.join(home, "Documents", "My Games", "DiRT Rally 2.0",
+                          "hardwaresettings", "hardware_settings_config.xml")
+    if sys.platform != "win32":
+        pfx = _proton_prefix_dir()
+        if pfx is not None:
+            return os.path.join(pfx, *DR2_GAME_DOC_REL, "hardwaresettings",
+                                "hardware_settings_config.xml")
+    return native
 
 
 def _xml_elem_attrs(tag: str, text: str) -> Optional[dict]:

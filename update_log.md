@@ -1,6 +1,9 @@
 # DR3 client update log
 
-What changed in each version of the DR3 Windows client, newest first.
+What changed in each version of the DR3 client, newest first.
+
+**v0.1.97**
+- DR3 now runs on Linux as well — download it from the install page and run it next to your Proton game.
 
 **v0.1.96**
 - Fixed the manual setup scripts so the manual install option on the website works as described.

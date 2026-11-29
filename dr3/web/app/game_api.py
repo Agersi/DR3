@@ -226,8 +226,8 @@ def _event_visible_to(event: dict, user) -> bool:
 
 @game_api_bp.route('/api/client-version')
 def api_client_version():
-    """Latest Windows client version + download link. Public: the client's
-    update banner polls this before login."""
+    """Latest client version + per-platform download links. Public: the
+    client's update banner polls this before login."""
     try:
         version = _client_version_file().read_text(encoding='utf-8').strip()
     except OSError:
@@ -235,11 +235,17 @@ def api_client_version():
     if not version:
         return _api_error('no client build published', 404)
     site = current_app.config['SITE_URL'].rstrip('/')
-    return jsonify({
+    out = {
         'ok': True,
         'version': version,
         'download_url': f'{site}/download/DR3-windows.zip',
-    })
+    }
+    # The Linux build is only advertised once it has been published — the
+    # client picks its platform's link and treats a missing one as "no update".
+    dist_dir = _client_version_file().parent
+    if (dist_dir / 'DR3-linux-x86_64').is_file():
+        out['download_url_linux'] = f'{site}/download/DR3-linux-x86_64'
+    return jsonify(out)
 
 
 def _club_dict(club: Club, user_id: int) -> dict:
