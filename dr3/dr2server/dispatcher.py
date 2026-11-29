@@ -341,7 +341,7 @@ class RpcDispatcher:
             # the attempt and only need a success ack.
             "RaceNetChallenges.StartChallenge": self._challenge_start,
             "RaceNetChallenges.ResumeChallenge": self._challenge_start,
-            "RaceNetChallenges.AbortChallenge": self._accepted,
+            "RaceNetChallenges.AbortChallenge": self._challenge_abort,
             # "My Team" career-ladder stage results (Career Rally / Career
             # Rallycross).  That mode keeps progress client-side, so the
             # backend call is a telemetry ack; return success so the end of a
@@ -476,6 +476,12 @@ class RpcDispatcher:
                 print(f"[STREAM] dispatcher: challenge_start set "
                       f"event_id={self._current_event_id!r} "
                       f"club_id={self._current_club_id!r}")
+        return {"ok": True, "Accepted": True}
+
+    def _challenge_abort(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """AbortChallenge ack — the player left the event, so drop the overlay's
+        club context (the writer blanks the files on the next tick)."""
+        self.clear_streaming_context("AbortChallenge")
         return {"ok": True, "Accepted": True}
 
     def _get_current_version(self, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -3055,6 +3061,25 @@ class RpcDispatcher:
             "clubs_snapshot": self._clubs_snapshot,
         }
 
+    def clear_streaming_context(self, reason: str) -> None:
+        """Drop the streaming overlay's current event/club/stage context.
+
+        Called when a championship ends for this player (final stage complete,
+        season leg finished, DNF close-out) or when they abort — so the
+        OBS/SimHub files go blank instead of holding the finished event's
+        values until the next race overwrites them. The StreamingWriter
+        detects the event_id set->None transition and clears the files itself;
+        this only resets the dispatcher-side state."""
+        self._current_event_id = None
+        self._current_club_id = None
+        self._current_vehicle_id = None
+        self._current_stage_ordinal = None
+        self._current_total_stages = 0
+        self._current_stage_name = None
+        self._current_location_name = None
+        self._current_car_class_label = None
+        print(f"[STREAM] dispatcher: streaming context cleared ({reason})")
+
     @staticmethod
     def _datamining_int(value: Any) -> int:
         try:
@@ -3088,6 +3113,28 @@ class RpcDispatcher:
                 stage_count = self._datamining_int(fields.get("stage_count"))
                 self._current_stage_ordinal = stage_index
                 self._current_total_stages = stage_count
+
+        # Club races: the DataMining payload carries the same numeric
+        # challenge id _challenge_event_map is keyed on, so stamp the club
+        # context from it — Current Club.txt then appears as early as
+        # Location.txt even when StartChallenge never resolved (cold start,
+        # stale game-cached id). Local map lookup only: this runs on the
+        # proxy path and must never trigger a web fetch.
+        if self._datamining_int(fields.get("challenge_type")) == 2:
+            cid = self._datamining_int(fields.get("challenge_id"))
+            event_id = self._challenge_event_map.get(cid) if cid else None
+            if event_id and event_id != self._current_event_id:
+                self._current_event_id = event_id
+                for evt in self._clubs_snapshot.get("events", []) or []:
+                    if evt.get("id") == event_id:
+                        club_id = evt.get("club_id")
+                        if club_id:
+                            self._current_club_id = club_id
+                        break
+                if self.verbose_logging:
+                    print(f"[STREAM] dispatcher: datamining {event} set "
+                          f"event_id={event_id!r} "
+                          f"club_id={self._current_club_id!r}")
 
         vehicle_id = self._datamining_int(fields.get("vehicle_id"))
         if vehicle_id:
@@ -4007,6 +4054,13 @@ class RpcDispatcher:
         else:
             target_stage_index = req.stage_index + 1
             state_out = 0  # between stages, ready for next StageBegin
+
+        if state_out == 2:
+            # Event finished for this player (final stage, season leg end, or
+            # DNF close-out) — drop the overlay context so the writer blanks
+            # the files instead of holding stale values.
+            self.clear_streaming_context(
+                f"event finished (sub={sub_index} dnf={dnf_closeout})")
 
         # ChampTimeMs: Multi-Location Rally totals the whole championship
         # (backlog 38); other modes total this rally's stages only (each

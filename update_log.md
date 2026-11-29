@@ -2,6 +2,10 @@
 
 What changed in each version of the DR3 Windows client, newest first.
 
+**v0.1.95**
+- The overlay text files now update sooner after an event starts and clear automatically when the event ends or is aborted.
+- Telemetry setup now recovers automatically on fresh installs, with a hint to restart the game if needed.
+
 **v0.1.94**
 - Security and stability improvements to the updater and the local server.
 

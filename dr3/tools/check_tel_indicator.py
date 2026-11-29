@@ -103,6 +103,21 @@ def check_states(mod) -> int:
           st is not None and st[1] == "warn" and ":20777" in st[0]
           and ":30000" in st[0], repr(st))
 
+    # Restart hint: DR3 added the stream while dirtrally2.exe was already up.
+    st = t(True, True, {"port": 20999}, FakeListener(packets_seen=0),
+           game={"present": True, "enabled": True, "port": 20999, "ports": [20999]},
+           restart_needed=True)
+    check("restart hint beats start-a-stage",
+          st is not None and st[1] == "warn" and "restart the game" in st[0], repr(st))
+
+    st = t(True, True, {"port": 20999}, FakeListener(packets_seen=5, last_packet_wall=now),
+           restart_needed=True)
+    check("fresh packets beat restart hint",
+          st is not None and st[1] == "good" and "\u2713" in st[0], repr(st))
+
+    st = t(False, True, {"port": 20999}, FakeListener(packets_seen=0), restart_needed=True)
+    check("stopped hides row even with restart hint", st is None)
+
     return failures
 
 

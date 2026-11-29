@@ -573,6 +573,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             interesting = {key: flat[key] for key in (
                     "damage_type",
                     "stage_time_seconds",
+                    "challenge_id",
+                    "challenge_type",
                     "journey_event_id",
                     "journey_stage_id",
                     "vehicle_class_id",

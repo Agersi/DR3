@@ -126,6 +126,10 @@ class StreamingWriter:
         self._sp_cache_ts: float = 0.0
         self._sp_cache_total: int = 0
         self._sp_cache_current: int = 0
+        # True once a tick has seen a non-empty event_id — the set->None
+        # transition (championship ended / aborted) triggers a one-time clear
+        # of all overlay files, see _tick.
+        self._had_event: bool = False
 
     def _vlog(self, msg: str) -> None:
         """Verbose log — only emits when the verbose flag is on."""
@@ -341,6 +345,27 @@ class StreamingWriter:
             return result
         return cached
 
+    @staticmethod
+    def _next_stage_name(event: Dict[str, Any], resume_1based: int) -> Optional[str]:
+        """Name of the first flat stage not yet completed (the resume position),
+        or None when it can't be resolved from the event's legs. Used as the
+        pre-stage Stage Name.txt value — in multi-location mode the player may
+        drive any stage, so this is a best-effort "next up" hint."""
+        legs = event.get("events") or []
+        counts = [len(leg.get("stages") or []) for leg in legs]
+        flat = max(0, resume_1based - 1)
+        sub, off = 0, flat
+        while sub < len(counts) and off >= counts[sub]:
+            off -= counts[sub]
+            sub += 1
+        if sub >= len(legs):
+            return None
+        stages = legs[sub].get("stages") or []
+        if off >= len(stages):
+            return None
+        name = stages[off].get("name")
+        return str(name) if name else None
+
     def _tick(self, tick_n: int = 0) -> None:
         state = self._dispatcher.get_streaming_state()
         # Official dailies and time trials have no clubs_snapshot entry, so the
@@ -373,6 +398,18 @@ class StreamingWriter:
             f"event_found={event is not None} club_found={club is not None}"
         )
 
+        # Championship ended / aborted since the last tick: blank every overlay
+        # file once (per exit behavior) so OBS/SimHub text sources go empty
+        # instead of holding the finished event's values. Any values this tick
+        # still builds (e.g. DataMining labels for an official daily that
+        # follows) are written over the cleared files below.
+        if self._had_event and not event_id:
+            out_dir = self._current_output_dir()
+            self._clear_dir(out_dir)
+            self._last_written.clear()
+            self._log(f"[STREAM] event ended — cleared overlay files in {out_dir}")
+        self._had_event = bool(event_id)
+
         values: Dict[str, str] = {}
 
         if club:
@@ -390,10 +427,12 @@ class StreamingWriter:
 
         live_ordinal = state.get("stage_ordinal")
         total = int(state.get("total_stages") or 0)
-        # Authoritative (total, resume position) from the web API — lets the file
-        # show "N of X" as soon as the event is known, before any StageBegin.
+        # Authoritative (total, resume position) from the web API — lets the
+        # files show "N of X" / the next stage name as soon as the event is
+        # known, before any StageBegin.
         sp = (self._maybe_fetch_stage_progress(event_id)
-              if (event_id and "stages" in enabled) else None)
+              if (event_id and ("stages" in enabled or "stage_name" in enabled))
+              else None)
         if sp:
             total = sp[0] or total
         if "stages" in enabled:
@@ -407,6 +446,11 @@ class StreamingWriter:
                 values["stages"] = f"{n} of {total}"
         if "stage_name" in enabled:
             sname = state.get("stage_name")
+            if not sname and sp and event:
+                # Pre-stage fallback: show the stage the player would drive
+                # next (first flat stage not yet completed) from the resume
+                # position. The live StageBegin name always takes precedence.
+                sname = self._next_stage_name(event, int(sp[1] or 1))
             if sname:
                 values["stage_name"] = str(sname)
 

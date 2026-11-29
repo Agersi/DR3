@@ -1426,8 +1426,21 @@ def _linux_admin_script(add: bool, setcap_target: Optional[Path]) -> str:
     return "\n".join(L) + "\n"
 
 
+def _game_process_running() -> bool:
+    """True while dirtrally2.exe is running (Windows only; tasklist probe)."""
+    if not IS_WIN:
+        return False
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq dirtrally2.exe", "/NH"],
+            capture_output=True, text=True, timeout=5)
+        return "dirtrally2" in (out.stdout or "").lower()
+    except Exception:
+        return False
+
+
 def tel_status_text(server_up: bool, enabled: bool, holder: dict, listener,
-                    game=None) -> Optional[tuple]:
+                    game=None, restart_needed: bool = False) -> Optional[tuple]:
     """(text, color-key) for the Main-tab telemetry row; None hides it.
 
     States: server stopped (None), disabled in config.json, bind failed
@@ -1436,7 +1449,10 @@ def tel_status_text(server_up: bool, enabled: bool, holder: dict, listener,
     hardware_settings_config.xml ``<udp>`` elements as read_game_udp() returns,
     all enabled ports in ``game["ports"]``): file missing/unreadable, no
     stream enabled, DR3's port among the game's streams, or only foreign
-    streams present. ``listener`` may be any object exposing .port /
+    streams present. ``restart_needed`` (set when DR3 added/changed the game's
+    UDP stream while the game was already running) shows a restart-the-game
+    warning ahead of the other hints — the game reads its config at boot only.
+    ``listener`` may be any object exposing .port /
     .packets_seen / .last_packet_wall (the TelemetryListener does); ``game``
     may be None.
     """
@@ -1451,6 +1467,9 @@ def tel_status_text(server_up: bool, enabled: bool, holder: dict, listener,
     fresh = (time.time() - listener.last_packet_wall) <= 20.0
     if fresh:
         return (f"\u2713 Telemetry connected on :{port}", "good")
+    if restart_needed:
+        return ("DR3 updated the game's UDP settings \u2014 restart the game to enable telemetry",
+                "warn")
     if listener.packets_seen > 0:
         return (f"Telemetry listening on :{port} \u2014 no recent data", "muted")
     # No data yet and never seen any — give a game-aware hint.
@@ -1909,6 +1928,8 @@ def run_gui():
 
     tel_tick = {"id": None}
     _game_udp_cache = {"ts": 0.0, "val": None}
+    _ensure_retry = {"ts": 0.0}
+    _restart_hint = {"needed": False}
 
     def _game_udp():
         # Re-read the game's <udp> element at most once every 10 s — the file is
@@ -1924,17 +1945,39 @@ def run_gui():
         app = app_holder.get("instance")
         listener = (getattr(app.dispatcher, "telemetry", None)
                     if app is not None else None)
+        # Self-heal a fresh install: at boot the game's
+        # hardware_settings_config.xml may not exist yet (the game creates it on
+        # its first launch), so the one-shot normalization found nothing. While
+        # the server runs, retry until our stream is in — throttled to the same
+        # 10 s cadence as _game_udp(), and skipped entirely once the port is
+        # present (steady state costs nothing).
+        if (server_running.is_set() and IS_WIN
+                and bool(config.get("telemetry_enabled", True))):
+            game = _game_udp()
+            if TELEMETRY_PORT not in ((game or {}).get("ports") or []):
+                now = time.time()
+                if now - _ensure_retry["ts"] >= 10.0:
+                    _ensure_retry["ts"] = now
+                    from dr2server.telemetry import ensure_game_udp_for_dr3
+                    action = ensure_game_udp_for_dr3(TELEMETRY_PORT, log=log)
+                    if action:
+                        _game_udp_cache["ts"] = 0.0   # re-read this tick
+                        if _game_process_running():
+                            _restart_hint["needed"] = True
         state = tel_status_text(
             server_up=server_running.is_set(),
             enabled=bool(config.get("telemetry_enabled", True)),
             holder=telemetry_holder,
             listener=listener,
             game=_game_udp() if server_running.is_set() else None,
+            restart_needed=_restart_hint["needed"],
         )
         if state is None:
             tel_label.pack_forget()
         else:
             text, color = state
+            if color == "good":
+                _restart_hint["needed"] = False
             tel_label.configure(text=text, fg=_TEL_COLORS[color])
             tel_label.pack(fill="x", padx=15, pady=(0, 8))
         tel_tick["id"] = root.after(2000, _update_tel_indicator)
