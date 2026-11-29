@@ -148,7 +148,6 @@ hr {
 .panel h2:first-child { margin-top: 0; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.1rem; margin: 1.1rem 0; }
-.steps-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; margin: 1.1rem 0; }
 .club-card {
   background: var(--card); border: 2px solid var(--line);
   box-shadow: 4px 4px 0 var(--shadow);
@@ -956,7 +955,6 @@ details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class
 @media (max-width: 900px) {
   .grid-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: 1fr; }
-  .steps-cols { grid-template-columns: 1fr; }
   .home-panels { grid-template-columns: 1fr; }
 }
 
