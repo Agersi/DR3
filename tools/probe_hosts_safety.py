@@ -128,6 +128,52 @@ t = scratch.read_text(encoding="utf-8")
 check("linux script: remove keeps late content", "late.example.com" in t)
 check("linux script: remove drops block", dr3_app.HOSTS_BEGIN not in t and not any(d in t for d in dr3_app.REDIRECT_DOMAINS))
 
+# --- 9. REGRESSION (v0.1.98): replace denied by an AV scan window -----------
+# Defender holds the fresh tmp file exclusively while scanning it; os.replace
+# fails with ACCESS_DENIED until the scan finishes. The writer must retry and
+# then fall back to an in-place rewrite so hosts config never breaks.
+orig_replace = os.replace
+
+flaky = {"n": 0}
+
+
+def flaky_replace(src, dst):
+    flaky["n"] += 1
+    if flaky["n"] <= 2:
+        raise PermissionError(13, "Access is denied")
+    return orig_replace(src, dst)
+
+
+os.replace = flaky_replace
+try:
+    set_hosts_bytes(b"127.0.0.1 localhost\n")
+    dr3_app.add_hosts()
+finally:
+    os.replace = orig_replace
+text = HOSTS.read_text(encoding="utf-8")
+check("retry: block written after denied replaces",
+      dr3_app.HOSTS_BEGIN in text and all(d in text for d in dr3_app.REDIRECT_DOMAINS))
+check("retry: replace attempted >= 3 times", flaky["n"] >= 3)
+check("retry: no .dr3tmp left", not (HOSTS.parent / (HOSTS.name + ".dr3tmp")).exists())
+
+denied = {"n": 0}
+
+
+def denied_replace(src, dst):
+    denied["n"] += 1
+    raise PermissionError(13, "Access is denied")
+
+
+os.replace = denied_replace
+try:
+    dr3_app.remove_hosts()
+finally:
+    os.replace = orig_replace
+text = HOSTS.read_text(encoding="utf-8")
+check("fallback: block removed in-place",
+      dr3_app.HOSTS_BEGIN not in text and not any(d in text for d in dr3_app.REDIRECT_DOMAINS))
+check("fallback: no .dr3tmp left", not (HOSTS.parent / (HOSTS.name + ".dr3tmp")).exists())
+
 print()
 if FAILURES:
     print(f"{len(FAILURES)} FAILURE(S): {FAILURES}")

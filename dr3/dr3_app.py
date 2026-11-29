@@ -769,11 +769,34 @@ def _strip_block(content: str) -> str:
 
 def _write_hosts_atomic(text: str, encoding: str) -> None:
     """Write via a temp file + os.replace so a crash mid-write can never leave
-    a truncated hosts file behind."""
+    a truncated hosts file behind.
+
+    Windows real-time antivirus (Defender) scans the freshly written tmp file
+    and briefly holds it with an exclusive handle; a rename started inside
+    that window fails with ACCESS_DENIED even for an elevated process — and
+    whether we win the race is timing-dependent (intermittent failures).
+    Retry the replace to outlast the scan, then fall back to the in-place
+    rewrite the pre-v0.1.94 client used, which the OS always allows. The tmp
+    file is removed either way."""
     data = text.encode(encoding)
     tmp = HOSTS_FILE.with_name(HOSTS_FILE.name + ".dr3tmp")
     tmp.write_bytes(data)
-    os.replace(tmp, HOSTS_FILE)
+    for attempt in range(6):
+        try:
+            os.replace(tmp, HOSTS_FILE)
+            return
+        except PermissionError:
+            if attempt < 5:
+                time.sleep(0.3 * (attempt + 1))
+    # Replace refused through the whole retry window — in-place fallback.
+    try:
+        with open(HOSTS_FILE, "wb") as f:
+            f.write(data)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def hosts_configured() -> bool:

@@ -2,6 +2,9 @@
 
 What changed in each version of the DR3 client, newest first.
 
+**v0.1.98**
+- Fixed a Windows issue where starting or stopping DR3 could fail to update the hosts file (the game would not connect).
+
 **v0.1.97**
 - DR3 now runs on Linux as well — download it from the install page and run it next to your Proton game.
 
