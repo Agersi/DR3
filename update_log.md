@@ -2,6 +2,9 @@
 
 What changed in each version of the DR3 client, newest first.
 
+**v0.1.99**
+- Fixed a Linux issue where the local server could not start when Easy Setup was off (port 443 permission is now granted automatically).
+
 **v0.1.98**
 - Fixed a Windows issue where starting or stopping DR3 could fail to update the hosts file (the game would not connect).
 

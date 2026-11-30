@@ -382,10 +382,12 @@ def capture_presented_cert(host: str, port: int = 443,
 def diagnose_verify_failure(url: str, reason: ssl.SSLError) -> List[str]:
     """Build the actionable log lines shown when OS-store verification fails."""
     host = urllib.parse.urlparse(url).hostname or url
+    is_win = _is_windows()
+    store_word = ("Windows certificate store" if is_win else "system CA trust store")
     lines = [
         f"TLS verification failed for {host}: {reason}",
         "The server certificate is almost certainly fine - this is usually a "
-        "local Windows certificate store problem (see "
+        f"local {store_word} problem (see "
         "https://byagersi.com/rally/install#cert-troubleshooting).",
     ]
     presented = capture_presented_cert(host)
@@ -402,7 +404,9 @@ def diagnose_verify_failure(url: str, reason: ssl.SSLError) -> List[str]:
             lines.append(f"The server presented a certificate "
                          f"({presented.get('issuer', 'unknown issuer')}).")
     lines.append(f"Local system time: {datetime.now().astimezone():%Y-%m-%d %H:%M:%S %Z} "
-                 "- if this looks wrong, fix your Windows date and time first.")
+                 "- if this looks wrong, fix your "
+                 + ("Windows date and time first." if is_win
+                    else "system date and time first."))
     entries = scan_windows_cert_store()
     bad = expired_let_encrypt_certs(entries)
     if bad:
@@ -414,12 +418,20 @@ def diagnose_verify_failure(url: str, reason: ssl.SSLError) -> List[str]:
                          f"{e['not_after']:%Y-%m-%d}) in {e['store']}")
         lines.append("Remove them with (run each line in PowerShell):")
         lines.extend("  " + c for c in removal_commands(bad))
-    else:
+    elif is_win:
         lines.append(
             "No expired Let's Encrypt certificates were found in your Windows "
             "certificate stores - if the problem persists, check that your "
             "system clock is correct and that no security software is "
             "interfering with TLS.")
+    else:
+        # The store scan is Windows-only; on Linux/macOS a verify failure of
+        # this class almost always means a missing or outdated CA bundle.
+        lines.append(
+            "This usually means your system CA bundle is missing or outdated - "
+            "update it (e.g. `sudo apt install --reinstall ca-certificates` on "
+            "Debian/Ubuntu, `sudo dnf reinstall ca-certificates` on Fedora) and "
+            "check that your clock is correct.")
     return lines
 
 
@@ -445,8 +457,14 @@ def robust_urlopen(req: urllib.request.Request, timeout: float = 10.0):
             log.error("TLS retry with DR3's built-in Let's Encrypt roots also "
                       "failed: %s", retry_exc)
             raise exc from retry_exc
-        log.warning(
-            "Reconnected using DR3's built-in Let's Encrypt root certificates - "
-            "the connection continues, but your Windows certificate store is "
-            "polluted and should be cleaned up as described above.")
+        if _is_windows():
+            log.warning(
+                "Reconnected using DR3's built-in Let's Encrypt root certificates - "
+                "the connection continues, but your Windows certificate store is "
+                "polluted and should be cleaned up as described above.")
+        else:
+            log.warning(
+                "Reconnected using DR3's built-in Let's Encrypt root certificates - "
+                "the connection continues, but your system CA bundle is out of "
+                "date and should be updated as described above.")
         return resp

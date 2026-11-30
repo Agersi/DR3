@@ -1380,13 +1380,17 @@ TELEMETRY_PORT = 20999
 # ---------------------------------------------------------------------------
 
 
-def _linux_admin_script(add: bool, setcap_target: Optional[Path]) -> str:
+def _linux_admin_script(add: bool, setcap_target: Optional[Path],
+                        hosts: bool = True) -> str:
     """Python source for the elevated pkexec child — passed via
     `pkexec python3 -c <script>` (C9), so no world-readable helper file is
     ever written to disk.
 
-    add=True : grant cap_net_bind_service, then write the hosts block.
-    add=False: remove the hosts block only.
+    add=True  : grant cap_net_bind_service (when setcap_target given), then
+                write the hosts block (when hosts=True).
+    add=False : remove the hosts block only.
+    hosts=False: setcap ONLY — used by manual mode, where /etc/hosts is left
+                exactly as the user configured it.
 
     Hosts logic mirrors _strip_block()/_write_hosts_atomic() (C7): the block
     is stripped only when BOTH markers are present, otherwise just our own
@@ -1400,6 +1404,8 @@ def _linux_admin_script(add: bool, setcap_target: Optional[Path]) -> str:
             "r = subprocess.run(['setcap', 'cap_net_bind_service=+ep', target], capture_output=True, text=True)",
             "print('setcap:', 'ok' if r.returncode == 0 else 'fail ' + (r.stderr or '').strip())",
         ]
+    if not hosts:
+        return "\n".join(L) + "\n"
     L += [
         "import os",
         f"hosts = {str(HOSTS_FILE)!r}",
@@ -2609,7 +2615,19 @@ def run_gui():
             if args.ssl_cert and args.ssl_key:
                 ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 ssl_context.load_cert_chain(certfile=args.ssl_cert, keyfile=args.ssl_key)
-                https_server = create_server(args.host, args.https_port, app, ssl_context=ssl_context)
+                try:
+                    https_server = create_server(args.host, args.https_port, app, ssl_context=ssl_context)
+                except PermissionError:
+                    # Privileged port (443) on a system where this user may not
+                    # bind it - release the :8080 socket we just bound and say
+                    # exactly what fixes it instead of a bare traceback.
+                    http_server.server_close()
+                    raise RuntimeError(
+                        f"Cannot bind HTTPS port {args.https_port} - it is a privileged "
+                        "port that this user may not use. Enable Easy Setup and press "
+                        "START again (it grants the permission automatically), or run "
+                        "once:\n    sudo setcap cap_net_bind_service=+ep <path to the DR3 "
+                        "binary>\nthen restart DR3.") from None
                 servers.append(https_server)
 
             for s in servers:
@@ -2687,6 +2705,51 @@ def run_gui():
                     root.after(0, lambda: log(
                         "Easy Setup off - assuming hosts & cert trust are configured manually. "
                         "See byagersi.com/rally/install#manual"))
+                    if not IS_WIN:
+                        # Port 443 is privileged on Linux even in manual mode:
+                        # grant cap_net_bind_service WITHOUT touching /etc/hosts
+                        # (leaving hosts alone is what Easy Setup off means).
+                        target_bin = _elevation_target_binary()
+                        if not has_port_capability(target_bin):
+                            helper_python = _system_python_for_helper()
+                            if helper_python is None:
+                                root.after(0, lambda b=target_bin: log(
+                                    "WARNING: no python3 on PATH - cannot grant the port-443 "
+                                    f"permission. Run it yourself: sudo setcap "
+                                    f"cap_net_bind_service=+ep {b} (then restart DR3)."))
+                            else:
+                                root.after(0, lambda: log(
+                                    "Authentication required to allow binding port 443..."))
+                                script = _linux_admin_script(
+                                    add=True, setcap_target=target_bin, hosts=False)
+                                try:
+                                    result = subprocess.run(
+                                        ["pkexec", str(helper_python), "-c", script],
+                                        capture_output=True, text=True,
+                                        timeout=ELEVATION_TIMEOUT_SECONDS,
+                                    )
+                                except subprocess.TimeoutExpired:
+                                    root.after(0, lambda: log(
+                                        "WARNING: polkit prompt timed out after 5 minutes."))
+                                    result = None
+                                if result is not None and result.returncode == 0:
+                                    if has_port_capability(target_bin):
+                                        root.after(0, lambda: log(
+                                            "Port-443 permission granted."))
+                                        root.after(0, lambda: log(
+                                            "Relaunching DR3 to apply port-443 permission..."))
+                                        root.after(1500, _relaunch_with_auto_start)
+                                        return
+                                    root.after(0, lambda b=target_bin: log(
+                                        "WARNING: setcap ran but the capability is not "
+                                        "visible (filesystem may not support file capabilities). "
+                                        f"Run it manually: sudo setcap cap_net_bind_service=+ep {b}"))
+                                elif result is not None:
+                                    err = ((result.stderr or result.stdout or "no output")
+                                           .strip().splitlines()[-1:] or [""])[0]
+                                    root.after(0, lambda e=err, b=target_bin: log(
+                                        f"WARNING: port-443 setup failed ({e}). Run it manually: "
+                                        f"sudo setcap cap_net_bind_service=+ep {b}"))
                 elif IS_WIN:
                     if not hosts_configured():
                         root.after(0, lambda: log("Setting up hosts & cert trust (admin required)..."))

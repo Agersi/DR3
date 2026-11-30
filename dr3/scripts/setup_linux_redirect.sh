@@ -42,6 +42,23 @@ mv "$tmp" "$HOSTS"
 echo "Updated hosts file: $HOSTS"
 echo "Redirected domains to $SERVER_IP"
 
+# Port 443 is privileged on Linux: grant the DR3 binary cap_net_bind_service
+# so it can bind without running as root. The binary sits next to this
+# script's parent folder (scripts/ inside the DR3 folder); skip quietly when
+# not found (the single-file download has no scripts/ beside it).
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+DR3_BIN="$(dirname "$SCRIPT_DIR")/DR3-linux-x86_64"
+if [ -f "$DR3_BIN" ]; then
+    if command -v setcap >/dev/null 2>&1; then
+        setcap cap_net_bind_service=+ep "$DR3_BIN" && \
+            echo "Granted port-443 permission (cap_net_bind_service) to $DR3_BIN"
+    else
+        echo "WARNING: 'setcap' not found - install libcap2-bin (Debian/Ubuntu)"
+        echo "or libcap (Fedora), then run:"
+        echo "    sudo setcap cap_net_bind_service=+ep $DR3_BIN"
+    fi
+fi
+
 echo ""
 echo "Important:"
 echo "The game uses HTTPS for these backends, so hosts redirection alone is not"

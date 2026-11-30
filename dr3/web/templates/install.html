@@ -59,9 +59,12 @@
   </ol>
   <p class="meta">Manual setup on Linux (Easy Setup off) — run these from the DR3 folder instead:
     <code>sh scripts/setup_linux_redirect.sh</code> (asks for sudo, adds the marked block to
-    <code>/etc/hosts</code>) and <code>sh scripts/install_dev_cert_linux.sh</code> (trusts
+    <code>/etc/hosts</code> and grants the binary permission to bind port 443) and
+    <code>sh scripts/install_dev_cert_linux.sh</code> (trusts
     <code>~/.config/dr3/certs/dr2server-cert.pem</code> into the game's Proton Root store). To undo the
-    redirect later: <code>sh scripts/remove_linux_redirect.sh</code>.</p>
+    redirect later: <code>sh scripts/remove_linux_redirect.sh</code>. If the server fails to start with a
+    port-443 permission error, grant it manually:
+    <code>sudo setcap cap_net_bind_service=+ep DR3-linux-x86_64</code>.</p>
 </div>
 
 <div class="panel" id="auto-launch">
