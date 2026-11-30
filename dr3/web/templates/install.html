@@ -8,7 +8,7 @@
   <li><strong>Download the DR3 client:</strong><br>
       Windows — <a href="{{ url_for('pages.download_client') }}">DR3-windows.zip</a>, extract it anywhere — keep the <code>DR3</code> folder intact.<br>
       Linux — <a href="{{ url_for('pages.download_client_linux') }}">DR3-linux-x86_64</a>.</li>
-  <li><strong>Run the client:</strong><br> Windows — <code>DR3\DR3.exe</code>; <br>Linux — make it executable (<code>chmod +x DR3-linux-x86_64</code>) and run it.</li>
+  <li><strong>Run the client:</strong><br> Windows — <code>DR3\DR3.exe</code>; <br>Linux — make it executable (<code>chmod +x DR3-linux-x86_64</code>) and run it (the game must be installed and launched once through Steam first).</li>
   <li><a href="{{ url_for('pages.register') }}">Register</a> on this site and verify your email.</li>
   <li>Generate a game token on your <a href="{{ url_for('pages.dashboard') }}">dashboard</a>.</li>
     <li>Paste the token into the DR3 app and press <strong>Save</strong>, then press
@@ -39,24 +39,6 @@
         recorded as DNF on the website, and re-entering the club resumes at the correct stage. Nothing is lost; just
         continue back to the club screen.</li>
   </ul>
-</div>
-
-<div class="panel" id="linux">
-  <h2>Linux setup</h2>
-  <p>DR3 runs natively on x86_64 Linux (Steam + DiRT Rally 2.0 via Proton). The game must be installed and
-      launched once through Steam first — DR3 finds its settings inside the Proton prefix.</p>
-  <ol class="steps">
-    <li><strong>Download</strong> <a href="{{ url_for('pages.download_client_linux') }}">DR3-linux-x86_64</a>.</li>
-    <li><strong>Make it executable and run it:</strong>
-        <pre><code>chmod +x DR3-linux-x86_64
-./DR3-linux-x86_64</code></pre></li>
-    <li>Press <strong>START</strong> — a system prompt asks you to confirm once; DR3 then sets up the local
-        server (port 443), the game's domain redirects and the certificate trust by itself. Everything from
-        step 3 of the main list above (register, token, paste, START) works exactly like on Windows.</li>
-    <li>If the game never shows telemetry in the app, press <strong>STOP</strong> and then <strong>START</strong>
-        again — DR3 re-trusts the local certificate into the Proton prefix every time it starts. If that still
-        does not help, see <a href="#manual">Manual setup (Linux)</a>.</li>
-  </ol>
 </div>
 
 <div class="panel" id="auto-launch">
