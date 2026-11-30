@@ -51,20 +51,12 @@
         <pre><code>chmod +x DR3-linux-x86_64
 ./DR3-linux-x86_64</code></pre></li>
     <li>Press <strong>START</strong> — a system prompt asks you to confirm once; DR3 then sets up the local
-        server (port 443) and the game's domain redirects by itself. Everything from step 3 of the main list
-        above (register, token, paste, START) works exactly like on Windows.</li>
-    <li>If the game never shows telemetry in the app, trust the local certificate into the Proton prefix:
-        <pre><code>sh scripts/install_dev_cert_linux.sh</code></pre>
-        (the script ships inside the DR3 folder; it needs no admin rights and finds the Proton prefix itself).</li>
+        server (port 443), the game's domain redirects and the certificate trust by itself. Everything from
+        step 3 of the main list above (register, token, paste, START) works exactly like on Windows.</li>
+    <li>If the game never shows telemetry in the app, press <strong>STOP</strong> and then <strong>START</strong>
+        again — DR3 re-trusts the local certificate into the Proton prefix every time it starts. If that still
+        does not help, see <a href="#manual">Manual setup (Linux)</a>.</li>
   </ol>
-  <p class="meta">Manual setup on Linux (Easy Setup off) — run these from the DR3 folder instead:
-    <code>sh scripts/setup_linux_redirect.sh</code> (asks for sudo, adds the marked block to
-    <code>/etc/hosts</code> and grants the binary permission to bind port 443) and
-    <code>sh scripts/install_dev_cert_linux.sh</code> (trusts
-    <code>~/.config/dr3/certs/dr2server-cert.pem</code> into the game's Proton Root store). To undo the
-    redirect later: <code>sh scripts/remove_linux_redirect.sh</code>. If the server fails to start with a
-    port-443 permission error, grant it manually:
-    <code>sudo setcap cap_net_bind_service=+ep DR3-linux-x86_64</code>.</p>
 </div>
 
 <div class="panel" id="auto-launch">
@@ -92,9 +84,10 @@
 </div>
 
 <div class="panel" id="manual">
-  <h2>Manual setup (Windows, Easy Setup off)</h2>
-  <p>If you switch off Easy Setup Mode in the app, do these steps yourself instead.
-     Everything below lives inside the extracted <code>DR3</code> folder.</p>
+  <h2>Manual setup (Easy Setup off)</h2>
+  <p>If you switch off Easy Setup Mode in the app, do these steps yourself instead.</p>
+  <h3>Windows</h3>
+  <p>Everything below lives inside the extracted <code>DR3</code> folder.</p>
   <ol class="steps">
     <li><strong>Redirect the game's online domains</strong> to your PC.
         Run this (it asks for admin rights):
@@ -111,5 +104,29 @@
   </ol>
   <p class="meta">To undo the redirect later:
     <code>powershell -ExecutionPolicy Bypass -File scripts\remove_windows_redirect.ps1</code></p>
+  <h3 id="manual-linux">Linux</h3>
+  <ol class="steps">
+    <li><strong>Redirect the game's online domains</strong> to your PC. Add this marked block to
+        <code>/etc/hosts</code> (needs sudo — e.g. <code>sudo nano /etc/hosts</code>):
+        <pre><code># BEGIN DR3
+127.0.0.1	prod.egonet.codemasters.com
+127.0.0.1	qa.egonet.codemasters.com
+127.0.0.1	terms.codemasters.com
+127.0.0.1	aurora.codemasters.local
+# END DR3</code></pre>
+        To undo the redirect later, just remove this marked block.</li>
+    <li><strong>Allow binding port 443</strong> — a privileged port on Linux:
+        <pre><code>sudo setcap cap_net_bind_service=+ep /path/to/DR3-linux-x86_64</code></pre></li>
+    <li><strong>Trust the local certificate into the game's Proton prefix.</strong> Start DR3 once first —
+        it generates the certificate at <code>~/.config/dr3/certs/dr2server-cert.pem</code> — then run this.
+        It needs no admin rights; it only writes inside your Steam library:
+        <pre><code>WINEPREFIX=~/.steam/steam/steamapps/compatdata/690790/pfx \
+WINEDLLOVERRIDES="mscoree=,mshtml=" WINEDEBUG=-all \
+~/.steam/steam/steamapps/common/Proton*/files/bin/wine certutil -addstore Root \
+~/.config/dr3/certs/dr2server-cert.pem</code></pre>
+        If your Steam lives in <code>~/.local/share/Steam</code>, use that path instead, and replace
+        <code>Proton*</code> with the Proton version folder you actually have (e.g.
+        <code>Proton 9.0-4</code>).</li>
+  </ol>
 </div>
 {% endblock %}

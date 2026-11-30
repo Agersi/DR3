@@ -4520,8 +4520,8 @@ def main() -> int:
     check('docs: dr3_app.py exposes hosts markers + redirect domains',
           bool(_m_begin and _m_end and _m_dom), '')
     if _m_begin and _m_end and _m_dom:
-        _app_begin = _m_begin.group(1).strip()
-        _app_end = _m_end.group(1).strip()
+        _app_begin = _m_begin.group(1).strip().strip('"')
+        _app_end = _m_end.group(1).strip().strip('"')
         _app_domains = re.findall(r'"([^"]+)"', _m_dom.group(1))
 
         _scripts = HERE.parent / 'scripts'
@@ -4566,12 +4566,16 @@ def main() -> int:
               and 'scripts\\setup_windows_redirect.ps1' in _install_html
               and 'scripts\\install_dev_cert.ps1' in _install_html
               and 'scripts\\remove_windows_redirect.ps1' in _install_html, '')
-        check('docs: install page offers the Linux client + manual bash scripts',
+        check('docs: install page Linux manual steps match dr3_app hosts values + cert path',
               'DR3-linux-x86_64' in _install_html
-              and 'scripts/setup_linux_redirect.sh' in _install_html
-              and 'scripts/install_dev_cert_linux.sh' in _install_html
-              and 'scripts/remove_linux_redirect.sh' in _install_html
-              and '~/.config/dr3/certs' in _install_html, '')
+              and _app_begin in _install_html
+              and _app_end in _install_html
+              and all(d in _install_html for d in _app_domains)
+              and 'cap_net_bind_service=+ep' in _install_html
+              and '~/.config/dr3/certs/dr2server-cert.pem' in _install_html
+              and 'certutil -addstore Root' in _install_html, '')
+        check('docs: install page no longer points Linux users at bundled scripts',
+              'sh scripts/' not in _install_html, '')
         check('docs: install manual panel no longer references removed cert script / headless run',
               'generate_dev_cert.py' not in _install_html
               and 'runtime\\certs' not in _install_html
