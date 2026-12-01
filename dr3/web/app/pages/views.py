@@ -1322,20 +1322,20 @@ def download_client_signature():
     return send_file(sig_path, mimetype='application/octet-stream')
 
 
-@pages_bp.route('/download/DR3-linux-x86_64')
+@pages_bp.route('/download/DR3-linux-x86_64.tar.gz')
 def download_client_linux():
-    """Linux x86_64 build (raw signed ELF — the client's manual-update flow
-    downloads it directly; no zip, no auto-install)."""
-    bin_path = Path(__file__).resolve().parents[3] / 'dist' / 'DR3-linux-x86_64'
+    """Linux x86_64 build (onedir tarball — the client's manual-update flow
+    downloads it directly; players extract and run the inner binary)."""
+    bin_path = Path(__file__).resolve().parents[3] / 'dist' / 'DR3-linux-x86_64.tar.gz'
     if not bin_path.is_file():
         return render_template('not_found.html'), 404
-    return send_file(bin_path, as_attachment=True, download_name='DR3-linux-x86_64')
+    return send_file(bin_path, as_attachment=True, download_name='DR3-linux-x86_64.tar.gz')
 
 
-@pages_bp.route('/download/DR3-linux-x86_64.sig')
+@pages_bp.route('/download/DR3-linux-x86_64.tar.gz.sig')
 def download_client_linux_signature():
-    """Ed25519 signature of the Linux build (same scheme as the Windows zip)."""
-    sig_path = Path(__file__).resolve().parents[3] / 'dist' / 'DR3-linux-x86_64.sig'
+    """Ed25519 signature of the Linux tarball (same scheme as the Windows zip)."""
+    sig_path = Path(__file__).resolve().parents[3] / 'dist' / 'DR3-linux-x86_64.tar.gz.sig'
     if not sig_path.is_file():
         return render_template('not_found.html'), 404
     return send_file(sig_path, mimetype='application/octet-stream')

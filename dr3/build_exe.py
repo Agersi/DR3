@@ -6,7 +6,8 @@ Run:
 Output:
     Windows  -> dist/DR3/DR3.exe (onedir), zipped to
                 dist/DR3-windows.zip for release
-    Linux    -> dist/DR3-linux-x86_64 (onefile)
+    Linux    -> dist/DR3-linux-x86_64/ (onedir), archived to
+                dist/DR3-linux-x86_64.tar.gz for release
 
 Windows is built --onedir on purpose: a --onefile exe is a self-extracting
 stub that unpacks a runtime to %TEMP% and runs it, which is structurally a
@@ -78,7 +79,8 @@ elif IS_LINUX:
     # Honest arch tag — CI publishes x86_64 only, but a local build on
     # aarch64 would otherwise produce a misnamed binary.
     APP_NAME = f"DR3-linux-{platform.machine()}"
-    OUTPUT_NAME = APP_NAME
+    # onedir: the executable lives inside a folder of the same name.
+    OUTPUT_NAME = f"{APP_NAME}/{APP_NAME}"
 else:
     APP_NAME = "DR3"
     OUTPUT_NAME = "DR3"
@@ -285,9 +287,14 @@ def build() -> None:
 
     if IS_WIN:
         run_pyinstaller("--onedir", ROOT / "dist" / OUTPUT_NAME)
+    elif IS_LINUX:
+        # Linux: onedir, NOT onefile. A --onefile ELF with any file capability
+        # set is non-dumpable; PyInstaller >= 6.22 then enforces onefile
+        # parent-process verification, which needs CAP_SYS_PTRACE to read the
+        # parent's /proc entries. onedir has no parent/child split, so binding
+        # :443 only needs the narrow cap_net_bind_service — no ptrace.
+        run_pyinstaller("--onedir", ROOT / "dist" / OUTPUT_NAME)
     else:
-        # Linux: onefile, since the AV problem is Windows-only and setcap
-        # targets the single ELF.
         run_pyinstaller("--onefile", ROOT / "dist" / OUTPUT_NAME)
 
     if IS_WIN:
@@ -348,6 +355,35 @@ def build() -> None:
         sig = sign_key.sign(Path(zip_path).read_bytes())
         (ROOT / "dist" / f"{ZIP_BASENAME}.zip.sig").write_bytes(sig)
         print(f"[build] Signed   dist/{ZIP_BASENAME}.zip.sig  (Ed25519, {len(sig)} bytes)")
+
+    if IS_LINUX:
+        import shutil
+        # Player-facing setup scripts at the bundle root (next to the exe), so
+        # scripts/setup_linux_redirect.sh resolves the inner binary correctly.
+        bundle_scripts = ROOT / "dist" / APP_NAME / "scripts"
+        if (ROOT / "scripts").is_dir():
+            if bundle_scripts.exists():
+                shutil.rmtree(bundle_scripts)
+            shutil.copytree(ROOT / "scripts", bundle_scripts)
+
+        # Tar the onedir folder with DR3-linux-<arch>/ as the top-level entry so
+        # extracting gives players one folder to run from. tar (not zip) is the
+        # Linux-native choice: universally present, no unzip dependency, and it
+        # preserves the executable bit on the inner binary.
+        tar_path = shutil.make_archive(
+            str(ROOT / "dist" / APP_NAME), "gztar",
+            root_dir=str(ROOT / "dist"), base_dir=APP_NAME,
+        )
+        tar_mb = Path(tar_path).stat().st_size / (1024 * 1024)
+        print(f"[build] Archived {tar_path}  ({tar_mb:.1f} MB)")
+
+        # Version marker next to the archive: the site's /api/client-version
+        # endpoint serves it for the client's update banner. CI deploys the
+        # archive + its .sig; the live VERSION.txt is managed by the swap flow.
+        version_text = (ROOT / "VERSION").read_text().strip()
+        (ROOT / "dist" / "VERSION.txt").write_text(
+            version_text + "\n", encoding="utf-8")
+        print(f"[build] Version  dist/VERSION.txt -> {version_text}")
 
 
 if __name__ == "__main__":

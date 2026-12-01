@@ -290,8 +290,9 @@ def is_admin() -> bool:
 def _self_invocation_args() -> list[str]:
     """Argv that re-launches this same program (for elevated helper calls).
 
-    PyInstaller --onefile: sys.executable IS the app .exe, no script arg needed.
-    Source mode: sys.executable is python.exe, so we need to pass our .py path.
+    PyInstaller frozen build (onefile or onedir): sys.executable IS the app
+    binary, no script arg needed.
+    Source mode: sys.executable is python, so we need to pass our .py path.
     Critical: in PyInstaller mode the bootloader can't run a .py path passed as
     argv — that's the bug that left Win11 (and Win10, silently) without hosts
     configured, because the elevated child just re-opened the GUI instead of
@@ -877,9 +878,11 @@ def _install_dir() -> Optional[Path]:
 def _elevation_target_binary() -> Path:
     """The binary that needs cap_net_bind_service.
 
-    For PyInstaller --onefile this is the bootloader ELF (sys.executable).
-    For source runs (`python dr3_app.py`) this is the python interpreter.
-    Either way: setcap on `sys.executable` is correct and scoped.
+    For a PyInstaller frozen build this is sys.executable — the app binary
+    (the ELF inside the bundle folder for the Linux --onedir layout). For
+    source runs (`python dr3_app.py`) this is the python interpreter. Either
+    way: setcap on `sys.executable` is correct and scoped, and grants only
+    cap_net_bind_service (no CAP_SYS_PTRACE — that was a --onefile artifact).
     """
     return Path(sys.executable).resolve()
 

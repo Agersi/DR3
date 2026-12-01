@@ -7,8 +7,8 @@
 <ol class="steps">
   <li><strong>Download the DR3 client:</strong><br>
       Windows — <a href="{{ url_for('pages.download_client') }}">DR3-windows.zip</a>, extract it anywhere — keep the <code>DR3</code> folder intact.<br>
-      Linux — <a href="{{ url_for('pages.download_client_linux') }}">DR3-linux-x86_64</a>.</li>
-  <li><strong>Run the client:</strong><br> Windows — <code>DR3\DR3.exe</code>; <br>Linux — make it executable (<code>chmod +x DR3-linux-x86_64</code>) and run it (the game must be installed and launched once through Steam first).</li>
+      Linux — <a href="{{ url_for('pages.download_client_linux') }}">DR3-linux-x86_64.tar.gz</a>, extract it anywhere.</li>
+   <li><strong>Run the client:</strong><br> Windows — <code>DR3\DR3.exe</code>; <br>Linux — run <code>DR3-linux-x86_64/DR3-linux-x86_64</code> from the extracted folder (add <code>chmod +x DR3-linux-x86_64/DR3-linux-x86_64</code> first if it isn't already executable; the game must be installed and launched once through Steam first).</li>
   <li><a href="{{ url_for('pages.register') }}">Register</a> on this site and verify your email.</li>
   <li>Generate a game token on your <a href="{{ url_for('pages.dashboard') }}">dashboard</a>.</li>
     <li>Paste the token into the DR3 app and press <strong>Save</strong>, then press
@@ -98,7 +98,7 @@
 # END DR3</code></pre>
         To undo the redirect later, just remove this marked block.</li>
     <li><strong>Allow binding port 443</strong> — a privileged port on Linux:
-        <pre><code>sudo setcap cap_net_bind_service=+ep /path/to/DR3-linux-x86_64</code></pre></li>
+        <pre><code>sudo setcap cap_net_bind_service=+ep /path/to/DR3-linux-x86_64/DR3-linux-x86_64</code></pre></li>
     <li><strong>Trust the local certificate into the game's Proton prefix.</strong> Start DR3 once first —
         it generates the certificate at <code>~/.config/dr3/certs/dr2server-cert.pem</code> — then run this.
         It needs no admin rights; it only writes inside your Steam library:

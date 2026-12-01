@@ -2,6 +2,9 @@
 
 What changed in each version of the DR3 client, newest first.
 
+**v0.1.100**
+- The Linux download is now a compressed archive — extract it first, then run DR3 from the folder inside.
+
 **v0.1.99**
 - Fixed a Linux issue where the local server could not start when Easy Setup was off (port 443 permission is now granted automatically).
 

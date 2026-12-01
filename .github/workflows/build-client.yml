@@ -51,7 +51,9 @@ jobs:
           from cryptography.hazmat.primitives import serialization
           key = serialization.load_pem_private_key(
               Path('/tmp/dr3_update_ed25519.key').read_bytes(), password=None)
-          elf = Path('dr3/dist/DR3-linux-x86_64')
+          # Sign the onedir tarball (not a raw ELF): the release is an archive
+          # players extract, and the Ed25519 signature covers those exact bytes.
+          elf = Path('dr3/dist/DR3-linux-x86_64.tar.gz')
           sig = key.sign(elf.read_bytes())
           out = elf.with_name(elf.name + '.sig')
           out.write_bytes(sig)
@@ -63,8 +65,8 @@ jobs:
         with:
           name: DR3-linux-x86_64
           path: |
-            dr3/dist/DR3-linux-x86_64
-            dr3/dist/DR3-linux-x86_64.sig
+            dr3/dist/DR3-linux-x86_64.tar.gz
+            dr3/dist/DR3-linux-x86_64.tar.gz.sig
 
       - name: Deploy to VPS
         if: inputs.deploy == true
@@ -82,7 +84,9 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > /tmp/vps_known_hosts
           chmod 600 /tmp/vps_key
           scp -i /tmp/vps_key -o UserKnownHostsFile=/tmp/vps_known_hosts \
-              dr3/dist/DR3-linux-x86_64 dr3/dist/DR3-linux-x86_64.sig \
+              dr3/dist/DR3-linux-x86_64.tar.gz dr3/dist/DR3-linux-x86_64.tar.gz.sig \
               "$VPS_SSH_HOST:/opt/dr3/dist/"
+          # Archive + sig are data files the web server reads (not executables):
+          # world-readable is enough; the inner binary keeps its exec bit via tar.
           ssh -i /tmp/vps_key -o UserKnownHostsFile=/tmp/vps_known_hosts \
-              "$VPS_SSH_HOST" 'chmod 755 /opt/dr3/dist/DR3-linux-x86_64'
+              "$VPS_SSH_HOST" 'chmod 644 /opt/dr3/dist/DR3-linux-x86_64.tar.gz /opt/dr3/dist/DR3-linux-x86_64.tar.gz.sig'

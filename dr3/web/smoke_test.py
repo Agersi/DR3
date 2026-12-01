@@ -1623,9 +1623,9 @@ def main() -> int:
               r.status_code == 200 and j.get('version') == '9.9.9'
               and str(j.get('download_url', '')).endswith('/download/DR3-windows.zip'),
               str(j))
-        # The Linux build is only advertised while a binary is actually
+        # The Linux build is only advertised while the tarball is actually
         # published next to VERSION.txt.
-        linux_bin = ver_file.parent / 'DR3-linux-x86_64'
+        linux_bin = ver_file.parent / 'DR3-linux-x86_64.tar.gz'
         had_linux = linux_bin.is_file()
         saved_linux = linux_bin.read_bytes() if had_linux else None
         try:
@@ -1634,11 +1634,11 @@ def main() -> int:
             j2 = client.get('/api/client-version').get_json() or {}
             check('client-version omits the Linux link while no build is published',
                   'download_url_linux' not in j2, str(j2))
-            linux_bin.write_bytes(b'\x7fELF smoke-test dummy')
+            linux_bin.write_bytes(b'\x1f\x8b smoke-test dummy tarball')
             j3 = client.get('/api/client-version').get_json() or {}
             check('client-version advertises the Linux build when present',
                   str(j3.get('download_url_linux', ''))
-                  .endswith('/download/DR3-linux-x86_64'), str(j3))
+                  .endswith('/download/DR3-linux-x86_64.tar.gz'), str(j3))
         finally:
             if had_linux:
                 linux_bin.write_bytes(saved_linux)

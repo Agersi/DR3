@@ -44,8 +44,9 @@ echo "Redirected domains to $SERVER_IP"
 
 # Port 443 is privileged on Linux: grant the DR3 binary cap_net_bind_service
 # so it can bind without running as root. The binary sits next to this
-# script's parent folder (scripts/ inside the DR3 folder); skip quietly when
-# not found (the single-file download has no scripts/ beside it).
+# script's parent folder (scripts/ inside the extracted DR3-linux-<arch>
+# folder); skip quietly when not found. Only cap_net_bind_service is granted —
+# no CAP_SYS_PTRACE (the onedir build needs no process-inspection capability).
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DR3_BIN="$(dirname "$SCRIPT_DIR")/DR3-linux-x86_64"
 if [ -f "$DR3_BIN" ]; then

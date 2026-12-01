@@ -36,5 +36,5 @@ Rally 2.0 via Steam.
 cd dr3
 python -m venv .venv-build && .venv-build\Scripts\activate
 pip install pyinstaller cryptography
-python build_exe.py          # -> dist/DR3-windows.zip
+python build_exe.py          # Windows -> dist/DR3-windows.zip; Linux -> dist/DR3-linux-x86_64.tar.gz
 ```

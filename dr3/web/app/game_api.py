@@ -243,8 +243,8 @@ def api_client_version():
     # The Linux build is only advertised once it has been published — the
     # client picks its platform's link and treats a missing one as "no update".
     dist_dir = _client_version_file().parent
-    if (dist_dir / 'DR3-linux-x86_64').is_file():
-        out['download_url_linux'] = f'{site}/download/DR3-linux-x86_64'
+    if (dist_dir / 'DR3-linux-x86_64.tar.gz').is_file():
+        out['download_url_linux'] = f'{site}/download/DR3-linux-x86_64.tar.gz'
     return jsonify(out)
 
 

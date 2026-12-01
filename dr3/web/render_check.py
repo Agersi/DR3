@@ -500,15 +500,15 @@ def main() -> int:
     r = client.get('/download/DR3-windows.zip.sig')
     check('anon GET /download/DR3-windows.zip.sig', r.status_code == want_sig, f'status={r.status_code}')
 
-    linux_path = HERE.parent / 'dist' / 'DR3-linux-x86_64'
+    linux_path = HERE.parent / 'dist' / 'DR3-linux-x86_64.tar.gz'
     want_dl_linux = 200 if linux_path.is_file() else 404
-    r = client.get('/download/DR3-linux-x86_64')
-    check('anon GET /download/DR3-linux-x86_64', r.status_code == want_dl_linux, f'status={r.status_code}')
+    r = client.get('/download/DR3-linux-x86_64.tar.gz')
+    check('anon GET /download/DR3-linux-x86_64.tar.gz', r.status_code == want_dl_linux, f'status={r.status_code}')
 
-    linux_sig_path = HERE.parent / 'dist' / 'DR3-linux-x86_64.sig'
+    linux_sig_path = HERE.parent / 'dist' / 'DR3-linux-x86_64.tar.gz.sig'
     want_sig_linux = 200 if linux_sig_path.is_file() else 404
-    r = client.get('/download/DR3-linux-x86_64.sig')
-    check('anon GET /download/DR3-linux-x86_64.sig', r.status_code == want_sig_linux, f'status={r.status_code}')
+    r = client.get('/download/DR3-linux-x86_64.tar.gz.sig')
+    check('anon GET /download/DR3-linux-x86_64.tar.gz.sig', r.status_code == want_sig_linux, f'status={r.status_code}')
 
     # install page: auto-launch panel with the launcher recipe
     html = client.get('/install').get_data(as_text=True)
