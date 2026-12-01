@@ -955,6 +955,40 @@ def _process_has_net_bind_service() -> bool:
     return True
 
 
+def _bind443_mount_note(exe: Path) -> str:
+    """Detect a capability-suppressing mount under the running binary and turn it
+    into an actionable note. Removable/media drives are commonly mounted `nosuid`,
+    which makes the kernel ignore file capabilities at execve: setcap writes the
+    xattr fine (getcap shows +ep) but the process still starts with CapEff=0 and
+    cannot bind :443. Returns '' when the mount can't be resolved (or on Windows)."""
+    try:
+        target = str(exe)
+        best_mnt, best_opts = "", ""
+        with open("/proc/self/mountinfo", "r") as fh:
+            for line in fh:
+                fields = line.split()
+                if len(fields) < 6 or " - " not in line:
+                    continue
+                mnt = fields[4]
+                tail = line.rsplit(" - ", 1)[1].strip()
+                opts = tail.split()[-1] if tail else ""
+                if target == mnt or target.startswith(mnt.rstrip("/") + "/"):
+                    if len(mnt) >= len(best_mnt):
+                        best_mnt, best_opts = mnt, opts
+        if not best_mnt:
+            return ""
+        note = f"mount {best_mnt} opts={best_opts}"
+        if "nosuid" in best_opts.split(","):
+            home = Path.home()
+            note += (f" | nosuid mount SUPPRESSES file capabilities - setcap lands on the "
+                     f"file but the kernel ignores it at launch. Move DR3 to your home "
+                     f"filesystem (e.g. {home}/DR3), re-run setcap there, and start; or "
+                     f"remount {best_mnt} without nosuid.")
+        return note
+    except OSError:
+        return ""
+
+
 def _bind443_diagnostics() -> str:
     """One-shot facts about why binding :443 may fail, appended to the error.
 
@@ -987,6 +1021,9 @@ def _bind443_diagnostics() -> str:
             parts.append(f"SELinux enforce={fh.read().strip()} (1=enforcing)")
     except OSError:
         parts.append("no /sys/fs/selinux (AppArmor or no LSM)")
+    mount_note = _bind443_mount_note(exe)
+    if mount_note:
+        parts.append(mount_note)
     return " | ".join(parts)
 
 

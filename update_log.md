@@ -2,6 +2,9 @@
 
 What changed in each version of the DR3 client, newest first.
 
+**v0.1.102**
+- If DR3 is installed on a removable drive that blocks its port permission, the startup error now explains how to fix it (move DR3 to your main disk).
+
 **v0.1.101**
 - Improved the Linux port-443 permission setup so the local server starts more reliably, with a clearer message if it still can't.
 
