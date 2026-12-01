@@ -906,14 +906,14 @@ def _system_python_for_helper() -> Optional[Path]:
     return None
 
 
-def _relaunch_with_auto_start() -> None:
+def _relaunch_with_auto_start(extra_env: Optional[dict] = None) -> None:
     """Re-exec ourselves so a freshly-granted cap_net_bind_service applies.
 
     File capabilities only attach to a process at execve() time, so a setcap
     we just performed via pkexec doesn't help the currently-running GUI. We
-    pass DR3_AUTO_START so the new instance auto-clicks START.
-    """
-    env = {**os.environ, "DR3_AUTO_START": "1"}
+    pass DR3_AUTO_START so the new instance auto-clicks START. extra_env lets a
+    caller tag the relaunch (e.g. DR3_BIND443_RETRY) to bound recovery loops."""
+    env = {**os.environ, "DR3_AUTO_START": "1", **(extra_env or {})}
     # Frozen: [exe]. Source: [python, dr3_app.py]. Passing sys.argv[1:]
     # alone would drop the script path and re-exec a bare interpreter.
     argv = [*_self_invocation_args(), *sys.argv[1:]]
@@ -921,11 +921,73 @@ def _relaunch_with_auto_start() -> None:
 
 
 def has_port_capability(binary: Path) -> bool:
+    """True if the file carries cap_net_bind_service WITH the effective bit.
+
+    A permitted-only cap does not let a process bind :443, so require the
+    effective flag (getcap prints e.g. `...DR3-linux-x86_64: cap_net_bind_service+ep`)."""
     getcap = shutil.which("getcap")
     if not getcap:
         return False
-    result = subprocess.run([getcap, str(binary)], capture_output=True, text=True)
-    return "cap_net_bind_service" in (result.stdout or "")
+    out = subprocess.run([getcap, str(binary)], capture_output=True, text=True).stdout or ""
+    for tok in out.split():
+        if tok.startswith("cap_net_bind_service") and "+" in tok:
+            return "e" in tok.split("+", 1)[1].lower()
+    return False
+
+
+def _process_has_net_bind_service() -> bool:
+    """True if THIS running process can bind :443 (cap_net_bind_service is in its
+    effective set). Reads /proc/self/status CapEff; bit 10 = the capability.
+
+    Authoritative for whether the current process can bind, unlike a getcap check
+    on the file: a process started before the cap was applied (or from a
+    permitted-only cap) still lacks it even though getcap says the file has it.
+    Fail open to True on any read error so we preserve prior behavior."""
+    if IS_WIN:
+        return True
+    try:
+        with open("/proc/self/status", "r") as fh:
+            for line in fh:
+                if line.startswith("CapEff:"):
+                    return bool(int(line.split()[1], 16) & (1 << 10))
+    except (OSError, ValueError, IndexError):
+        pass
+    return True
+
+
+def _bind443_diagnostics() -> str:
+    """One-shot facts about why binding :443 may fail, appended to the error.
+
+    The GUI log is the only artifact we get back from a player's box, so on a
+    privileged-port bind failure we dump the ground truth that distinguishes the
+    three real causes: (a) this process lacks an effective cap (timing / permitted-
+    only), (b) the running binary has no cap at all (setcap never landed on it), or
+    (c) the OS refuses the bind despite a valid cap (SELinux/AppArmor/FS)."""
+    if IS_WIN:
+        return ""
+    parts = []
+    try:
+        with open("/proc/self/status", "r") as fh:
+            for line in fh:
+                if line.startswith("CapEff:"):
+                    parts.append(f"CapEff={line.split()[1]} (bit10=cap_net_bind_service)")
+                    break
+    except OSError:
+        pass
+    exe = Path(sys.executable).resolve()
+    getcap = shutil.which("getcap")
+    if getcap:
+        out = subprocess.run([getcap, str(exe)], capture_output=True, text=True)
+        cap_txt = (out.stdout or "").strip() or "(no capability set on the running binary)"
+        parts.append(f"getcap {exe} -> {cap_txt}")
+    else:
+        parts.append("getcap not installed")
+    try:
+        with open("/sys/fs/selinux/enforce", "r") as fh:
+            parts.append(f"SELinux enforce={fh.read().strip()} (1=enforcing)")
+    except OSError:
+        parts.append("no /sys/fs/selinux (AppArmor or no LSM)")
+    return " | ".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -2621,16 +2683,25 @@ def run_gui():
                 try:
                     https_server = create_server(args.host, args.https_port, app, ssl_context=ssl_context)
                 except PermissionError:
-                    # Privileged port (443) on a system where this user may not
-                    # bind it - release the :8080 socket we just bound and say
-                    # exactly what fixes it instead of a bare traceback.
+                    # Privileged port (443). Release the :8080 socket we just bound and
+                    # say exactly what fixes it instead of a bare traceback. Distinguish
+                    # "no capability" from "capability present but the OS still refuses"
+                    # (SELinux/AppArmor, or a filesystem without file-capability support).
                     http_server.server_close()
+                    _diag = f"\n[bind443 diagnostics] {_bind443_diagnostics()}" if not IS_WIN else ""
+                    if _process_has_net_bind_service():
+                        raise RuntimeError(
+                            f"Cannot bind HTTPS port {args.https_port} even though this process "
+                            "has the cap_net_bind_service capability - the OS is refusing the "
+                            "bind (usually SELinux or AppArmor, or a filesystem without file-"
+                            f"capability support). Check your distro's security module and see "
+                            f"byagersi.com/rally/install#manual.{_diag}") from None
                     raise RuntimeError(
                         f"Cannot bind HTTPS port {args.https_port} - it is a privileged "
                         "port that this user may not use. Enable Easy Setup and press "
                         "START again (it grants the permission automatically), or run "
-                        "once:\n    sudo setcap cap_net_bind_service=+ep <path to the DR3 "
-                        "binary>\nthen restart DR3.") from None
+                        f"once:\n    sudo setcap cap_net_bind_service=+ep <path to the DR3 "
+                        f"binary>\nthen restart DR3.{_diag}") from None
                 servers.append(https_server)
 
             for s in servers:
@@ -2709,50 +2780,58 @@ def run_gui():
                         "Easy Setup off - assuming hosts & cert trust are configured manually. "
                         "See byagersi.com/rally/install#manual"))
                     if not IS_WIN:
-                        # Port 443 is privileged on Linux even in manual mode:
-                        # grant cap_net_bind_service WITHOUT touching /etc/hosts
-                        # (leaving hosts alone is what Easy Setup off means).
+                        # Port 443 is privileged on Linux even in manual mode. Gate on
+                        # whether THIS process can bind (not just the file): a process
+                        # started before the cap was applied still lacks it and must
+                        # relaunch to pick it up. Grant cap_net_bind_service WITHOUT
+                        # touching /etc/hosts (leaving hosts alone = Easy Setup off).
                         target_bin = _elevation_target_binary()
-                        if not has_port_capability(target_bin):
-                            helper_python = _system_python_for_helper()
-                            if helper_python is None:
-                                root.after(0, lambda b=target_bin: log(
-                                    "WARNING: no python3 on PATH - cannot grant the port-443 "
-                                    f"permission. Run it yourself: sudo setcap "
-                                    f"cap_net_bind_service=+ep {b} (then restart DR3)."))
-                            else:
-                                root.after(0, lambda: log(
-                                    "Authentication required to allow binding port 443..."))
-                                script = _linux_admin_script(
-                                    add=True, setcap_target=target_bin, hosts=False)
-                                try:
-                                    result = subprocess.run(
-                                        ["pkexec", str(helper_python), "-c", script],
-                                        capture_output=True, text=True,
-                                        timeout=ELEVATION_TIMEOUT_SECONDS,
-                                    )
-                                except subprocess.TimeoutExpired:
-                                    root.after(0, lambda: log(
-                                        "WARNING: polkit prompt timed out after 5 minutes."))
-                                    result = None
-                                if result is not None and result.returncode == 0:
-                                    if has_port_capability(target_bin):
-                                        root.after(0, lambda: log(
-                                            "Port-443 permission granted."))
-                                        root.after(0, lambda: log(
-                                            "Relaunching DR3 to apply port-443 permission..."))
-                                        root.after(1500, _relaunch_with_auto_start)
-                                        return
+                        if not _process_has_net_bind_service():
+                            file_capped = has_port_capability(target_bin)
+                            if not file_capped:
+                                helper_python = _system_python_for_helper()
+                                if helper_python is None:
                                     root.after(0, lambda b=target_bin: log(
-                                        "WARNING: setcap ran but the capability is not "
-                                        "visible (filesystem may not support file capabilities). "
-                                        f"Run it manually: sudo setcap cap_net_bind_service=+ep {b}"))
-                                elif result is not None:
-                                    err = ((result.stderr or result.stdout or "no output")
-                                           .strip().splitlines()[-1:] or [""])[0]
-                                    root.after(0, lambda e=err, b=target_bin: log(
-                                        f"WARNING: port-443 setup failed ({e}). Run it manually: "
-                                        f"sudo setcap cap_net_bind_service=+ep {b}"))
+                                        "WARNING: no python3 on PATH - cannot grant the port-443 "
+                                        f"permission. Run it yourself: sudo setcap "
+                                        f"cap_net_bind_service=+ep {b} (then restart DR3)."))
+                                else:
+                                    root.after(0, lambda: log(
+                                        "Authentication required to allow binding port 443..."))
+                                    script = _linux_admin_script(
+                                        add=True, setcap_target=target_bin, hosts=False)
+                                    try:
+                                        result = subprocess.run(
+                                            ["pkexec", str(helper_python), "-c", script],
+                                            capture_output=True, text=True,
+                                            timeout=ELEVATION_TIMEOUT_SECONDS,
+                                        )
+                                    except subprocess.TimeoutExpired:
+                                        root.after(0, lambda: log(
+                                            "WARNING: polkit prompt timed out after 5 minutes."))
+                                        result = None
+                                    if result is not None and result.returncode == 0:
+                                        file_capped = has_port_capability(target_bin)
+                                    elif result is not None:
+                                        err = ((result.stderr or result.stdout or "no output")
+                                               .strip().splitlines()[-1:] or [""])[0]
+                                        root.after(0, lambda e=err, b=target_bin: log(
+                                            f"WARNING: port-443 setup failed ({e}). Run it manually: "
+                                            f"sudo setcap cap_net_bind_service=+ep {b}"))
+                            # The file carries the effective cap -> a fresh exec will have
+                            # it. Relaunch once; if we already retried and still can't bind,
+                            # the OS is refusing it (SELinux/AppArmor/FS) - say so.
+                            if file_capped:
+                                if os.environ.get("DR3_BIND443_RETRY"):
+                                    root.after(0, lambda: log(
+                                        "WARNING: port-443 capability is set on the binary but this "
+                                        "system still won't let DR3 bind :443 (SELinux/AppArmor or a "
+                                        "filesystem without file-capability support). See install docs."))
+                                else:
+                                    root.after(0, lambda: log(
+                                        "Relaunching DR3 to apply port-443 permission..."))
+                                    root.after(1500, _relaunch_with_auto_start, {"DR3_BIND443_RETRY": "1"})
+                                    return
                 elif IS_WIN:
                     if not hosts_configured():
                         root.after(0, lambda: log("Setting up hosts & cert trust (admin required)..."))
@@ -2786,53 +2865,65 @@ def run_gui():
                         else:
                             root.after(0, lambda: log("Hosts configured, cert trusted."))
                 else:
-                    # Linux: one pkexec runs setcap (port 443) + writes /etc/hosts.
+                    # Linux Easy Setup ON. Gate the port-443 capability on THIS process
+                    # (not just the file): a process started before the cap was applied
+                    # still can't bind and must relaunch to pick it up. One pkexec can
+                    # setcap + write /etc/hosts in a single prompt.
                     target_bin = _elevation_target_binary()
-                    needs_setcap = not has_port_capability(target_bin)
+                    proc_capped = _process_has_net_bind_service()
+                    file_capped = has_port_capability(target_bin)
                     needs_hosts = not hosts_configured()
-                    if needs_setcap or needs_hosts:
-                        helper_python = _system_python_for_helper()
-                        if helper_python is None:
-                            root.after(0, lambda: log(
-                                "WARNING: no python3 on PATH. Install python3 or run setcap "
-                                "and the /etc/hosts edit manually - see install docs."))
-                        else:
-                            steps = []
-                            if needs_setcap:
-                                steps.append("port-443 capability")
-                            if needs_hosts:
-                                steps.append("/etc/hosts")
-                            root.after(0, lambda s=", ".join(steps): log(
-                                f"Authentication required to set up {s}..."))
-                            script = _linux_admin_script(add=True, setcap_target=target_bin)
-                            try:
-                                result = subprocess.run(
-                                    ["pkexec", str(helper_python), "-c", script],
-                                    capture_output=True, text=True,
-                                    timeout=ELEVATION_TIMEOUT_SECONDS,
-                                )
-                            except subprocess.TimeoutExpired:
+                    if (not proc_capped) or needs_hosts:
+                        # Elevation only if we must (re)apply the cap or write hosts.
+                        if (not file_capped) or needs_hosts:
+                            helper_python = _system_python_for_helper()
+                            if helper_python is None:
                                 root.after(0, lambda: log(
-                                    "WARNING: polkit prompt timed out after 5 minutes."))
-                                result = None
-                            if result is not None:
-                                out = (result.stdout or "").strip()
-                                if result.returncode != 0:
-                                    err = (result.stderr or out or "no output").strip().splitlines()[-1:] or [""]
-                                    root.after(0, lambda e=err[0]: log(
-                                        f"WARNING: elevated setup failed ({e}). "
-                                        "You can configure /etc/hosts and setcap manually - see install docs."))
-                                else:
-                                    if out:
-                                        root.after(0, lambda o=out: log(o))
-                                    root.after(0, lambda: log("Hosts and port-443 capability configured."))
-                                    # Re-exec if we just acquired the cap; the
-                                    # current process can't use it.
-                                    if needs_setcap and has_port_capability(target_bin):
-                                        root.after(0, lambda: log(
-                                            "Relaunching DR3 to apply port-443 capability..."))
-                                        root.after(1500, _relaunch_with_auto_start)
-                                        return
+                                    "WARNING: no python3 on PATH. Install python3 or run setcap "
+                                    "and the /etc/hosts edit manually - see install docs."))
+                            else:
+                                steps = []
+                                if not file_capped:
+                                    steps.append("port-443 capability")
+                                if needs_hosts:
+                                    steps.append("/etc/hosts")
+                                root.after(0, lambda s=", ".join(steps): log(
+                                    f"Authentication required to set up {s}..."))
+                                script = _linux_admin_script(add=True, setcap_target=target_bin)
+                                try:
+                                    result = subprocess.run(
+                                        ["pkexec", str(helper_python), "-c", script],
+                                        capture_output=True, text=True,
+                                        timeout=ELEVATION_TIMEOUT_SECONDS,
+                                    )
+                                except subprocess.TimeoutExpired:
+                                    root.after(0, lambda: log(
+                                        "WARNING: polkit prompt timed out after 5 minutes."))
+                                    result = None
+                                if result is not None:
+                                    out = (result.stdout or "").strip()
+                                    if result.returncode != 0:
+                                        err = (result.stderr or out or "no output").strip().splitlines()[-1:] or [""]
+                                        root.after(0, lambda e=err[0]: log(
+                                            f"WARNING: elevated setup failed ({e}). "
+                                            "You can configure /etc/hosts and setcap manually - see install docs."))
+                                    else:
+                                        if out:
+                                            root.after(0, lambda o=out: log(o))
+                                        root.after(0, lambda: log("Hosts and port-443 capability configured."))
+                        # If this process still can't bind but the file now carries the
+                        # cap, a fresh exec will have it -> relaunch (bounded to one retry).
+                        if (not proc_capped) and has_port_capability(target_bin):
+                            if os.environ.get("DR3_BIND443_RETRY"):
+                                root.after(0, lambda: log(
+                                    "WARNING: port-443 capability is set on the binary but this system "
+                                    "still won't let DR3 bind :443 (SELinux/AppArmor or a filesystem "
+                                    "without file-capability support). See install docs."))
+                            else:
+                                root.after(0, lambda: log(
+                                    "Relaunching DR3 to apply port-443 capability..."))
+                                root.after(1500, _relaunch_with_auto_start, {"DR3_BIND443_RETRY": "1"})
+                                return
 
                     # Cert into DR2 prefix (no elevation; user owns the prefix).
                     root.after(0, lambda: log("Installing TLS cert into DR2 Proton prefix..."))
