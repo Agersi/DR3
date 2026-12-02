@@ -58,7 +58,7 @@ main { max-width: var(--page-max); width: 100%; margin: 0 auto; padding: 0 1.25r
 
 /* ── Header ─────────────────────────────────────────── */
 
-.site-header { background: var(--bg); color: var(--text); border-bottom: 2px solid var(--line); }
+.site-header { position: relative; background: var(--bg); color: var(--text); border-bottom: 2px solid var(--line); }
 .header-inner {
   max-width: var(--page-max); margin: 0 auto; padding: 0.85rem 1.25rem;
   display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
@@ -85,6 +85,10 @@ main { max-width: var(--page-max); width: 100%; margin: 0 auto; padding: 0 1.25r
 .site-nav button.nav-link:active { transform: none; box-shadow: none; background: none; }
 /* The header logout form must not inherit the member-row inline-form margins. */
 .site-nav form.inline { margin: 0; }
+
+/* Burger toggle — hidden on wide screens, shown below 1150px (media query) */
+.nav-toggle { display: none; flex-direction: column; justify-content: center; gap: 4px; padding: 0.6rem 0.75rem; margin-top: 0; }
+.nav-toggle-bar { display: block; width: 1.2rem; height: 3px; background: var(--bg); }
 
 .checker {
   height: 16px;
@@ -951,6 +955,23 @@ table.standings td.strong { font-weight: 700; color: var(--accent); }
 .opt, .num-tile, .table-wrap, .chip, .flash, code, pre, .codeblock,
 .steps li, .steps li::before, .big404 .num-plate, .token-box code,
 details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class-thumb, .dmg-popup { border-radius: 0.3rem; }
+
+/* Burger menu — below 1150px the nav collapses into a dropdown panel */
+@media (max-width: 1150px) {
+  .nav-toggle { display: inline-flex; }
+  .site-nav {
+    position: absolute; top: 100%; left: 0; width: 100%;
+    display: none; flex-direction: column; align-items: stretch; gap: 0;
+    background: var(--surface); border-bottom: 2px solid var(--line);
+    box-shadow: 0 8px 16px var(--shadow); padding: 0.4rem 1.25rem 0.8rem; z-index: 40;
+  }
+  .site-nav.open { display: flex; }
+  .site-nav a, .site-nav button.nav-link {
+    display: block; width: 100%; text-align: left;
+    padding: 0.55rem 0.2rem; font-size: 1.05rem;
+  }
+  .site-nav form.inline { display: block; margin: 0; }
+}
 
 @media (max-width: 900px) {
   .grid-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

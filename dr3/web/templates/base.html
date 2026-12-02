@@ -139,7 +139,12 @@
     <a class="brand" href="{{ url_for('pages.home') }}">
       <span class="brand-text">DR3</span>
     </a>
-    <nav class="site-nav">
+    <button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+      <span class="nav-toggle-bar"></span>
+      <span class="nav-toggle-bar"></span>
+      <span class="nav-toggle-bar"></span>
+    </button>
+    <nav class="site-nav" id="site-nav">
       <a href="{{ url_for('pages.home') }}">Home</a>
       <a href="{{ url_for('clubs.clubs_list') }}">Clubs</a>
       <a href="{{ url_for('pages.vehicles_index') }}">Vehicles</a>
@@ -397,6 +402,30 @@ if (document.querySelector('.flash.error')) window.scrollTo(0, 0);
   });
   window.addEventListener('scroll', function () { if (openWrap) positionMenu(openWrap); }, true);
   window.addEventListener('resize', function () { if (openWrap) positionMenu(openWrap); });
+})();
+(function () {
+  var toggle = document.querySelector('.nav-toggle');
+  var nav = document.getElementById('site-nav');
+  if (!toggle || !nav) return;
+  function setOpen(open) {
+    nav.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+  toggle.addEventListener('click', function () {
+    setOpen(!nav.classList.contains('open'));
+  });
+  nav.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('a')) setOpen(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') setOpen(false);
+  });
+  document.addEventListener('click', function (e) {
+    if (nav.classList.contains('open') && !nav.contains(e.target) && !toggle.contains(e.target)) setOpen(false);
+  });
+  window.addEventListener('resize', function () {
+    if (window.innerWidth > 1150) setOpen(false);
+  });
 })();
 </script>
 </body>

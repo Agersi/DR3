@@ -237,6 +237,13 @@ def main() -> int:
           and '.panel, .club-card, .stat-card, .btn, button, input, select, textarea,' in css
           and '.opt, .num-tile, .table-wrap, .chip, .flash' in css
               and 'details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class-thumb, .dmg-popup { border-radius: 0.3rem; }' in css, '')
+    check('site-wide: burger nav below 1150px (toggle button + absolute dropdown panel)',
+          '<button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">' in html
+          and '<nav class="site-nav" id="site-nav">' in html
+          and "setOpen(!nav.classList.contains('open'))" in html
+          and '.nav-toggle { display: none; flex-direction: column;' in css
+          and '@media (max-width: 1150px) {' in css
+          and '.site-nav.open { display: flex; }' in css, '')
 
     # home recent-times box (backlog #42): server-rendered first page +
     # infinite-scroll JS wired to the public endpoint
