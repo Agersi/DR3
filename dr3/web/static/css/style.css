@@ -151,7 +151,7 @@ hr {
 }
 .panel h2:first-child { margin-top: 0; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.1rem; margin: 1.1rem 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(325px, 1fr)); gap: 1.1rem; margin: 1.1rem 0; }
 .club-card {
   background: var(--card); border: 2px solid var(--line);
   box-shadow: 4px 4px 0 var(--shadow);
@@ -612,7 +612,7 @@ input[type='search'] { max-width: none; }
 
 /* ── Clubs list: filters, create toggle, membership tints ── */
 
-.filters { position: sticky; top: 0; z-index: 20; padding: 0.9rem; }
+.filters { padding: 0.9rem; }
 .filters .opt-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 0.6rem 0 0 0; }
 .filters .opt-title { text-align: center; letter-spacing: 0.01em; font-size: 0.74rem; }
 .filters .opt { display: flex; flex-direction: column; transition: transform 0.12s ease, box-shadow 0.12s ease; }

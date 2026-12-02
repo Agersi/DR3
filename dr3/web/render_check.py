@@ -171,10 +171,10 @@ def main() -> int:
           and "getElementById('club-results')" in html
           and "addEventListener('input'" in html and 'clearTimeout' in html
           and '>Search</button>' not in html, '')
-    check('clubs: filter panel below create-club + sticky',
+    check('clubs: filter panel below create-club',
           'class="panel filters"' in html
           and client.get('/static/css/style.css').get_data(as_text=True)
-          .find('.filters { position: sticky; top: 0') != -1, '')
+          .find('.filters { padding: 0.9rem; }') != -1, '')
     css = client.get('/static/css/style.css').get_data(as_text=True)
     reg_html = client.get('/register').get_data(as_text=True)
     check('register page styling (register-only centered h1 without stripe, 550px auth-card, soft panel shadow, centered register button)',
@@ -201,7 +201,7 @@ def main() -> int:
           and 'function enhance(sel)' in html
           and "sel.dataset.cselect === '1'" in html, '')
     check('clubs: filter tile styling scoped to .filters (builder page untouched)',
-          '.filters { position: sticky; top: 0; z-index: 20; padding: 0.9rem; }' in css
+          '.filters { padding: 0.9rem; }' in css
           and '.filters .opt-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 0.6rem 0 0 0; }' in css
               and           '.filters .opt-title { text-align: center; letter-spacing: 0.01em; font-size: 0.74rem; }' in css
           and           '.filters .opt { display: flex; flex-direction: column; transition: transform 0.12s ease, box-shadow 0.12s ease; }' in css
