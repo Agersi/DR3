@@ -253,6 +253,9 @@ def main() -> int:
     check('site-wide: home stat grid drops to 3 columns below 1340px',
           '@media (max-width: 1340px) {' in css
           and '.grid-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }' in css, '')
+    check('site-wide: home stat grid drops to 1 column below 450px',
+          '@media (max-width: 450px) {' in css
+          and '.grid-stats { grid-template-columns: repeat(1, minmax(0, 1fr)); }' in css, '')
 
     # home recent-times box (backlog #42): server-rendered first page +
     # infinite-scroll JS wired to the public endpoint

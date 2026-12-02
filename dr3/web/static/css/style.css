@@ -996,6 +996,10 @@ details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class
 @media (max-width: 545px) {
   h1::before, h2::before, h3::before, h4::before, h5::before, h6::before { content: none; }
 }
+
+@media (max-width: 450px) {
+  .grid-stats { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+}
 /* ── Leaderboard filter panel ─────────────────────────── */
 .lb-filters { margin-bottom: 0.6rem; padding: 1rem; }
 .lb-filter-row { display: flex; gap: 0.9rem; flex-wrap: wrap; }
