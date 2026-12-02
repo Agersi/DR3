@@ -110,8 +110,11 @@ def main() -> int:
           and '.lb-mode-toggle label:has(input:checked) { background: var(--accent); color: var(--bg); }' in lb_css
           and '.lb-filters-btn { margin: 0 0 .2rem 0; padding: .2rem .53rem; align-self: flex-end; font-size: .9rem; }' in lb_css
           and '.lb-filters .cselect-btn { position: relative; width: 100%; padding: 0.5rem 2.1rem 0.5rem 0.6rem;' in lb_css, '')
-    check('leaderboard: stage/car select widths + animated extra row (grid 0fr->1fr)',
-            '.lb-filter-row .cselect:has(select[name=loc]), .lb-filter-row .cselect:has(select[name=stage]), .lb-filter-row .cselect:has(select[name=car]) { width: 27.2rem; }' in lb_css
+    check('leaderboard: stage/car select widths (fluid below 1455px, fixed 27.2rem at >=1455px) + animated extra row (grid 0fr->1fr)',
+            '.lb-filter-row > label:has(select[name=loc]), .lb-filter-row > label:has(select[name=stage]), .lb-filter-row > label:has(select[name=car]) { flex: 1 1 10rem; min-width: 0; }' in lb_css
+          and '.lb-filter-row .cselect:has(select[name=loc]), .lb-filter-row .cselect:has(select[name=stage]), .lb-filter-row .cselect:has(select[name=car]) { width: 100%; }' in lb_css
+          and '@media (min-width: 1455px) {' in lb_css
+          and '.lb-filter-row .cselect:has(select[name=loc]), .lb-filter-row .cselect:has(select[name=stage]), .lb-filter-row .cselect:has(select[name=car]) { width: 27.2rem; }' in lb_css
           and '.lb-extra-row { display: grid; grid-template-rows: 0fr; margin-top: 0; transition: grid-template-rows 0.15s ease; }' in lb_css
           and '.lb-extra-row.open { grid-template-rows: 1fr; }' in lb_css, '')
     check('leaderboard: diff-col width + centered source + popup weather line (CSS)',
