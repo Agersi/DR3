@@ -244,6 +244,9 @@ def main() -> int:
           and '.nav-toggle { display: none; flex-direction: column;' in css
           and '@media (max-width: 1150px) {' in css
           and '.site-nav.open { display: flex; }' in css, '')
+    check('site-wide: heading ::before stripes hidden below 545px',
+          '@media (max-width: 545px) {' in css
+          and 'h1::before, h2::before, h3::before, h4::before, h5::before, h6::before { content: none; }' in css, '')
 
     # home recent-times box (backlog #42): server-rendered first page +
     # infinite-scroll JS wired to the public endpoint
