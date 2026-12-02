@@ -549,7 +549,7 @@ a.chip.chip-accent:hover { color: var(--text); }
 }
 .car-header { display: flex; gap: 1.25rem; flex-wrap: wrap; flex-direction: row; align-items: stretch; justify-content: center; }
 .car-img { width: 50%; aspect-ratio: 736 / 347; object-fit: contain; }
-.car-head-body { flex: 1; min-width: 10rem; align-self: stretch; }
+.car-head-body { flex: 1; min-width: 16rem; align-self: stretch; }
 .car-stats { display: flex; gap: 0.3rem 0; margin: 0; flex-direction: column; flex-wrap: wrap; max-height: 13rem; max-width: 18rem; align-content: space-between; }
 .car-stat { width: 9rem; }
 .car-stat dt { font-family: var(--display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.74rem; font-weight: 600; color: var(--muted); }
@@ -973,11 +973,14 @@ details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class
   .site-nav form.inline { display: block; margin: 0; }
 }
 
+@media (max-width: 966px) {
+  .car-img { width: 100%; }
+}
+
 @media (max-width: 900px) {
   .grid-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: 1fr; }
   .home-panels { grid-template-columns: 1fr; }
-  .car-img { width: 100%; }
 }
 
 @media (max-width: 640px) {
