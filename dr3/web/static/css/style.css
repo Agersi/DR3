@@ -106,7 +106,7 @@ main { max-width: var(--page-max); width: 100%; margin: 0 auto; padding: 0 1.25r
 .footer-inner {
   max-width: var(--page-max); margin: 0 auto; padding: 0.6rem;
   display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;
-  font-size: 0.9rem; letter-spacing: 0.03em;
+  font-size: 0.9rem; letter-spacing: 0.03em; text-align: center;
 }
 .site-footer a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--muted); }
 .site-footer a:hover { color: var(--text); }
@@ -547,8 +547,8 @@ a.chip.chip-accent:hover { color: var(--text); }
 .car-pick .cselect {
   width: 22rem;
 }
-.car-header { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }
-.car-img { width: 50%; height: auto; }
+.car-header { display: flex; gap: 1.25rem; flex-wrap: wrap; flex-direction: row; align-items: stretch; justify-content: center; }
+.car-img { width: 50%; aspect-ratio: 736 / 347; object-fit: contain; }
 .car-head-body { flex: 1; min-width: 10rem; align-self: stretch; }
 .car-stats { display: flex; gap: 0.3rem 0; margin: 0; flex-direction: column; flex-wrap: wrap; max-height: 13rem; max-width: 18rem; align-content: space-between; }
 .car-stat { width: 9rem; }
@@ -977,6 +977,7 @@ details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class
   .grid-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: 1fr; }
   .home-panels { grid-template-columns: 1fr; }
+  .car-img { width: 100%; }
 }
 
 @media (max-width: 640px) {

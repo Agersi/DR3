@@ -313,8 +313,9 @@ def main() -> int:
           and '.stage-name' not in css, '')
     check('car page CSS (selector row + header flex + stats layout)',
           '.car-pick { display: flex; gap: 0.8rem; align-items: center; }' in css
-          and '.car-header { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }' in css
-          and '.car-img { width: 50%; height: auto; }' in css
+          and '.car-header { display: flex; gap: 1.25rem; flex-wrap: wrap; flex-direction: row; align-items: stretch; justify-content: center; }' in css
+          and '.car-img { width: 50%; aspect-ratio: 736 / 347; object-fit: contain; }' in css
+          and '.car-img { width: 100%; }' in css
           and '.car-stats { display: flex; gap: 0.3rem 0; margin: 0; flex-direction: column; flex-wrap: wrap; max-height: 13rem; max-width: 18rem; align-content: space-between; }' in css
           and '.car-stat { width: 9rem; }' in css, '')
     check('car page header: spec stats + engine/drivetrain diagram',
