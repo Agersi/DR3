@@ -956,6 +956,10 @@ table.standings td.strong { font-weight: 700; color: var(--accent); }
 .steps li, .steps li::before, .big404 .num-plate, .token-box code,
 details.create-club .plus, .hover-tip, .champ-center, .round-thumb, .round-class-thumb, .dmg-popup { border-radius: 0.3rem; }
 
+@media (max-width: 1340px) {
+  .grid-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 /* Burger menu — below 1150px the nav collapses into a dropdown panel */
 @media (max-width: 1150px) {
   .nav-toggle { display: inline-flex; }

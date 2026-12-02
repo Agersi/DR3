@@ -250,6 +250,9 @@ def main() -> int:
     check('site-wide: heading ::before stripes hidden below 545px',
           '@media (max-width: 545px) {' in css
           and 'h1::before, h2::before, h3::before, h4::before, h5::before, h6::before { content: none; }' in css, '')
+    check('site-wide: home stat grid drops to 3 columns below 1340px',
+          '@media (max-width: 1340px) {' in css
+          and '.grid-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }' in css, '')
 
     # home recent-times box (backlog #42): server-rendered first page +
     # infinite-scroll JS wired to the public endpoint
