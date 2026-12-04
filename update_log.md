@@ -2,6 +2,9 @@
 
 What changed in each version of the DR3 client, newest first.
 
+**v0.1.103**
+- Setup now retries longer if Windows security software briefly locks the hosts file, so a fresh install is much less likely to need a manual restart of the setup step.
+
 **v0.1.102**
 - If DR3 is installed on a removable drive that blocks its port permission, the startup error now explains how to fix it (move DR3 to your main disk).
 

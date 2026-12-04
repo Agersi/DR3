@@ -775,25 +775,37 @@ def _write_hosts_atomic(text: str, encoding: str) -> None:
     Windows real-time antivirus (Defender) scans the freshly written tmp file
     and briefly holds it with an exclusive handle; a rename started inside
     that window fails with ACCESS_DENIED even for an elevated process — and
-    whether we win the race is timing-dependent (intermittent failures).
-    Retry the replace to outlast the scan, then fall back to the in-place
-    rewrite the pre-v0.1.94 client used, which the OS always allows. The tmp
+    whether we win the race is timing-dependent (intermittent failures). On a
+    fresh PC the initial full-scan load can hold the hosts file itself for
+    several seconds, so retry the replace over a ~12 s window, then fall back
+    to the in-place rewrite the pre-v0.1.94 client used — retried as well,
+    because a lock on hosts denies it just as hard as the replace. The tmp
     file is removed either way."""
     data = text.encode(encoding)
     tmp = HOSTS_FILE.with_name(HOSTS_FILE.name + ".dr3tmp")
     tmp.write_bytes(data)
-    for attempt in range(6):
-        try:
-            os.replace(tmp, HOSTS_FILE)
-            return
-        except PermissionError:
-            if attempt < 5:
-                time.sleep(0.3 * (attempt + 1))
-    # Replace refused through the whole retry window — in-place fallback.
     try:
-        with open(HOSTS_FILE, "wb") as f:
-            f.write(data)
+        for attempt in range(10):
+            try:
+                os.replace(tmp, HOSTS_FILE)
+                return
+            except PermissionError:
+                if attempt < 9:
+                    time.sleep(min(0.3 * (attempt + 1), 1.5))
+        # Replace refused through the whole retry window — in-place fallback.
+        for attempt in range(4):
+            try:
+                with open(HOSTS_FILE, "wb") as f:
+                    f.write(data)
+                break
+            except PermissionError:
+                if attempt < 3:
+                    time.sleep(0.75)
+                else:
+                    raise
     finally:
+        # On a successful replace the tmp file is gone already (renamed);
+        # unlink only matters on the fallback paths.
         try:
             tmp.unlink()
         except OSError:
@@ -2887,9 +2899,12 @@ def run_gui():
                                 "folder such as C:\\DR3 and start again; also check the "
                                 "Windows Defender quarantine for the exe."))
                         elif not hosts_configured():
-                            root.after(0, lambda: log(
-                                f"WARNING: Could not configure hosts (helper exit {rc}). "
-                                "Did you decline the admin prompt?"))
+                            root.after(0, lambda r=rc: log(
+                                f"WARNING: Could not configure hosts (helper exit {r}). The "
+                                "admin prompt worked, but writing the hosts file was blocked "
+                                "- often antivirus scan activity on a fresh PC. Press STOP then "
+                                "START to retry; if it keeps failing, temporarily disable "
+                                "real-time protection and try again."))
                         elif rc == ADMIN_HELPER_CERT_FAILED:
                             root.after(0, lambda: log(
                                 "WARNING: Hosts configured, but installing the cert into the "
