@@ -1,0 +1,122 @@
+"""LegacyOverhaul (LO) EgoNet channel — POST /lo/<physics>/<route>/.../...
+
+The LO DLL talks to this route directly instead of each player's local
+dr2server: raw EgoNet binary in, raw EgoNet binary out, the player's
+``dr3_`` token in ``X-EgoNet-SessionID``, and the run's physics model
+(``orig``/``rev``/``epm``) as the first path segment. The response shape
+mirrors dr2server/httpd.py::_handle_egonet_rpc (X-EgoNet-Result +
+X-EgoNet-Catalogue-Version headers over a text/html body).
+
+Each token gets one cached RpcDispatcher per worker process; its REST calls
+loop back to this same app (127.0.0.1:8001), so no local server is involved.
+Sync gunicorn workers handle one request at a time, so the shared per-token
+dispatcher needs no locking beyond the cache swap below.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from typing import Any, Dict, Tuple
+
+from flask import Blueprint, Response, g, jsonify, request
+
+from . import csrf
+from .models import GameToken
+
+lo_bp = Blueprint("lo", __name__)
+
+PHYSICS_VALUES = ("orig", "rev", "epm")
+_CATALOGUE_VERSION = "1.18.0"
+_LOOPBACK_API = os.environ.get("DR3_LOOPBACK_API", "http://127.0.0.1:8001")
+_DISPATCHER_TTL_S = 300.0
+_DISPATCHER_MAX = 256
+
+# token -> (RpcDispatcher, created_wall_ts)
+_dispatcher_cache: Dict[str, Tuple[Any, float]] = {}
+_cache_lock = threading.Lock()
+
+
+def _sanitize_egonet_value(value: Any) -> Any:
+    """Recursively strip None values (mirrors httpd._sanitize_egonet_value)."""
+    if isinstance(value, dict):
+        return {k: _sanitize_egonet_value(v) for k, v in value.items() if v is not None}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_egonet_value(v) for v in value if v is not None]
+    return value
+
+
+def _egonet_response(body: bytes, result: str) -> Response:
+    return Response(
+        body,
+        status=200,
+        content_type="text/html",
+        headers={
+            "X-EgoNet-Result": result,
+            "X-EgoNet-Catalogue-Version": _CATALOGUE_VERSION,
+        },
+    )
+
+
+def _get_dispatcher(token: str) -> Any:
+    from dr2server.api_client import UpstreamClient
+    from dr2server.dispatcher import RpcDispatcher
+
+    now = time.time()
+    with _cache_lock:
+        entry = _dispatcher_cache.get(token)
+        if entry is not None and now - entry[1] < _DISPATCHER_TTL_S:
+            return entry[0]
+        if len(_dispatcher_cache) >= _DISPATCHER_MAX:
+            oldest = min(_dispatcher_cache, key=lambda k: _dispatcher_cache[k][1])
+            _dispatcher_cache.pop(oldest, None)
+        dispatcher = RpcDispatcher(None, api_client=UpstreamClient(
+            _LOOPBACK_API, api_token=token))
+        _dispatcher_cache[token] = (dispatcher, now)
+        return dispatcher
+
+
+@lo_bp.route("/lo/<path:rest>", methods=["POST"])
+@csrf.exempt  # type: ignore[untyped-decorator]
+def lo_egonet(rest: str):
+    from dr2server.egonet import decode_stream, encode_stream
+
+    physics = rest.split("/", 1)[0].lower() if rest else ""
+    if physics not in PHYSICS_VALUES:
+        physics = None
+
+    token = request.headers.get("X-EgoNet-SessionID", "")
+    gt = GameToken.query.filter_by(token=token).first() if token else None
+    if gt is None or gt.revoked_at is not None:
+        return jsonify({"ok": False, "error": "invalid token"}), 401
+    g.game_user = gt.user
+
+    payload = decode_stream(request.get_data())
+    if set(payload) == {"raw_base64"}:
+        # Not a vdic stream — nothing to dispatch.
+        return _egonet_response(encode_stream({}), "1")
+
+    method = request.headers.get("X-EgoNet-Function", "")
+    dispatcher = _get_dispatcher(token)
+    dispatcher._current_physics = physics
+    try:
+        result = dispatcher.dispatch(method, payload)
+    except Exception as exc:  # never let a handler crash surface as an HTML 500
+        print(f"[LO] dispatch failed for {method} (user={gt.user.username}): {exc}")
+        return _egonet_response(encode_stream({}), "1")
+
+    if isinstance(result, bytes):
+        # Raw upstream template — relay untouched.
+        return _egonet_response(result, "0")
+
+    if result.get("stub"):
+        # Unhandled methods still answer with a SUCCESS code: the client
+        # treats X-EgoNet-Result=1 as a fatal "server unavailable".
+        result = {"ok": True, "Accepted": True}
+    result = _sanitize_egonet_value(result)
+    status = str(result.get("result_code", "0" if result.get("ok") else "1"))
+    if "ok" in result:
+        del result["ok"]
+    if "result_code" in result:
+        del result["result_code"]
+    return _egonet_response(encode_stream(result), status)

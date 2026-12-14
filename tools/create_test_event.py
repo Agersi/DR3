@@ -30,6 +30,9 @@ def main() -> int:
     ap.add_argument('--start-minutes', type=int, default=5,
                     help='delay before start (default 5)')
     ap.add_argument('--name', default=None, help='event name (default: target club name)')
+    ap.add_argument('--physics', default=None,
+                    help='comma-separated allowed physics models (orig/rev/epm); '
+                         'stored in settings.physics — the LO DLL enforces it in-game')
     ap.add_argument('--no-hardcore', action='store_true')
     ap.add_argument('--webdir', default='/opt/dr3/web',
                     help='deployed web app dir (added to sys.path)')
@@ -51,6 +54,16 @@ def main() -> int:
     from app.db import db
     from app.models import Club, Event, utcnow
     from app.tables import bucket_for_duration, championship_duration
+
+    physics = None
+    if args.physics:
+        physics = []
+        for tok in args.physics.split(','):
+            tok = tok.strip().lower()
+            if tok not in ('orig', 'rev', 'epm'):
+                print(f'not a physics model: {tok!r} (use orig/rev/epm)')
+                return 1
+            physics.append(tok)
 
     app = create_app()
     with app.app_context():
@@ -101,6 +114,8 @@ def main() -> int:
             'scoring': 'wrc',
             'power_stage': False,
         }
+        if physics is not None:
+            settings['physics'] = physics
         first = legs[0]
         event = Event(
             id=f'evt-{secrets.token_hex(4)}',
@@ -122,7 +137,8 @@ def main() -> int:
         db.session.commit()
 
         print(f'created {event.id} "{event.name}" in {club.id} ({club.name})')
-        print(f'window: {start} -> {end}  hardcore={settings["hardcore_damage"]}')
+        print(f'window: {start} -> {end}  hardcore={settings["hardcore_damage"]}'
+              + (f'  physics={physics}' if physics is not None else ''))
         for i, leg in enumerate(legs):
             print(f'leg {i}: {leg.get("location")} class={leg.get("car_class")} '
                   f'stages={len(leg.get("stages", []))}')

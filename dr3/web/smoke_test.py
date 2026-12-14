@@ -309,6 +309,131 @@ def main() -> int:
         raw.in_progress_json = '{}'
         db.session.commit()
 
+    # LO EgoNet channel (POST /lo/<physics>/<route>/...): raw EgoNet in/out,
+    # the player's token in X-EgoNet-SessionID. The dispatcher's REST calls
+    # loop back to 127.0.0.1:8001 — unreachable under the test client, so
+    # GetClubs degrades to a valid EMPTY clubs payload; assert shape, not content.
+    lo_headers = {
+        'Content-Type': 'application/egonet-stream',
+        'X-EgoNet-Function': 'Clubs.GetClubs',
+        'X-EgoNet-SessionID': token,
+    }
+    r = client.post('/lo/orig/clubs/0.7.36-cl1/RP17/1.18.0/STEAM/x',
+                    headers={k: v for k, v in lo_headers.items()
+                             if k != 'X-EgoNet-SessionID'},
+                    data=b'vdic\x00\x00\x00\x00')
+    check('lo: missing token -> 401', r.status_code == 401, f'status={r.status_code}')
+
+    r = client.post('/lo/orig/clubs/0.7.36-cl1/RP17/1.18.0/STEAM/x',
+                    headers=lo_headers, data=b'vdic\x00\x00\x00\x00')
+    check('lo: GetClubs -> 200 + EgoNet success headers',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and r.headers.get('X-EgoNet-Catalogue-Version') == '1.18.0',
+          f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")}')
+    check('lo: response body is a vdic stream', r.data[:4] == b'vdic', repr(r.data[:8]))
+
+    r = client.post('/lo/orig/clubs/x', headers=lo_headers,
+                    data=b'not-an-egonet-stream')
+    check('lo: undecodable body -> 200 + X-EgoNet-Result 1',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '1',
+          f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")}')
+
+    # Unhandled methods still answer with a SUCCESS code — the client treats
+    # X-EgoNet-Result=1 as a fatal "server unavailable".
+    r = client.post('/lo/orig/clubs/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'Foo.Bar'},
+                    data=b'vdic\x00\x00\x00\x00')
+    check('lo: unhandled method -> success stub',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0',
+          f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")}')
+
+    # Community liveries: the cap moved 9999 -> 65000 (community-made liveries
+    # live in 6001-65000; the game sends them as-is).
+    r = client.post('/api/game/stage-begin', headers=headers, json={
+        'event_id': eid, 'stage_index': 0, 'event_index': 0,
+        'livery_id': 65000, 'vehicle_id': 1,
+    })
+    check('livery cap: 65000 accepted at stage-begin',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-begin', headers=headers, json={
+        'event_id': eid, 'stage_index': 0, 'event_index': 0,
+        'livery_id': 65001, 'vehicle_id': 1,
+    })
+    check('livery cap: 65001 rejected', r.status_code == 400, f'status={r.status_code}')
+    r = client.post('/api/game/garage', headers=headers, json={
+        'vehicle_inst_id': 4242, 'livery_id': 65000,
+    })
+    j = r.get_json() or {}
+    check('garage: community livery 65000 stored',
+          j.get('ok') is True and j.get('stored') is True, str(j))
+
+    # LO physics restriction: settings.physics lists the allowed models; a run
+    # outside the list is accepted + flagged (logged), never rejected, and its
+    # model is stored on the stage entry.
+    with app.app_context():
+        from datetime import timedelta
+        from app.models import Event
+        now = utcnow()
+        lo_stage = {
+            'name': 'LO Stage', 'track_id': 20, 'distance_km': 8.0,
+            'conditions_id': 1, 'conditions': 'Dry',
+            'surface_deg': 'Medium', 'service_area': 'Medium',
+        }
+        lo_stage2 = dict(lo_stage, name='LO Stage 2', track_id=21)
+        db.session.add(Event(
+            id='smoke-lo-event', schema_version=2, name='Smoke LO Event',
+            type='daily', location='Lydden Hill', car_class='Gravel 1',
+            surface='Gravel', conditions='Dry',
+            stages_json=json.dumps([lo_stage, lo_stage2]),
+            settings_json=json.dumps({'mode': 'multi', 'physics': ['orig']}),
+            legs_json=json.dumps([{
+                'location': 'Lydden Hill', 'car_class': 'Gravel 1',
+                'surface': 'Gravel',
+                'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                'stages': [lo_stage, lo_stage2],
+            }]),
+            start_time=now - timedelta(minutes=5), end_time=now + timedelta(hours=1),
+            active=True, featured=False, club_id=None, system=False,
+        ))
+        db.session.commit()
+
+    eid_lo = 'smoke-lo-event'
+    r = client.post('/api/game/stage-begin', headers=headers, json={
+        'event_id': eid_lo, 'stage_index': 0, 'event_index': 0,
+        'livery_id': 6123, 'vehicle_id': 1, 'physics': 'rev',
+    })
+    check('lo physics: out-of-restriction run accepted (flag, not reject)',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': eid_lo, 'username': 'smokedriver', 'stage_index': 0,
+        'event_index': 0, 'time_ms': 123456, 'vehicle_id': 1, 'race_status': 0,
+    })
+    check('lo physics: stage-complete ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.get(f'/api/game/leaderboard/{eid_lo}', headers=headers)
+    j = r.get_json() or {}
+    st0 = ((j.get('entries') or [{}])[0].get('stages') or [{}])[0]
+    check('lo physics: run model carried into the stage entry',
+          st0.get('physics') == 'rev', str(st0))
+
+    # Unknown physics values are dropped, never rejected (a future model must
+    # not lose a real run).
+    r = client.post('/api/game/stage-begin', headers=headers, json={
+        'event_id': eid_lo, 'stage_index': 1, 'event_index': 0,
+        'vehicle_id': 1, 'physics': 'bogus-model',
+    })
+    check('lo physics: unknown model accepted (dropped)',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+
+    # Drop the LO fixture so the home recent-times feed below keeps its single
+    # pinned row (the LO stage-complete stamped a submitted_at into it).
+    with app.app_context():
+        from app.models import Event as _LoEvent, Result as _LoResult
+        db.session.query(_LoResult).filter_by(
+            event_id=eid_lo, username='smokedriver').delete()
+        db.session.query(_LoEvent).filter_by(id=eid_lo).delete()
+        db.session.commit()
+
     # Personal bests (best_times): every clean finish updates the driver's best
     # for car + track + conditions. Unit-checked directly below (a live submit
     # would add rows to the global recent-times feed).

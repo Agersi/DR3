@@ -71,11 +71,15 @@ _DAMAGE_JSON_MAX_LEN = 16_384
 # run, while submissions for long-finished events are still rejected.
 _SUBMIT_GRACE_S = 300
 
+# Physics models the LO channel can carry (orig/rev/epm from its path prefix).
+_PHYSICS_VALUES = ('orig', 'rev', 'epm')
+
 # Typed per-stage fields: name -> (min, max). Unknown keys in a submission are
 # dropped, never stored — stage-entry JSON is only ever written by us.
 _STAGE_INT_FIELDS = {
     'vehicle_id': (0, 65_535),
-    'livery_id': (0, 9_999),
+    # 65000 covers the community-livery band (6001-65000) the LO DLL sends.
+    'livery_id': (0, 65_000),
     'nationality_id': (0, 9_999),
     'tyre_compound': (0, 63),
     'tyres_remaining': (0, 63),
@@ -191,6 +195,12 @@ def _validate_stage_fields(data: dict) -> tuple[dict, str | None]:
         if not isinstance(data[key], bool):
             return {}, f'invalid {key}'
         out[key] = data[key]
+    physics = data.get('physics')
+    if physics is not None:
+        # Known models are stored; anything else is dropped (never rejected) —
+        # a future physics model must not lose a real run.
+        if isinstance(physics, str) and physics in _PHYSICS_VALUES:
+            out['physics'] = physics
     splits = data.get('splits')
     if splits is not None:
         if (not isinstance(splits, list) or len(splits) > 512
@@ -222,6 +232,20 @@ def _event_visible_to(event: dict, user) -> bool:
     if club is None:
         return True
     return club_is_visible_to(club, user)
+
+
+def _flag_physics_mismatch(event: dict, username: str, pos, physics: str | None) -> None:
+    """Log (never reject) a run whose physics model falls outside the event's
+    ``settings.physics`` restriction. The LO path prefix says what the DLL ran;
+    the club may have restricted which models count, so the mismatch is a data
+    flag for standings review, not a reason to drop the submission."""
+    if not physics:
+        return
+    allowed = (event.get('settings') or {}).get('physics')
+    if isinstance(allowed, list) and allowed and physics not in allowed:
+        print(f"[PHYSICS] {username} ran stage {pos + 1} of "
+              f"{event.get('id')} with physics={physics!r} outside the "
+              f"event restriction {allowed}")
 
 
 @game_api_bp.route('/api/client-version')
@@ -422,7 +446,7 @@ def api_game_garage_set():
         entry['tuning_id'] = tuning_id
     if data.get('livery_id') is not None:
         livery_id = _as_int(data['livery_id'])
-        if livery_id is None or not 0 <= livery_id <= 9_999:
+        if livery_id is None or not 0 <= livery_id <= 65_000:
             return _api_error('invalid livery_id')
         entry['livery_id'] = livery_id
     user.garage_json = json.dumps(garage)
@@ -466,6 +490,8 @@ def api_game_stage_begin():
     if err:
         return _api_error(err)
 
+    _flag_physics_mismatch(event, user.username, pos, fields.get('physics'))
+
     r = upsert_result(event_id, user.username)
     in_progress = json.loads(r.in_progress_json or '{}')
     in_progress[str(pos)] = {
@@ -477,6 +503,9 @@ def api_game_stage_begin():
         # Parsed from the tuning blob by the game server (float at offset 210);
         # None on older clients that don't send it.
         'spare_tyres': fields.get('spare_tyres'),
+        # Physics model of the run (orig/rev/epm) from the LO path prefix;
+        # None on vanilla clients. Carried into the stage entry at complete.
+        'physics': fields.get('physics'),
     }
     r.in_progress_json = json.dumps(in_progress)
     # The tuning blob lives in club_stage_states — it used to be duplicated

@@ -237,6 +237,7 @@ class UpstreamClient:
         nationality_id: int = 0,
         event_index: int = 0,
         spare_tyres: Optional[int] = None,
+        physics: Optional[str] = None,
     ) -> bool:
         """Store pre-stage setup data on the web server before a stage starts.
 
@@ -256,6 +257,8 @@ class UpstreamClient:
             payload["spare_tyres"] = spare_tyres
         if vehicle_id is not None:
             payload["vehicle_id"] = vehicle_id
+        if physics is not None:
+            payload["physics"] = physics
         result = self._post("/api/game/stage-begin", payload)
         if result and result.get("ok"):
             return True
@@ -289,6 +292,7 @@ class UpstreamClient:
         tyre_compound: Optional[int] = None,
         tyres_remaining: Optional[int] = None,
         splits: Optional[List[float]] = None,
+        physics: Optional[str] = None,
         **extra: Any,
     ) -> bool:
         """Submit a completed stage to the web API.
@@ -327,6 +331,7 @@ class UpstreamClient:
             ("tyre_compound",    tyre_compound),
             ("tyres_remaining",  tyres_remaining),
             ("splits",           splits),
+            ("physics",          physics),
         ):
             if value is not None:
                 payload[key] = value

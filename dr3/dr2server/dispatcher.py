@@ -251,6 +251,11 @@ class RpcDispatcher:
         self._club_id_map: Dict[int, str] = {}
         # Maps time-trial LeaderboardId -> (vclass, track, conditions, category) tuple
         self._tt_lb_map: Dict[int, tuple] = {}
+        # Physics model of the run being served (orig/rev/epm), set per request
+        # by the /lo/ EgoNet channel from its path prefix before dispatch; None
+        # on the local-server path (the loopback flow carries no physics).
+        # Forwarded to stage-begin/stage-complete so the web can file + flag it.
+        self._current_physics: Optional[str] = None
         # The most recent GetLeaderboardId request — used by PostTime to
         # recover the 4-tuple (VehicleClassId is absent in PostTime params).
         self._last_tt_request: Optional[tuple] = None
@@ -1540,7 +1545,7 @@ class RpcDispatcher:
         def _ov(key: str, default: int) -> int:
             v = settings.get(key)
             return int(v) if isinstance(v, int) else default
-        return Challenge(
+        chal = Challenge(
             name=wevt.get("name", default_name),
             challenge_type=_ov("challenge_type", 2),
             scoring_type=_ov("scoring_type", 2),
@@ -1558,6 +1563,13 @@ class RpcDispatcher:
             mode=_ov("challenge_mode", 1),
             use_inv_vehicle=use_inv_vehicle,
         ).to_egonet()
+        # Allowed physics models for this event (LO): the DLL reads the array
+        # from the challenge and enforces it in-game; all three present = all
+        # allowed. Absent key = no restriction (vanilla clients ignore it).
+        physics = settings.get("physics")
+        if isinstance(physics, list) and physics:
+            chal["physics"] = [str(p) for p in physics]
+        return chal
 
     # VehicleDamage field order MUST match upstream exactly — the game
     # parses this as an ordered struct. Used by Progress builders below.
@@ -3467,6 +3479,7 @@ class RpcDispatcher:
                     tyres_remaining=req.tyres_remaining,
                     nationality_id=req.nationality_id,
                     spare_tyres=spare_tyres,
+                    physics=self._current_physics,
                 )
             except Exception as exc:
                 print(f"[STAGE] Begin api_client.submit_stage_begin() raised: {exc}")
@@ -3876,6 +3889,7 @@ class RpcDispatcher:
                     has_repaired=has_repaired,
                     repair_penalty_ms=0,  # client doesn't send this directly
                     splits=splits,
+                    physics=self._current_physics,
                 )
                 print(f"[STAGE] Submitted to API: event={event_id} "
                       f"stage={req.stage_index} time_ms={time_ms - penalties_ms} "
@@ -3925,6 +3939,7 @@ class RpcDispatcher:
                         mark_dnf=True,
                         dnf_stage_index=dnf_stage_index,
                         dnf_stages=dnf_stages,
+                        physics=self._current_physics,
                     )
                     print(f"[STAGE] DNF marker sent (race_status={req.race_status}, "
                           f"recov_to_service={bool(req.recov_to_service)}, "

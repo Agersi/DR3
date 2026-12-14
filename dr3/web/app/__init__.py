@@ -199,8 +199,10 @@ def create_app() -> Flask:
         }
 
     from .game_api import game_api_bp
+    from .lo_api import lo_bp
     from .pages import register_page_blueprints
     app.register_blueprint(game_api_bp)
+    app.register_blueprint(lo_bp)
     register_page_blueprints(app)
 
     with app.app_context():
