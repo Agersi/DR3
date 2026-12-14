@@ -2378,6 +2378,15 @@ def main() -> int:
         invs = json.loads(club.invites_json or '[]')
         check('invite stored', any(i.get('username') == 'invitee' for i in invs), str(invs))
 
+    r = client3.get('/notifications')
+    check('invitee sees readable club_invite notification + action link',
+          r.status_code == 200
+          and b'smokedriver invited you to join Smoke Crew' in r.data
+          and f'/clubs/{club_id}'.encode() in r.data
+          and b'Review invite' in r.data, f'status={r.status_code}')
+    check('invitee notification does not render raw payload JSON',
+          b'"club_id"' not in r.data, '')
+
     r = client3.post(f'/clubs/{club_id}/invite/accept', follow_redirects=False)
     with app.app_context():
         m3 = ClubMember.query.filter_by(club_id=club_id, user_id=u3.id).first()
@@ -4169,6 +4178,20 @@ def main() -> int:
                 follow_redirects=False)
     check('subpath: external next rejected',
           r.headers.get('Location', '').startswith('/rally/'), f"loc={r.headers.get('Location')}")
+
+    # 22d. the invite-link copy box (site_url + url_for) must carry the /rally
+    #      prefix exactly once — SITE_URL already ends in it, SCRIPT_NAME adds
+    #      it per request; doubling it 404s in production (backlog #51).
+    from app.models import ClubInvite as _ClubInvite22
+    with app2.app_context():
+        owner = User.query.filter_by(username='smokedriver').first()
+        db.session.add(_ClubInvite22(token='subpathinvite', club_id='club-subpath',
+                                     created_by=owner.id))
+        db.session.commit()
+    html = c2.get('/clubs/club-subpath').get_data(as_text=True)
+    check('subpath: invite link URL carries a single /rally prefix',
+          'https://byagersi.com/rally/clubs/club-subpath/join/subpathinvite' in html
+          and 'byagersi.com/rally/rally' not in html, '')
 
     # 22c. DNF close-out: once a round's window has ended, the cron sweep flags
     #      every stage a started driver left unfinished as DNF (race_status=4) —

@@ -779,6 +779,50 @@ def dashboard():
     )
 
 
+def _notification_row(n: Notification, club_names: dict[str, str]) -> dict:
+    """Resolve a notification's kind + payload into readable detail text and an
+    action link — the club page already carries the accept/approve controls.
+    Unknown kinds fall back to the raw payload string."""
+    try:
+        p = json.loads(n.payload_json or '{}')
+    except (TypeError, ValueError):
+        p = None
+    if not isinstance(p, dict):
+        return {'created_at': n.created_at, 'kind': n.kind,
+                'detail': n.payload_json or '', 'link': None, 'link_label': None}
+    club_id = str(p.get('club_id') or '')
+    club_name = str(p.get('club_name') or club_names.get(club_id) or '') or club_id
+    from_username = str(p.get('from_username') or '')
+    link = url_for('clubs.club_detail', club_id=club_id) if club_id else None
+    label = None
+    if n.kind == 'club_invite':
+        detail = (f'{from_username} invited you to join {club_name}'
+                  if from_username else f'You have been invited to join {club_name}')
+        label = 'Review invite'
+    elif n.kind == 'club_join_request':
+        detail = (f'{from_username} requested to join {club_name}'
+                  if from_username else f'A driver requested to join {club_name}')
+        label = 'Review request'
+    elif n.kind == 'club_join_approved':
+        detail = f'Your request to join {club_name} was approved'
+        label = 'View club'
+    elif n.kind == 'club_join_denied':
+        detail = f'Your request to join {club_name} was denied'
+        label = 'View club'
+    elif n.kind == 'club_admin_granted':
+        detail = (f'{from_username} made you an admin of {club_name}'
+                  if from_username else f'You are now an admin of {club_name}')
+        label = 'View club'
+    elif n.kind == 'club_admin_revoked':
+        detail = (f'{from_username} removed your admin role in {club_name}'
+                  if from_username else f'Your admin role in {club_name} was removed')
+        label = 'View club'
+    else:
+        detail = n.payload_json or ''
+    return {'created_at': n.created_at, 'kind': n.kind, 'detail': detail,
+            'link': link, 'link_label': label}
+
+
 @pages_bp.route('/notifications')
 @login_required
 def notifications():
@@ -790,7 +834,18 @@ def notifications():
     for n in items:
         n.read = True
     db.session.commit()
-    return render_template('notifications.html', items=items)
+    club_ids: set[str] = set()
+    for n in items:
+        try:
+            p = json.loads(n.payload_json or '{}')
+        except (TypeError, ValueError):
+            continue
+        if isinstance(p, dict) and p.get('club_id'):
+            club_ids.add(str(p['club_id']))
+    club_names = ({c.id: c.name for c in Club.query.filter(Club.id.in_(sorted(club_ids))).all()}
+                  if club_ids else {})
+    rows = [_notification_row(n, club_names) for n in items]
+    return render_template('notifications.html', items=rows)
 
 
 # ── Placeholders (full pages land with M3/M4) ───────────

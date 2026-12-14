@@ -175,9 +175,14 @@ def create_app() -> Flask:
 
     @app.context_processor
     def inject_site_url():
-        """Absolute site base (SITE_URL minus trailing slash) so templates can
-        build shareable full URLs without trusting the proxied request host."""
-        return {'site_url': app.config['SITE_URL'].rstrip('/')}
+        """Absolute site base (SITE_URL minus trailing slash, and minus the
+        subpath that SCRIPT_NAME re-adds per request) so templates build
+        shareable full URLs as ``site_url + url_for(...)`` without doubling
+        the prefix or trusting the proxied request host."""
+        from .config import split_site_url  # local: Config reads env at import time
+
+        base, _root = split_site_url(app.config['SITE_URL'], request.script_root)
+        return {'site_url': base}
 
     @app.context_processor
     def inject_seo():
