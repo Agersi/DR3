@@ -2549,6 +2549,10 @@ class RpcDispatcher:
                     using_assists=using_assists,
                     ghost_data_b64=ghost_b64,
                     splits=tt_splits,
+                    # Physics model of the run (orig/rev/epm) from the /lo/
+                    # path prefix — None on vanilla traffic, which files under
+                    # 'orig' on the web side.
+                    physics=self._current_physics,
                 )
                 if ok:
                     print(f"[TT] PostTime accepted: vclass={vclass} track={track} "

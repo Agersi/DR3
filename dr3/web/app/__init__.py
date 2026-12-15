@@ -262,9 +262,12 @@ def _create_schema(db) -> None:
     _ensure_tt_ghost_column(db)
     _ensure_tt_vehicle_key(db)
     # Must precede every ORM full-SELECT on best_times (the key dedupe and the
-    # compound backfill both query TimeTrialEntry rows, which now carry run_id):
-    # on a live DB missing the column, any earlier SELECT crashes the boot.
+    # compound backfill both query TimeTrialEntry rows, which now carry run_id
+    # AND physics): on a live DB missing either column, any earlier SELECT
+    # crashes the boot. The physics re-key targets the post-compound 5-column
+    # key state (production) or a fresh database.
     _ensure_best_times_run_column(db)
+    _ensure_best_times_physics(db)
     _ensure_best_times_key(db)
     _ensure_best_times_compound(db)
     _ensure_stage_run_columns(db)
@@ -877,6 +880,69 @@ def _ensure_best_times_compound(db) -> None:
                     'ALTER TABLE best_times DROP COLUMN nationality_id'))
         except OperationalError:
             pass  # lost the boot race; another worker dropped it
+
+
+def _ensure_best_times_physics(db) -> None:
+    """Physics re-key of best_times: personal bests are now tracked per
+    physics model (orig/rev/epm), so the unique key gains a physics column.
+
+    Steps (each idempotent — a partially migrated DB finishes on next boot):
+    1. add the physics column, default 'orig' (every pre-LO run was original
+       physics; vanilla clients keep filing under it);
+    2. re-key uq_best_times_key from 5 to 6 columns (no dedupe needed — every
+       existing row carries the same 'orig' value, so adding a constant column
+       cannot create collisions).
+
+    No-ops on a fresh database (create_all already builds the new schema).
+    Must run BEFORE _ensure_best_times_key/_ensure_best_times_compound: both
+    issue ORM full-SELECTs on TimeTrialEntry, which reference the physics
+    column and would crash the boot on a live DB that still lacks it."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    insp = db.inspect(db.engine)
+    dialect = db.engine.dialect.name
+    cols = {c['name'] for c in insp.get_columns('best_times')}
+
+    if 'physics' not in cols:
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text(
+                    'ALTER TABLE best_times ADD COLUMN physics '
+                    "VARCHAR(8) NOT NULL DEFAULT 'orig'"))
+        except OperationalError as e:
+            # Lost the boot race to another worker adding the same column.
+            if '1060' not in str(e) and 'duplicate column' not in str(e):
+                raise
+
+    indexes = db.inspect(db.engine).get_indexes('best_times')
+    old_ix = next((ix for ix in indexes
+                   if set(ix['column_names']) == {'vehicle_id', 'track',
+                                                  'conditions', 'username',
+                                                  'tyre_compound'}), None)
+    if old_ix is not None:
+        try:
+            with db.engine.begin() as conn:
+                if dialect == 'mysql':
+                    conn.execute(text('SET SESSION lock_wait_timeout = 30'))
+                    conn.execute(
+                        text(f'ALTER TABLE best_times DROP INDEX `{old_ix["name"]}`'))
+                    conn.execute(text(
+                        'ALTER TABLE best_times ADD CONSTRAINT uq_best_times_key '
+                        'UNIQUE (vehicle_id, track, conditions, username, '
+                        'tyre_compound, physics)'))
+                else:  # sqlite (only reachable on a stale dev DB)
+                    conn.execute(text(f'DROP INDEX IF EXISTS {old_ix["name"]}'))
+                    conn.execute(text(
+                        'CREATE UNIQUE INDEX uq_best_times_key ON best_times '
+                        '(vehicle_id, track, conditions, username, '
+                        'tyre_compound, physics)'))
+        except OperationalError as e:
+            # Lost the boot race to another worker doing the same re-key.
+            if not ('1091' in str(e) or '1061' in str(e)
+                    or 'no such index' in str(e).lower()
+                    or 'already exists' in str(e).lower()):
+                raise
 
 
 def _ensure_stage_run_columns(db) -> None:

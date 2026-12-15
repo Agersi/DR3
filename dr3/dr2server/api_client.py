@@ -422,6 +422,7 @@ class UpstreamClient:
         using_assists: bool,
         ghost_data_b64: str,
         splits: Optional[List[float]] = None,
+        physics: Optional[str] = None,
     ) -> bool:
         """Submit a time trial result to the web API.
 
@@ -442,6 +443,10 @@ class UpstreamClient:
         }
         if splits is not None:
             payload["splits"] = splits
+        if physics is not None:
+            # LO physics model of the run (orig/rev/epm from the /lo/ path
+            # prefix) — one personal best per model; vanilla sends none.
+            payload["physics"] = physics
         result = self._post("/api/game/time-trial-submit", payload)
         if result and result.get("ok"):
             return True

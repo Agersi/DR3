@@ -2183,6 +2183,45 @@ def main() -> int:
     r = client.get('/api/game/time-trial-leaderboard-id?vclass=101&track=10&conditions=5&category=1', headers=headers)
     check('tt leaderboard-id endpoint removed', r.status_code == 404, f'status={r.status_code}')
 
+    # 8a. LO physics model in the best_times key (Tier 2 item B): one record
+    # per physics model — a faster run in another mode files its own row and
+    # never clobbers the stored orig best; unknown/missing models file under
+    # 'orig' (vanilla clients send nothing).
+    r = client.post('/api/game/time-trial-submit', headers=headers, json={
+        'vehicle_class_id': 101, 'track_model_id': 580, 'conditions_id': 5,
+        'category': 2, 'vehicle_id': 532, 'livery_id': 6001, 'stage_time_ms': 150000,
+        'nationality_id': 31, 'using_wheel': False, 'using_assists': True,
+        'ghost_data_b64': 'ZXBt', 'physics': 'epm',
+    })
+    check('tt submit epm physics ok', (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    # Unknown model values fall back to 'orig' — slower here, so it must be
+    # ignored outright (no third row).
+    r = client.post('/api/game/time-trial-submit', headers=headers, json={
+        'vehicle_class_id': 101, 'track_model_id': 580, 'conditions_id': 5,
+        'category': 2, 'vehicle_id': 532, 'livery_id': 6002, 'stage_time_ms': 175000,
+        'nationality_id': 31, 'using_wheel': False, 'using_assists': True,
+        'physics': 'bogus',
+    })
+    check('tt submit unknown physics ok (files under orig)',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    with app.app_context():
+        _tt_orig = db.session.query(_TTE).filter_by(
+            vehicle_id=532, track='580', conditions='5', username='smokedriver',
+            physics='orig').all()
+        _tt_epm = db.session.query(_TTE).filter_by(
+            vehicle_id=532, track='580', conditions='5', username='smokedriver',
+            physics='epm').all()
+    check('tt physics: orig best untouched by faster epm run (160000)',
+          len(_tt_orig) == 1 and _tt_orig[0].stage_time_ms == 160000,
+          f'orig={[t.stage_time_ms for t in _tt_orig]}')
+    check('tt physics: faster epm run keeps its own row (150000 + ghost)',
+          len(_tt_epm) == 1 and _tt_epm[0].stage_time_ms == 150000
+          and _tt_epm[0].ghost_data_b64 == 'ZXBt',
+          f'epm={[t.stage_time_ms for t in _tt_epm]}')
+    check('tt physics: unknown model fell back to orig (no third row)',
+          len(_tt_orig) + len(_tt_epm) == 2,
+          f'orig={len(_tt_orig)} epm={len(_tt_epm)}')
+
     # 8b. Rallycross best-row attribution (2026-11-28 regression): the per-lap
     # PostTime files a compound=0 placeholder with run_id NULL; the stage-detail
     # follow-up carries the STAGE TOTAL — slower than the stored best lap, so

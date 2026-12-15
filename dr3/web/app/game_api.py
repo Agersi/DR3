@@ -534,11 +534,14 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                  category=None, vclass=None, livery_id=None,
                  using_wheel=None, using_assists=None,
                  ghost_b64=None, splits=None, tyre_compound=None,
-                 run_id=None) -> None:
+                 run_id=None, physics=None) -> None:
     """Update the driver's personal best (best_times) for car + track +
-    conditions + tyre compound. Every run type posts here — club/official/TT
-    PostTimes (with the run's ghost, no compound) and clean stage-detail
-    finishes (splits + the compound from the StageEnded snapshot, no ghost).
+    conditions + tyre compound + physics model. Every run type posts here —
+    club/official/TT PostTimes (with the run's ghost, no compound) and clean
+    stage-detail finishes (splits + the compound from the StageEnded snapshot,
+    no ghost). The physics model comes from the LO path prefix ('orig' for
+    vanilla clients / missing values) and is part of the key: each model keeps
+    its own record.
 
     The compound is only known once the snapshot arrives, so a run lands in two
     steps: its PostTime files a compound=0 placeholder row, and the stage-detail
@@ -558,9 +561,14 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
         return
     tm = int(time_ms)
     compound = int(tyre_compound or 0)
+    # Unknown/missing models file under 'orig' (vanilla clients send nothing —
+    # every pre-LO run was original physics).
+    if not (isinstance(physics, str) and physics in _PHYSICS_VALUES):
+        physics = 'orig'
     rows = db.session.query(TimeTrialEntry).filter_by(
         vehicle_id=vehicle_id, track=str(track)[:8],
-        conditions=str(conditions)[:8], username=username).all()
+        conditions=str(conditions)[:8], username=username,
+        physics=physics).all()
     splits_json = json.dumps(splits) if isinstance(splits, list) and splits else None
 
     vessel = None  # this run's unresolved compound=0 placeholder, if any
@@ -637,7 +645,7 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
             vclass=str(vclass or '0')[:8], track=str(track)[:8],
             conditions=str(conditions)[:8], category=int(category or 0),
             username=username, stage_time_ms=tm, vehicle_id=vehicle_id,
-            livery_id=livery_id, tyre_compound=compound,
+            livery_id=livery_id, tyre_compound=compound, physics=physics,
             using_wheel=using_wheel, using_assists=using_assists,
             ghost_data_b64=ghost_b64 or None, splits_json=splits_json,
             run_id=run_id))
@@ -1208,6 +1216,7 @@ def api_game_stage_detail():
             using_wheel=data.get('using_wheel'),
             using_assists=data.get('using_assists'),
             tyre_compound=fields['tyre_compound'],
+            physics=fields.get('physics'),
             splits=json.loads(fields['splits_json']) if fields['splits_json'] else None,
             run_id=run_row.id)
         # Rallycross: the best row is a single lap with no stage-run of its own —
@@ -1240,9 +1249,10 @@ def api_game_time_trial_submit():
     is the primary best-recording path; the run's ghost rides along. The
     compound is unknown here (the PostTime never carries one) unless the client
     sends it, so this usually files a compound=0 placeholder that the run's
-    stage-detail follow-up resolves. Rules in _upsert_best: strictly faster
-    replaces (ghost included), equal-ms absorbs missing pieces, slower is
-    ignored."""
+    stage-detail follow-up resolves. The physics model arrives from the LO
+    path prefix (the dispatcher's _current_physics); vanilla clients send none
+    and file under 'orig'. Rules in _upsert_best: strictly faster replaces
+    (ghost included), equal-ms absorbs missing pieces, slower is ignored."""
     data = request.get_json(silent=True) or {}
     user = g.game_user
     try:
@@ -1265,7 +1275,8 @@ def api_game_time_trial_submit():
         using_wheel=bool(data.get('using_wheel')),
         using_assists=bool(data.get('using_assists')),
         ghost_b64=data.get('ghost_data_b64'), splits=data.get('splits'),
-        tyre_compound=data.get('tyre_compound'))
+        tyre_compound=data.get('tyre_compound'),
+        physics=data.get('physics'))
     db.session.commit()
     return jsonify({'ok': True})
 
