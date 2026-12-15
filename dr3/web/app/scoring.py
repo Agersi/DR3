@@ -254,6 +254,37 @@ def overall_rank_key(event: dict):
     return lambda e: (adjusted_total_ms(e, bogeys), -stages_completed(e))
 
 
+def entries_filtered_by_physics(event: dict, entries: list[dict],
+                                physics: str) -> list[dict]:
+    """LO Tier 2 item C: the leaderboard scoped to one physics model. A stage
+    counts for an entry only when it was run under ``physics`` (untagged runs
+    are vanilla clients = 'orig'); every other stage scores its bogey exactly
+    like an unfinished one, so totals stay comparable across drivers. Entries
+    with no matching stage drop out; the rest re-rank on the filtered total
+    (more matching stages break exact ties, mirroring overall_rank_key)."""
+    bogeys = flat_stage_bogeys_ms(event)
+    rows: list[tuple[int, int, dict]] = []
+    for e in entries:
+        stages = e.get('stages') or []
+        total = 0
+        matched = 0
+        for i, bogey in enumerate(bogeys):
+            s = stages[i] if i < len(stages) else None
+            t = int((s or {}).get('time_ms', 0) or 0)
+            if t > 0 and ((s or {}).get('physics') or 'orig') == physics:
+                matched += 1
+                total += t + int((s or {}).get('penalties_ms', 0) or 0)
+            else:
+                total += bogey
+        if not matched:
+            continue
+        fe = dict(e)
+        fe['total_time_ms'] = total
+        rows.append((total, -matched, fe))
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return [fe for _t, _m, fe in rows]
+
+
 def car_label(entry: dict) -> str:
     """Human-readable car for a results entry.
 

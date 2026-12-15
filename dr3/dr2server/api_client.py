@@ -357,13 +357,21 @@ class UpstreamClient:
             return None
         return result
 
-    def get_leaderboard(self, event_id: str) -> List[Dict[str, Any]]:
+    def get_leaderboard(
+        self, event_id: str, physics: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
         """Return leaderboard entries for an event.
 
-        Each entry has at minimum: rank, username, total_time_ms.
-        Returns an empty list on error.
+        With a physics model (LO traffic) the board is scoped to that model —
+        matching stages score real time, everything else its bogey, and drivers
+        with no matching stage are absent; vanilla clients pass nothing and get
+        every model mixed. Each entry has at minimum: rank, username,
+        total_time_ms. Returns an empty list on error.
         """
-        result = self._get(f"/api/game/leaderboard/{event_id}")
+        path = f"/api/game/leaderboard/{event_id}"
+        if physics:
+            path += f"?physics={physics}"
+        result = self._get(path)
         if not result or not result.get("ok"):
             log.warning("get_leaderboard: empty or error response for event=%s", event_id)
             return []

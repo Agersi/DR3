@@ -434,6 +434,112 @@ def main() -> int:
         db.session.query(_LoEvent).filter_by(id=eid_lo).delete()
         db.session.commit()
 
+    # LO Tier 2 item C: ?physics= filter on the event leaderboard. A stage
+    # counts only when run under the requested model (untagged = vanilla =
+    # 'orig'); every other stage scores its bogey (Lydden Hill fixture stages
+    # are all short -> 900000 ms each); no-match entries drop out; ranks and
+    # totals recompute on the filtered set while points stay official.
+    with app.app_context():
+        from datetime import timedelta
+        from app.models import Event as _CEvent, Result as _CResult
+        now = utcnow()
+        c_st = {'name': 'C Stage', 'track_id': 30, 'distance_km': 8.0,
+                'conditions_id': 1, 'conditions': 'Dry',
+                'surface_deg': 'Medium', 'service_area': 'None'}
+        c_st2 = dict(c_st, name='C Stage 2', track_id=31)
+        db.session.add(_CEvent(
+            id='smoke-lb-physics', schema_version=2, name='Smoke LB Physics',
+            type='daily', location='Lydden Hill', car_class='Gravel 1',
+            surface='Gravel', conditions='Dry',
+            stages_json=json.dumps([c_st, c_st2]),
+            settings_json=json.dumps({'mode': 'multi'}),
+            legs_json=json.dumps([{
+                'location': 'Lydden Hill', 'car_class': 'Gravel 1',
+                'surface': 'Gravel',
+                'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                'stages': [c_st, c_st2],
+            }]),
+            start_time=now - timedelta(minutes=5), end_time=now + timedelta(hours=1),
+            active=True, featured=False, club_id=None, system=False,
+        ))
+        # driver A: stage 0 in 'epm' (60 s), stage 1 untagged/vanilla (70 s)
+        db.session.add(_CResult(
+            event_id='smoke-lb-physics', username='smokedriver',
+            car='', vehicle_id=1, total_time_ms=130000, attempts_used=0,
+            stages_json=json.dumps([
+                {'time_ms': 60000, 'penalties_ms': 0, 'physics': 'epm',
+                 'race_status': 0, 'submitted_at': now.isoformat()},
+                {'time_ms': 70000, 'penalties_ms': 0, 'race_status': 0,
+                 'submitted_at': now.isoformat()},
+            ]),
+        ))
+        # driver B: both stages in 'epm' (90 s + 80 s) — slower overall, but
+        # the only one who ran BOTH stages in epm.
+        db.session.add(_CResult(
+            event_id='smoke-lb-physics', username='smoke-driver-b',
+            car='', vehicle_id=1, total_time_ms=170000, attempts_used=0,
+            stages_json=json.dumps([
+                {'time_ms': 90000, 'penalties_ms': 0, 'physics': 'epm',
+                 'race_status': 0, 'submitted_at': now.isoformat()},
+                {'time_ms': 80000, 'penalties_ms': 0, 'physics': 'epm',
+                 'race_status': 0, 'submitted_at': now.isoformat()},
+            ]),
+        ))
+        db.session.commit()
+
+    eid_cp = 'smoke-lb-physics'
+    r = client.get(f'/api/game/leaderboard/{eid_cp}', headers=headers)
+    j = r.get_json() or {}
+    ent = {e['username']: e for e in (j.get('entries') or [])}
+    check('lb physics: unfiltered board keeps both drivers, overall order',
+          len(ent) == 2 and ent.get('smokedriver', {}).get('rank') == 1
+          and ent.get('smoke-driver-b', {}).get('rank') == 2
+          and ent.get('smokedriver', {}).get('total_time_ms') == 130000, str(j)[:300])
+    _pts_unfiltered = ent.get('smokedriver', {}).get('points')
+
+    r = client.get(f'/api/game/leaderboard/{eid_cp}?physics=epm', headers=headers)
+    j = r.get_json() or {}
+    ent = {e['username']: e for e in (j.get('entries') or [])}
+    check('lb physics: epm board re-ranks (both-stages driver first)',
+          len(ent) == 2 and ent.get('smoke-driver-b', {}).get('rank') == 1
+          and ent.get('smokedriver', {}).get('rank') == 2, str(j)[:300])
+    check('lb physics: non-matching stage scores its bogey (60000+900000)',
+          ent.get('smokedriver', {}).get('total_time_ms') == 960000,
+          str(ent.get('smokedriver', {}).get('total_time_ms')))
+    check('lb physics: all-matching total is the plain sum (170000)',
+          ent.get('smoke-driver-b', {}).get('total_time_ms') == 170000,
+          str(ent.get('smoke-driver-b', {}).get('total_time_ms')))
+    check('lb physics: points stay the official championship points',
+          ent.get('smokedriver', {}).get('points') == _pts_unfiltered,
+          f"filtered={ent.get('smokedriver', {}).get('points')} "
+          f"unfiltered={_pts_unfiltered}")
+
+    r = client.get(f'/api/game/leaderboard/{eid_cp}?physics=orig', headers=headers)
+    j = r.get_json() or {}
+    ent = {e['username']: e for e in (j.get('entries') or [])}
+    check('lb physics: untagged run counts as orig, no-match driver drops out',
+          len(ent) == 1 and 'smoke-driver-b' not in ent
+          and ent.get('smokedriver', {}).get('rank') == 1, str(j)[:300])
+    check('lb physics: orig total = epm stage bogey + untagged time (970000)',
+          ent.get('smokedriver', {}).get('total_time_ms') == 970000,
+          str(ent.get('smokedriver', {}).get('total_time_ms')))
+
+    r = client.get(f'/api/game/leaderboard/{eid_cp}?physics=rev', headers=headers)
+    j = r.get_json() or {}
+    check('lb physics: model nobody ran -> empty board',
+          j.get('ok') is True and j.get('entries') == [] and j.get('total') == 0,
+          str(j)[:200])
+
+    r = client.get(f'/api/game/leaderboard/{eid_cp}?physics=bogus', headers=headers)
+    check('lb physics: unknown model -> 400', r.status_code == 400,
+          f'status={r.status_code}')
+
+    with app.app_context():
+        from app.models import Event as _CEvent2, Result as _CResult2
+        db.session.query(_CResult2).filter_by(event_id=eid_cp).delete()
+        db.session.query(_CEvent2).filter_by(id=eid_cp).delete()
+        db.session.commit()
+
     # Personal bests (best_times): every clean finish updates the driver's best
     # for car + track + conditions. Unit-checked directly below (a live submit
     # would add rows to the global recent-times feed).

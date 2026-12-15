@@ -36,7 +36,8 @@ from .events import (
     validate_id,
 )
 from .models import Club, ClubMember, GameToken, StageRun, TimeTrialEntry, User, utcnow
-from .scoring import car_label, championship_points, overall_rank_key, vehicle_meta
+from .scoring import (car_label, championship_points, entries_filtered_by_physics,  # noqa: E501
+                      overall_rank_key, vehicle_meta)
 from .tables import RX_LOCATIONS, normalize_championship
 from dr2server.game_data import VEHICLES, Track, vehicle_class_id_for_label
 
@@ -1428,12 +1429,24 @@ def api_game_leaderboard(event_id: str):
     if not event or not _event_visible_to(event, user):
         return _api_error('event not found', 404)
 
+    # LO Tier 2 item C: optional physics-model scope. Untagged runs are
+    # vanilla clients = 'orig'; see entries_filtered_by_physics for the
+    # recompute semantics (matching stages score real time, everything else
+    # its bogey; no-match entries drop out). ``points`` stays the official
+    # championship points — computed over the full entry set either way.
+    physics = request.args.get('physics') or None
+    if physics is not None and physics not in _PHYSICS_VALUES:
+        return _api_error('bad physics')
+
     entries = entries_for_event(event_id)
-    # Never trust stored order — always re-rank bogey-adjusted.
-    entries = sorted(entries, key=overall_rank_key(event))
     points = championship_points(event, entries)
+    if physics is None:
+        # Never trust stored order — always re-rank bogey-adjusted.
+        ranked = sorted(entries, key=overall_rank_key(event))
+    else:
+        ranked = entries_filtered_by_physics(event, entries, physics)
     out = []
-    for i, e in enumerate(entries):
+    for i, e in enumerate(ranked):
         stages = e.get('stages', [])
         if e['username'] != user.username:
             # Other drivers' heavy payloads are not needed by the client —

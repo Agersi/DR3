@@ -2292,8 +2292,11 @@ class RpcDispatcher:
             except Exception as exc:
                 print(f"[LB] Pre-persist raised: {exc}")
 
+        # LO traffic scopes the board to the session's physics model (item C);
+        # vanilla clients have _current_physics None and get every model mixed.
         try:
-            entries = self.api_client.get_leaderboard(event_id)
+            entries = self.api_client.get_leaderboard(
+                event_id, physics=self._current_physics)
         except Exception as exc:
             print(f"[LB] api_client.get_leaderboard({event_id}) raised: {exc}")
             entries = []
