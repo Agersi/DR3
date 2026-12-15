@@ -60,6 +60,14 @@
         {% endfor %}
       </select>
     </label>
+    <label id="lb-phy-label">Physics
+      <select name="physics">
+        <option value="">Any</option>
+        {% for pid, label in physics_options %}
+        <option value="{{ pid }}"{% if sel_physics == pid %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <label>Degradation
       <select name="degrad">
         <option value="">Any</option>
@@ -132,7 +140,7 @@
   <table class="board" id="lb-board-table">
     {% if mode == 'times' %}
     <thead>
-      <tr><th>#</th><th>Driver</th><th class="car-col">Vehicle</th><th class="deg-col">Deg.</th><th>Tyres</th><th>Spares</th><th>Input</th><th>Camera</th><th class="src-cell">Source</th><th class="num">Time</th><th class="num diff-col">Diff 1st</th>{% for i in range(split_count) %}<th class="num split-col">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="num pen-col">Penalty</th>{% endif %}</tr>
+      <tr><th>#</th><th>Driver</th><th class="car-col">Vehicle</th><th class="deg-col">Deg.</th><th>Tyres</th><th>Spares</th><th>Input</th><th>Camera</th><th class="src-cell">Source</th>{% if show_physics %}<th class="phy-col">Physics</th>{% endif %}<th class="num">Time</th><th class="num diff-col">Diff 1st</th>{% for i in range(split_count) %}<th class="num split-col">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="num pen-col">Penalty</th>{% endif %}</tr>
     </thead>
     <tbody id="lb-board-body">
       {% for r in rows %}
@@ -146,13 +154,14 @@
         <td class="input-cell" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
         <td class="cam-cell" data-camera="{{ r.camera or '' }}"></td>
         <td class="src-cell">{% if r.source %}{% if r.source_url %}<a class="chip" href="{{ r.source_url }}">{{ r.source }}</a>{% else %}<span class="chip">{{ r.source }}</span>{% endif %}{% else %}<span class="ink">—</span>{% endif %}</td>
+        {% if show_physics %}<td class="phy-col">{{ r.physics_label }}</td>{% endif %}
         <td class="num">{{ r.time_text }}</td>
         <td class="num diff-col">{{ r.diff_str or '—' }}</td>
         {% for v in r.splits %}<td class="num split-col">{% if v is not none %}{{ '%.2f'|format(v) }}{% else %}<span class="dash-tip" data-tip="Configure Telemetry">-</span>{% endif %}</td>{% endfor %}
         {% if not is_rx %}<td class="num pen-col">{% if r.penalty_text %}{{ r.penalty_text }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endif %}
       </tr>
       {% else %}
-      <tr class="board-empty"><td colspan="{{ 11 + split_count + (0 if is_rx else 1) }}">No times yet.</td></tr>
+      <tr class="board-empty"><td colspan="{{ 11 + split_count + (0 if is_rx else 1) + (1 if show_physics else 0) }}">No times yet.</td></tr>
       {% endfor %}
     </tbody>
     {% else %}
@@ -507,7 +516,7 @@
   }
   function sync() {
     var dist = currentMode() === 'distance';
-    ['lb-loc-label', 'lb-stage-label', 'lb-cond-label', 'lb-comp-label'].forEach(function (id) {
+    ['lb-loc-label', 'lb-stage-label', 'lb-cond-label', 'lb-comp-label', 'lb-phy-label'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.style.display = dist ? 'none' : '';
     });

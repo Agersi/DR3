@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 
 from .countries import flag_url
+from .lo_api import PHYSICS_VALUES
 from .results_view import (
     _penalty_ms,
     _spare_tyres,
@@ -48,6 +49,10 @@ SOURCE_LABELS = {'club': 'Club', 'official': 'Official', 'timetrial': 'Time Tria
 
 CAMERA_POSITIONS = ['bonnet', 'bumper', 'chase_close', 'chase_far', 'dash', 'head']
 INPUT_METHODS = ['keyboard', 'wheel', 'controller']
+
+# LO physics model -> site label (wire values stay orig/rev/epm; untagged
+# rows from vanilla clients are all 'orig').
+PHYSICS_LABELS = {'orig': 'Original', 'rev': 'Revised', 'epm': 'Extended'}
 
 
 def _tyre_name(slug: str) -> str:
@@ -82,6 +87,11 @@ def car_options() -> list[tuple[str, list[tuple[int, str]]]]:
 def compound_options() -> list[tuple[int, str]]:
     """Tyre compound id -> display name for the selector."""
     return [(cid, _tyre_name(slug)) for cid, slug in sorted(TYRE_FILES.items())]
+
+
+def physics_options() -> list[tuple[str, str]]:
+    """Physics model id -> display name for the selector."""
+    return [(v, PHYSICS_LABELS[v]) for v in PHYSICS_VALUES]
 
 
 # ---------------------------------------------------------------------------
@@ -173,9 +183,9 @@ class SimpleRun:
 # ---------------------------------------------------------------------------
 
 def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
-                     compound=None, degrad_level=None, input_method=None,
-                     camera=None, vr=None, assists=None, hardcore=None,
-                     country=None) -> dict:
+                     compound=None, physics=None, degrad_level=None,
+                     input_method=None, camera=None, vr=None, assists=None,
+                     hardcore=None, country=None) -> dict:
     """Best time per driver on one stage, across all run types.
 
     With a car selected: one row per driver (their fastest row for that car).
@@ -183,9 +193,12 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
     rendered like the no-car board (one row per driver + car).  Without any
     car filter: every car on the stage.  Without a conditions/compound filter
     each group's fastest row across conditions and compounds wins; with them
-    the board is scoped to that cell.  Run-based filters only see rows whose
-    best still points at a stored run — legacy rows without a run_id are
-    dropped whenever any such filter is on.
+    the board is scoped to that cell.  A physics filter scopes the board to
+    one LO model (untagged legacy rows are 'orig'); without it each group's
+    fastest row across models wins and the Physics column appears only when
+    the displayed rows span more than one model.  Run-based filters only see
+    rows whose best still points at a stored run — legacy rows without a
+    run_id are dropped whenever any such filter is on.
     """
     from . import _timeago
     from .db import db
@@ -201,6 +214,8 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
         q = q.filter(TimeTrialEntry.conditions == str(conditions))
     if compound is not None:
         q = q.filter(TimeTrialEntry.tyre_compound == int(compound))
+    if physics is not None:
+        q = q.filter(TimeTrialEntry.physics == physics)
     entries = q.all()
 
     users = {u.username: u for u in User.query.all()}
@@ -374,6 +389,7 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
             'time_ms': e.stage_time_ms or 0,
             'submitted_at': e.submitted_at,
             'compound': int(e.tyre_compound) if e.tyre_compound else None,
+            'physics': e.physics or 'orig',
             'spares': _spare_tyres(se),
             # Club rows: the club_results stage entry (time + repair).
             # Official/TT rows: the penalty the client's telemetry detected on
@@ -433,6 +449,7 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
             'flag_url': r['flag_url'],
             'tyres': [r['compound']] if r['compound'] else [],
             'spares': r['spares'],
+            'physics_label': PHYSICS_LABELS.get(r['physics'], r['physics']),
             'input': r['input'],
             'degrad_text': _degrad_text(r['degrad']),
             'vr': r['vr'],
@@ -454,7 +471,8 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
             'at_text': _timeago(r['submitted_at']) if r['submitted_at'] else '',
         })
     return {'rows': rows, 'count': len(rows), 'split_count': split_count,
-            'split_word': 'Lap' if is_rx else 'Split', 'is_rx': is_rx}
+            'split_word': 'Lap' if is_rx else 'Split', 'is_rx': is_rx,
+            'show_physics': len({r['physics'] for r in raw}) > 1}
 
 
 def distance_board(vehicle_id, *, vehicle_ids=None, degrad_level=None,

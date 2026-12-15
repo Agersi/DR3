@@ -2355,6 +2355,33 @@ def main() -> int:
           len(_tt_orig) + len(_tt_epm) == 2,
           f'orig={len(_tt_orig)} epm={len(_tt_epm)}')
 
+    # 8a-D. Tier 2 item D: site-board physics column + ?physics= filter on
+    # /leaderboard (times mode). The board groups per driver+car and shows the
+    # fastest row across models, so an unfiltered board mixes models; the
+    # Physics column appears only when the displayed rows span more than one.
+    lb_phy = client.get('/leaderboard?stage=580').get_data(as_text=True)
+    check('site lb physics: unfiltered board mixes models + shows the column',
+          '<th class="phy-col">Physics</th>' in lb_phy
+          and lb_phy.count('<td class="phy-col">') == 2
+          and '<td class="phy-col">Extended</td>' in lb_phy
+          and '<td class="phy-col">Original</td>' in lb_phy, '')
+    check('site lb physics: unfiltered row is the fastest across models (2:30.000)',
+          '2:30.000' in lb_phy and '2:40.000' not in lb_phy, '')
+    lb_phy_o = client.get('/leaderboard?stage=580&physics=orig').get_data(as_text=True)
+    check('site lb physics: orig filter scopes the board (column hidden when uniform)',
+          '<th class="phy-col">' not in lb_phy_o
+          and '2:40.000' in lb_phy_o and '3:15.000' in lb_phy_o
+          and '2:30.000' not in lb_phy_o, '')
+    lb_phy_e = client.get('/leaderboard?stage=580&physics=epm').get_data(as_text=True)
+    check('site lb physics: epm filter keeps only the epm row (2:30.000)',
+          '2:30.000' in lb_phy_e and '3:15.000' not in lb_phy_e, '')
+    lb_phy_b = client.get('/leaderboard?stage=580&physics=bogus').get_data(as_text=True)
+    check('site lb physics: unknown model dropped (board identical to unfiltered)',
+          lb_phy_b == lb_phy, '')
+    lb_phy_d = client.get('/leaderboard?mode=distance&physics=orig').get_data(as_text=True)
+    check('site lb physics: distance mode ignores the filter + hides the select',
+          '<th class="phy-col">' not in lb_phy_d and 'id="lb-phy-label"' in lb_phy_d, '')
+
     # 8b. Rallycross best-row attribution (2026-11-28 regression): the per-lap
     # PostTime files a compound=0 placeholder with run_id NULL; the stage-detail
     # follow-up carries the STAGE TOTAL — slower than the stored best lap, so

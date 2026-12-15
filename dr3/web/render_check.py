@@ -87,6 +87,12 @@ def main() -> int:
           and 'id="lb-more-btn"' in lb_html
           and 'class="lb-extra-inner"' in lb_html
           and '<th class="car-col">Vehicle</th>' in client.get('/leaderboard?car=999999').get_data(as_text=True), '')
+    check('leaderboard: physics model selector (Tier 2 item D) after the compound filter',
+          '<label id="lb-phy-label">Physics' in lb_html
+          and '<option value="orig">Original</option>' in lb_html
+          and '<option value="rev">Revised</option>' in lb_html
+          and '<option value="epm">Extended</option>' in lb_html
+          and lb_html.find('id="lb-comp-label"') < lb_html.find('id="lb-phy-label"'), '')
     from dr2server.game_data import VEHICLE_CLASSES as _VCS
     _cls_cid = next(iter(_VCS))
     check('leaderboard: class options select every car of the class',
@@ -120,6 +126,7 @@ def main() -> int:
     check('leaderboard: diff-col width + centered source + popup weather line (CSS)',
           '#lb-board-table .diff-col { width: 5.5rem; }' in lb_css
           and '#lb-board-table .src-cell { text-align: center; }' in lb_css
+          and '#lb-board-table .phy-col { white-space: nowrap; }' in lb_css
            and '.dmg-cond { padding-top: 0.45rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; text-align: center; }' in lb_css
            and '#lb-board-table .car-col { width: 14.5rem; white-space: nowrap; }' in lb_css
            and '#lb-board-table th.car-col { padding-left: 42px; }' in lb_css

@@ -1150,10 +1150,12 @@ def leaderboard():
     from ..leaderboard import (
         CAMERA_POSITIONS,
         INPUT_METHODS,
+        PHYSICS_VALUES,
         best_times_board,
         car_options,
         compound_options,
         distance_board,
+        physics_options,
         stage_info,
         stage_options,
     )
@@ -1208,6 +1210,7 @@ def leaderboard():
                                  if int(meta['class']) == car_class_id)
     conditions = _int_arg('conditions')
     compound = _int_arg('compound')
+    physics = _str_arg('physics', set(PHYSICS_VALUES))
     degrad_level = _float_arg('degrad', SURFACE_DEGRAD_LEVELS)
     input_method = _str_arg('input', set(INPUT_METHODS))
     camera = _str_arg('camera', set(CAMERA_POSITIONS))
@@ -1281,7 +1284,7 @@ def leaderboard():
     if mode == 'times' and track is not None:
         board = best_times_board(
             track, vehicle_id, vehicle_ids=vehicle_ids, conditions=conditions,
-            compound=compound, degrad_level=degrad_level,
+            compound=compound, physics=physics, degrad_level=degrad_level,
             input_method=input_method, camera=camera, vr=vr, assists=assists,
             hardcore=hardcore, country=country)
     elif mode == 'distance':
@@ -1309,6 +1312,7 @@ def leaderboard():
     board.setdefault('split_count', 0)
     board.setdefault('split_word', 'Split')
     board.setdefault('is_rx', False)
+    board.setdefault('show_physics', False)
 
     car_name, car_class = ('', '')
     if vehicle_id is not None and vehicle_id in VEHICLES:
@@ -1334,15 +1338,17 @@ def leaderboard():
         car_class=car_class,
         conditions_options=conditions_options,
         filters_active=any(v is not None for v in (
-            conditions, compound, degrad_level, input_method, camera, vr,
-            assists, hardcore, country)),
+            conditions, compound, physics, degrad_level, input_method, camera,
+            vr, assists, hardcore, country)),
         compound_opts=compound_options(),
+        physics_options=physics_options(),
         degrad_options=SURFACE_DEGRAD_LEVELS,
         camera_options=CAMERA_POSITIONS,
         input_options=INPUT_METHODS,
         country_options=countries,
         sel_conditions=conditions,
         sel_compound=compound,
+        sel_physics=physics,
         sel_degrad=degrad_level,
         sel_input=input_method,
         sel_camera=camera,

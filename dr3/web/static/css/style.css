@@ -929,6 +929,7 @@ table.board .num { text-align: right; font-variant-numeric: tabular-nums; }
 #lb-board-table .diff-col { width: 5.5rem; }
 #lb-board-table .pen-col { width: 4.5rem; }
 #lb-board-table .src-cell { text-align: center; }
+#lb-board-table .phy-col { white-space: nowrap; }
 table th:last-child, table td:last-child { padding-right: .5rem; }
 .car-fastest tr.fastest-detail td:last-child { padding-right: 0; }
 #lb-board-table .car-col { width: 14.5rem; white-space: nowrap; }
