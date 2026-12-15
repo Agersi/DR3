@@ -2103,8 +2103,9 @@ def main() -> int:
     #    every distinct car keeps its own row (the vehicle class is stored
     #    alongside for future UI). Only a strictly faster time replaces the
     #    stored entry (its ghost + splits ride along); category is stored but no
-    #    longer part of the key. The leaderboard endpoints stay removed (the
-    #    in-game board is EGO's real one).
+    #    longer part of the key. Tier 2 item A routes the in-game TT board back
+    #    to these rows (stable id from the reserved 14M band, one entry per
+    #    driver — checked right after the per-car pins).
     from app.models import TimeTrialEntry as _TTE
     r = client.post('/api/game/time-trial-submit', json={
         'vehicle_class_id': 101, 'track_model_id': 580, 'stage_time_ms': 183312,
@@ -2178,10 +2179,36 @@ def main() -> int:
           _tt_splits is None, f'splits={_tt_splits}')
     check('tt per-car: second car keeps its own row (195000), first untouched',
           _tt2_ms == 195000, f'car513 ms={_tt2_ms}')
+    # 8a-A. Tier 2 item A: the in-game TT board routes back to us — stable id
+    # from the reserved 14M band (deterministic per 4-tuple) + best_times-backed
+    # entries, one per driver (their fastest row across cars of the class).
+    r = client.get('/api/game/time-trial-leaderboard-id?vclass=101&track=580&conditions=5&category=1', headers=headers)
+    _tt_lb_id1 = (r.get_json() or {}).get('leaderboard_id')
+    check('tt leaderboard id in reserved 14M band',
+          r.status_code == 200 and isinstance(_tt_lb_id1, int)
+          and 14_000_000 <= _tt_lb_id1 < 14_090_000, str(r.get_json()))
+    r = client.get('/api/game/time-trial-leaderboard-id?vclass=101&track=580&conditions=5&category=1', headers=headers)
+    check('tt leaderboard id deterministic per 4-tuple',
+          (r.get_json() or {}).get('leaderboard_id') == _tt_lb_id1, str(r.get_json()))
+    r = client.get('/api/game/time-trial-leaderboard-id?vclass=101&track=580&conditions=5&category=2', headers=headers)
+    check('tt leaderboard id differs for another category',
+          (r.get_json() or {}).get('leaderboard_id') != _tt_lb_id1, str(r.get_json()))
     r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=10&conditions=5', headers=headers)
-    check('tt leaderboard endpoint removed', r.status_code == 404, f'status={r.status_code}')
-    r = client.get('/api/game/time-trial-leaderboard-id?vclass=101&track=10&conditions=5&category=1', headers=headers)
-    check('tt leaderboard-id endpoint removed', r.status_code == 404, f'status={r.status_code}')
+    check('tt leaderboard empty for a track with no bests',
+          r.status_code == 200 and (r.get_json() or {}).get('entries') == [], str(r.get_json()))
+    r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5', headers=headers)
+    _tt_lb_entries = (r.get_json() or {}).get('entries') or []
+    check('tt leaderboard: one entry per driver, fastest row across cars of the class',
+          len(_tt_lb_entries) == 1 and _tt_lb_entries[0]['rank'] == 1
+          and _tt_lb_entries[0]['username'] == 'smokedriver'
+          and _tt_lb_entries[0]['stage_time_ms'] == 160000
+          and _tt_lb_entries[0]['vehicle_id'] == 532
+          and _tt_lb_entries[0]['physics'] == 'orig', str(_tt_lb_entries))
+    r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5&physics=orig', headers=headers)
+    check('tt leaderboard physics filter: orig board identical without the flag',
+          ((r.get_json() or {}).get('entries') or []) == _tt_lb_entries, str(r.get_json()))
+    r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5&physics=bogus', headers=headers)
+    check('tt leaderboard rejects unknown physics', r.status_code == 400, f'status={r.status_code}')
 
     # 8a. LO physics model in the best_times key (Tier 2 item B): one record
     # per physics model — a faster run in another mode files its own row and

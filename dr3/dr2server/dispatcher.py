@@ -2090,7 +2090,8 @@ class RpcDispatcher:
                   f"vclass={vclass} track={track} conditions={conditions} cat={category}")
             try:
                 entries = self.api_client.get_time_trial_leaderboard(
-                    vclass, track, conditions, category
+                    vclass, track, conditions, category,
+                    physics=self._current_physics
                 )
             except Exception as exc:
                 print(f"[LB] get_time_trial_leaderboard raised: {exc}")

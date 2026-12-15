@@ -1281,6 +1281,89 @@ def api_game_time_trial_submit():
     return jsonify({'ok': True})
 
 
+# Reserved band for web-assigned time-trial board ids: above the max stage-board
+# id (~13.9M) with no other owner, so a TT LeaderboardId can never collide with
+# a challenge/stage/event board. The id is deterministic per 4-tuple (no DB
+# state) — the same board always resolves to the same id on every machine,
+# which is what lets the game cache ids across restarts. The dispatcher's
+# offline fallback keeps its own 4M hash band; the two never overlap.
+_TT_LB_BASE = 14_000_000
+_TT_LB_MAX_ENTRIES = 100
+
+
+def _tt_lb_id(vclass: int, track: int, conditions: int, category: int) -> int:
+    """Stable LeaderboardId for a time-trial board 4-tuple (same string scheme
+    as the dispatcher's offline hash, different band)."""
+    return _stable_int_id(
+        f"tt-{vclass}-{track}-{conditions}-{category}", base=_TT_LB_BASE)
+
+
+@game_api_bp.route('/api/game/time-trial-leaderboard-id')
+@csrf.exempt  # type: ignore[untyped-decorator]
+@game_auth_required
+def api_game_time_trial_leaderboard_id():
+    """Stable in-game LeaderboardId for a (vclass, track, conditions, category)
+    time-trial board — deterministic per 4-tuple from the reserved 14M band, so
+    it survives restarts on every player's machine and no allocation table is
+    needed."""
+    vclass = _as_int(request.args.get('vclass'))
+    track = _as_int(request.args.get('track'))
+    conditions = _as_int(request.args.get('conditions'))
+    category = _as_int(request.args.get('category'))
+    if None in (vclass, track, conditions, category):
+        return _api_error('vclass/track/conditions/category must be integers')
+    return jsonify({'ok': True,
+                    'leaderboard_id': _tt_lb_id(vclass, track, conditions, category)})
+
+
+@game_api_bp.route('/api/game/time-trial-leaderboard')
+@csrf.exempt  # type: ignore[untyped-decorator]
+@game_auth_required
+def api_game_time_trial_leaderboard():
+    """The in-game time-trial board for a (vclass, track, conditions) cell:
+    one entry per driver — their fastest best_times row across every car of
+    the class and every tyre compound, ranked ascending. category is part of
+    the board's identity (its id) but not a row filter: it is stored as the
+    best run's flag, not part of the key. An optional physics= filter scopes
+    the board to one LO physics model; without it all models mix (vanilla
+    clients have no physics concept and their rows are all 'orig')."""
+    vclass = _as_int(request.args.get('vclass'))
+    track = _as_int(request.args.get('track'))
+    conditions = _as_int(request.args.get('conditions'))
+    if None in (vclass, track, conditions):
+        return _api_error('vclass/track/conditions must be integers')
+    physics = request.args.get('physics') or None
+    if physics is not None and physics not in _PHYSICS_VALUES:
+        return _api_error('bad physics')
+
+    q = db.session.query(TimeTrialEntry).filter(
+        TimeTrialEntry.vclass == str(vclass)[:8],
+        TimeTrialEntry.track == str(track)[:8],
+        TimeTrialEntry.conditions == str(conditions)[:8])
+    if physics is not None:
+        q = q.filter(TimeTrialEntry.physics == physics)
+
+    best_by_user: dict[str, TimeTrialEntry] = {}
+    for e in q.all():
+        cur = best_by_user.get(e.username)
+        if cur is None or (e.stage_time_ms or 0) < (cur.stage_time_ms or 0):
+            best_by_user[e.username] = e
+
+    ordered = sorted(best_by_user.values(),
+                     key=lambda e: (e.stage_time_ms or 0, e.username))[:_TT_LB_MAX_ENTRIES]
+    entries = []
+    for i, e in enumerate(ordered):
+        entries.append({
+            'rank': i + 1,
+            'username': e.username,
+            'stage_time_ms': e.stage_time_ms or 0,
+            'vehicle_id': e.vehicle_id,
+            'livery_id': e.livery_id or 0,
+            'physics': e.physics,
+        })
+    return jsonify({'ok': True, 'entries': entries, 'total': len(entries)})
+
+
 @game_api_bp.route('/api/game/my-progress')
 @csrf.exempt  # type: ignore[untyped-decorator]
 @game_auth_required

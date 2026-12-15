@@ -519,15 +519,20 @@ class UpstreamClient:
         track: int,
         conditions: int,
         category: int,
+        physics: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Return time trial leaderboard entries for the given 4-tuple.
 
-        Returns an empty list on error.
+        With a physics model (LO traffic) the board is scoped to that model;
+        vanilla clients pass nothing and get every model mixed. Returns an
+        empty list on error.
         """
         path = (
             f"/api/game/time-trial-leaderboard"
             f"?vclass={vclass}&track={track}&conditions={conditions}&category={category}"
         )
+        if physics:
+            path += f"&physics={physics}"
         result = self._get(path)
         if not result or not result.get("ok"):
             log.warning(
