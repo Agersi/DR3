@@ -3109,6 +3109,32 @@ class RpcDispatcher:
         except (TypeError, ValueError):
             return 0
 
+    def feed_datamining_event(self, payload: Dict[str, Any]) -> None:
+        """Feed a DataMining.DataEvent body into the stage-detail buffer.
+
+        Web /lo/ channel twin of httpd._log_datamining_event: the LO DLL
+        forwards club-stage StageEnded snapshots straight to us (the player's
+        local server never sees them), so without this feed direct /lo/ players
+        would get no stage_runs rows at all. Only StageEnded matters — every
+        other event name is ignored, and the ACK still goes out from
+        dispatch() either way.
+        """
+        if self.stage_detail is None:
+            return
+        try:
+            data = payload.get("Statistics", {}).get("Data", {})
+            keys = data.get("keys")
+            values = data.get("values")
+            if str(data.get("event", "")) != "StageEnded" \
+                    or not isinstance(keys, list) or not isinstance(values, list):
+                return
+            # The EgoNet decode wraps ints in typed objects (UInt32 etc.) —
+            # unwrap them before the buffer's int coercion sees them.
+            flat = {k: getattr(v, "value", v) for k, v in zip(keys, values)}
+            self.stage_detail.feed_datamining(flat)
+        except Exception as exc:  # never let detail recording break the request path
+            print(f"[LO] stage-detail feed failed: {exc}")
+
     def note_datamining_event(self, event: str, fields: Dict[str, Any]) -> None:
         """Feed the streaming overlay with race context from DataMining events.
 
@@ -3867,6 +3893,9 @@ class RpcDispatcher:
                         "event_id": event_id,
                         "splits": splits,
                         "flat_stage_index": flat_index,
+                        # Run's physics model (the /lo/ path prefix); None on
+                        # the local-server path — filtered out of the merge.
+                        "physics": self._current_physics,
                     })
             except Exception as exc:  # never let detail recording break the stage flow
                 print(f"[STAGE] stage-detail feed failed: {exc}")
@@ -3998,6 +4027,7 @@ class RpcDispatcher:
                             "splits": ws_splits,
                             "flat_stage_index": (self._stage_offset(event_id, sub_index)
                                                  + k),
+                            "physics": self._current_physics,
                         })
                     print(f"[STAGE] wrecked-stage detail fed (stage={k} "
                           f"splits={'yes' if ws_splits else 'no'})")

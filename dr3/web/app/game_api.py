@@ -1217,7 +1217,10 @@ def api_game_stage_detail():
             using_wheel=data.get('using_wheel'),
             using_assists=data.get('using_assists'),
             tyre_compound=fields['tyre_compound'],
-            physics=fields.get('physics'),
+            # Physics model from the /lo/ path prefix (the dispatcher stamps it
+            # into the merged record); not a StageRun column, so it must come
+            # from the raw payload — vanilla clients send none -> 'orig'.
+            physics=data.get('physics'),
             splits=json.loads(fields['splits_json']) if fields['splits_json'] else None,
             run_id=run_row.id)
         # Rallycross: the best row is a single lap with no stage-run of its own —

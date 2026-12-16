@@ -11,6 +11,14 @@ Each token gets one cached RpcDispatcher per worker process; its REST calls
 loop back to this same app (127.0.0.1:8001), so no local server is involved.
 Sync gunicorn workers handle one request at a time, so the shared per-token
 dispatcher needs no locking beyond the cache swap below.
+
+Per-dispatcher stage-detail ingestion: the LO DLL forwards club-stage
+DataMining StageEnded snapshots to this route (the player's local server never
+sees them), so each dispatcher carries a StageDetailBuffer whose snapshot half
+comes from DataMining.DataEvent and whose RPC half comes from the challenge's
+StageComplete — merged records post back to /api/game/stage-detail, giving
+direct /lo/ players the same stage_runs rows (input/camera/tyres, personal
+bests) as local-server players.
 """
 from __future__ import annotations
 
@@ -61,6 +69,7 @@ def _egonet_response(body: bytes, result: str) -> Response:
 def _get_dispatcher(token: str) -> Any:
     from dr2server.api_client import UpstreamClient
     from dr2server.dispatcher import RpcDispatcher
+    from dr2server.stage_detail import StageDetailBuffer
 
     now = time.time()
     with _cache_lock:
@@ -70,8 +79,17 @@ def _get_dispatcher(token: str) -> Any:
         if len(_dispatcher_cache) >= _DISPATCHER_MAX:
             oldest = min(_dispatcher_cache, key=lambda k: _dispatcher_cache[k][1])
             _dispatcher_cache.pop(oldest, None)
-        dispatcher = RpcDispatcher(None, api_client=UpstreamClient(
-            _LOOPBACK_API, api_token=token))
+        api_client = UpstreamClient(_LOOPBACK_API, api_token=token)
+        dispatcher = RpcDispatcher(None, api_client=api_client)
+
+        def _send(record: Dict[str, Any]) -> None:
+            # Merged StageEnded + StageComplete record. The local server's twin
+            # (httpd._emit_stage_detail) applies PostTime-stash fixes that do
+            # not apply here: club rows carry their own splits/distance and TTs
+            # never route through /lo/.
+            api_client.record_stage_detail(record)
+
+        dispatcher.stage_detail = StageDetailBuffer(_send)
         _dispatcher_cache[token] = (dispatcher, now)
         return dispatcher
 
@@ -99,6 +117,11 @@ def lo_egonet(rest: str):
     method = request.headers.get("X-EgoNet-Function", "")
     dispatcher = _get_dispatcher(token)
     dispatcher._current_physics = physics
+    if method == "DataMining.DataEvent":
+        # The DLL forwards club-stage StageEnded snapshots here — feed the
+        # buffer's snapshot half; its RPC half arrives with the challenge's
+        # StageComplete. The ACK below still goes out unchanged.
+        dispatcher.feed_datamining_event(payload)
     try:
         result = dispatcher.dispatch(method, payload)
     except Exception as exc:  # never let a handler crash surface as an HTML 500

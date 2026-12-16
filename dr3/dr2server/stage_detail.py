@@ -76,6 +76,10 @@ RPC_FIELDS: Tuple[str, ...] = (
     # (jump start / car reset / over-time) — club rows keep reading
     # club_results stage entries instead
     "penalties_ms",
+    # LO channel only: the run's physics model from the /lo/ path prefix
+    # (None on the local-server path — filtered out of the merged record, and
+    # the web side files those under 'orig')
+    "physics",
 )
 
 _KEY = Tuple[Optional[int], Optional[int], Optional[int]]

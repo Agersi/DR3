@@ -347,6 +347,62 @@ def main() -> int:
           r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0',
           f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")}')
 
+    # LO Tier 2 item F: /lo/ players' StageEnded snapshots flow into the same
+    # stage-detail buffer as local-server players (their local server never
+    # sees club stages). Buffer mechanics first: the RPC half carries the run's
+    # physics model (from the /lo/ path prefix) and it must survive the merge;
+    # the emit runs on a daemon thread, so give it a beat before asserting.
+    from dr2server.stage_detail import StageDetailBuffer
+    _emitted: list = []
+    _buf = StageDetailBuffer(_emitted.append)
+    _buf.feed_datamining({
+        'challenge_id': 300041, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': 2, 'track_model_id': 669, 'vehicle_id': 601,
+        'tyre_compound_id': 2, 'stage_time_seconds': 42.5,
+    })
+    _buf.merge_rpc((300041, 0, 0), {
+        'challenge_id': 300041, 'event_index': 0, 'stage_index': 0,
+        'vehicle_id': 601, 'stage_time_ms': 42500, 'race_status': 0,
+        'physics': 'rev',
+    })
+    time.sleep(0.3)
+    check('lo stage-detail: merged record carries both halves + physics',
+          len(_emitted) == 1 and _emitted[0].get('physics') == 'rev'
+          and _emitted[0].get('stage_time_ms') == 42500
+          and _emitted[0].get('track_model_id') == 669, str(_emitted))
+
+    # The /lo/ route itself: a DataMining.DataEvent StageEnded body is ACKed
+    # with the usual success shape AND buffered as the snapshot half of the
+    # player's per-token dispatcher. UInt32 values prove the EgoNet wrapper
+    # unwrap — the buffer's int coercion can't read wrapped ints.
+    from dr2server.egonet import UInt32, encode_stream
+    _dm_body = encode_stream({
+        'Statistics': {'Data': {
+            'event': 'StageEnded',
+            'keys': ['challenge_id', 'event_index', 'stage_index',
+                     'challenge_type', 'track_model_id', 'vehicle_id'],
+            'values': [UInt32(300042), UInt32(0), UInt32(1),
+                       UInt32(2), UInt32(670), UInt32(602)],
+        }},
+    })
+    r = client.post('/lo/rev/clubs/0.7.39-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers,
+                             'X-EgoNet-Function': 'DataMining.DataEvent'},
+                    data=_dm_body)
+    check('lo DataMining: StageEnded ACKed with the success shape',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and r.data[:4] == b'vdic',
+          f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")}')
+    from app.lo_api import _cache_lock, _dispatcher_cache
+    with _cache_lock:
+        _lo_entry = _dispatcher_cache.get(token)
+    _lo_disp = _lo_entry[0] if _lo_entry else None
+    _pend = _lo_disp.stage_detail._pending if _lo_disp else {}
+    check('lo DataMining: snapshot half buffered under the club stage key',
+          (300042, 0, 1) in _pend and 'datamining' in _pend[(300042, 0, 1)]
+          and _pend[(300042, 0, 1)]['datamining'].get('vehicle_id') == 602,
+          str({k: sorted(v) for k, v in _pend.items()}))
+
     # Community liveries: the cap moved 9999 -> 65000 (community-made liveries
     # live in 6001-65000; the game sends them as-is).
     r = client.post('/api/game/stage-begin', headers=headers, json={
@@ -1139,6 +1195,53 @@ def main() -> int:
           _b_ms == 155990 and _b_splits == [41.871, 41.021, 39.225, 33.877]
           and _b_gh is None,
           f'ms={_b_ms} splits={_b_splits} gh={_b_gh}')
+
+    # Physics model on the merged record (LO channel): the dispatcher stamps it
+    # from the /lo/ path prefix, so a clean finish files the best under the
+    # run's model — a record without the field defaults to 'orig'. A dedicated
+    # user keeps every global count pin intact.
+    with app.app_context():
+        from app.auth import issue_game_token
+        u4 = create_user('phydriver', 'phy@example.com', 'password123',
+                         email_verified=True)
+        tok4 = issue_game_token(u4).token
+        db.session.commit()
+    headers4 = {'Authorization': f'Bearer {tok4}'}
+    r = client.post('/api/game/stage-detail', headers=headers4, json={
+        'challenge_id': 900010, 'event_index': 0, 'stage_index': 4,
+        'challenge_type': 2, 'track_id': 637, 'track_model_id': 637,
+        'location_id': 4, 'stage_conditions_id': 26,
+        'vehicle_class_id': 97, 'vehicle_id': 567, 'event_id': 'evt-smoke',
+        'player_finished': True, 'race_position': 1,
+        'stage_time_ms': 148000, 'distance_driven': 47000,
+        'tyre_compound_id': 2, 'physics': 'rev',
+    })
+    check('stage-detail physics run ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers4, json={
+        'challenge_id': 900011, 'event_index': 0, 'stage_index': 4,
+        'challenge_type': 2, 'track_id': 638, 'track_model_id': 638,
+        'location_id': 4, 'stage_conditions_id': 26,
+        'vehicle_class_id': 97, 'vehicle_id': 568, 'event_id': 'evt-smoke',
+        'player_finished': True, 'race_position': 1,
+        'stage_time_ms': 150000, 'distance_driven': 47200,
+        'tyre_compound_id': 2,
+    })
+    check('stage-detail vanilla run (no physics) ok',
+          (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import TimeTrialEntry as _Best4
+        _brev = db.session.query(_Best4).filter_by(
+            username='phydriver', vehicle_id=567, track='637',
+            conditions='26').first()
+        _borg = db.session.query(_Best4).filter_by(
+            username='phydriver', vehicle_id=568, track='638',
+            conditions='26').first()
+    check('stage-detail: physics model filed on the best row (rev)',
+          _brev is not None and _brev.physics == 'rev'
+          and _brev.stage_time_ms == 148000, f'row={_brev}')
+    check('stage-detail: no physics field defaults to orig',
+          _borg is not None and _borg.physics == 'orig'
+          and _borg.stage_time_ms == 150000, f'row={_borg}')
 
     # ── stage-detail: official runs carry the end-of-stage damage snapshot ──
     # The StageComplete RPC half carries CompDamage (club + official; TTs send
