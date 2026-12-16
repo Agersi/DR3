@@ -403,6 +403,53 @@ def main() -> int:
           and _pend[(300042, 0, 1)]['datamining'].get('vehicle_id') == 602,
           str({k: sorted(v) for k, v in _pend.items()}))
 
+    # LO Tier 2 item E: route-aware mirror handling. Mirror copies of official
+    # runs must get a valid ACK and be neither dispatched nor recorded — they
+    # can never double-file against the real request they mirror; clubs/mod
+    # traffic still dispatches as before. The dispatcher's REST loopback is
+    # unreachable under the test client, so assert on the dispatch call itself
+    # (spied) + the stage-detail buffer state.
+    _lo_calls: list = []
+    _lo_real_dispatch = _lo_disp.dispatch
+    def _spy_lo_dispatch(method, payload):
+        _lo_calls.append(method)
+        return _lo_real_dispatch(method, payload)
+    _lo_disp.dispatch = _spy_lo_dispatch
+    r = client.post('/lo/orig/mirror/0.7.38-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
+                    data=b'vdic\x00\x00\x00\x00')
+    check('lo mirror: PostTime ACKed with the success shape, never dispatched',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and r.data[:4] == b'vdic' and _lo_calls == [],
+          f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")} calls={_lo_calls}')
+    # A mirror DataMining must not feed the snapshot half either — a fresh
+    # challenge id would buffer under its own key if it were (mistakenly) fed.
+    _dm_mirror_body = encode_stream({
+        'Statistics': {'Data': {
+            'event': 'StageEnded',
+            'keys': ['challenge_id', 'event_index', 'stage_index',
+                     'challenge_type', 'track_model_id', 'vehicle_id'],
+            'values': [UInt32(300055), UInt32(0), UInt32(0),
+                       UInt32(1), UInt32(671), UInt32(603)],
+        }},
+    })
+    r = client.post('/lo/orig/mirror/0.7.38-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'DataMining.DataEvent'},
+                    data=_dm_mirror_body)
+    check('lo mirror: DataMining ACKed + snapshot half NOT buffered',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and (300055, 0, 0) not in _lo_disp.stage_detail._pending,
+          f'status={r.status_code} pending={sorted(_lo_disp.stage_detail._pending)}')
+    # The mod route records as normal: this is where the 0.7.38 PostTime for
+    # LO content lands.
+    r = client.post('/lo/epm/mod/0.7.38-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
+                    data=b'vdic\x00\x00\x00\x00')
+    check('lo mod: PostTime still dispatched (records as normal)',
+          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime'],
+          f'status={r.status_code} calls={_lo_calls}')
+    _lo_disp.dispatch = _lo_real_dispatch
+
     # Community liveries: the cap moved 9999 -> 65000 (community-made liveries
     # live in 6001-65000; the game sends them as-is).
     r = client.post('/api/game/stage-begin', headers=headers, json={
@@ -2520,6 +2567,30 @@ def main() -> int:
     check('rx best row stamped at its run despite 425 ms PostTime-vs-UDP drift',
           _rx_runid is not None and _rx_runid == _rx_runid_exp,
           f'run_id={_rx_runid} expected={_rx_runid_exp}')
+
+    # 8c. LO Tier 2 item E: a failed upload's "retry" re-sends the SAME PostTime
+    # (same token, same stage, same StageTime) — _upsert_best's equal-ms
+    # absorption must make the repeat idempotent: one row, nothing changed.
+    r = client.post('/api/game/time-trial-submit', headers=headers, json={
+        'vehicle_class_id': 101, 'track_model_id': 640, 'conditions_id': 6,
+        'category': 1, 'vehicle_id': 540, 'livery_id': 3301, 'stage_time_ms': 71250,
+        'nationality_id': 31, 'using_wheel': False, 'using_assists': True,
+        'ghost_data_b64': 'cmV0cnk=',
+    })
+    check('retry PostTime: first post ok', (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/time-trial-submit', headers=headers, json={
+        'vehicle_class_id': 101, 'track_model_id': 640, 'conditions_id': 6,
+        'category': 1, 'vehicle_id': 540, 'livery_id': 3301, 'stage_time_ms': 71250,
+        'nationality_id': 31, 'using_wheel': False, 'using_assists': True,
+        'ghost_data_b64': 'cmV0cnk=',
+    })
+    with app.app_context():
+        _retry_rows = db.session.query(_TTE).filter_by(
+            vehicle_id=540, track='640', conditions='6', username='smokedriver').all()
+    check('retry PostTime: repeat ok + exactly one best row (equal-ms idempotent)',
+          (r.get_json() or {}).get('ok') is True and len(_retry_rows) == 1
+          and _retry_rows[0].stage_time_ms == 71250,
+          str([x.stage_time_ms for x in _retry_rows]))
 
     # 10. game auth (steam link — the token must belong to the account being
     # linked; here smokedriver links his own display name)

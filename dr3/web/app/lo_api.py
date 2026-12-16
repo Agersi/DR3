@@ -3,7 +3,11 @@
 The LO DLL talks to this route directly instead of each player's local
 dr2server: raw EgoNet binary in, raw EgoNet binary out, the player's
 ``dr3_`` token in ``X-EgoNet-SessionID``, and the run's physics model
-(``orig``/``rev``/``epm``) as the first path segment. The response shape
+(``orig``/``rev``/``epm``) as the first path segment. The second segment is
+the route: ``clubs`` (real club traffic — recorded), ``mod`` (LO-content runs
+— recorded), or ``mirror`` (copies of official dailies/weeklies/monthlies/TT
+runs — ACKed with a valid success and NEVER dispatched or recorded, so a copy
+can never double-file against the real request it mirrors). The response shape
 mirrors dr2server/httpd.py::_handle_egonet_rpc (X-EgoNet-Result +
 X-EgoNet-Catalogue-Version headers over a text/html body).
 
@@ -80,6 +84,9 @@ def _get_dispatcher(token: str) -> Any:
             oldest = min(_dispatcher_cache, key=lambda k: _dispatcher_cache[k][1])
             _dispatcher_cache.pop(oldest, None)
         api_client = UpstreamClient(_LOOPBACK_API, api_token=token)
+        # telemetry=None is final here: both _warn_no_telemetry call sites in
+        # the dispatcher guard on it, so these dispatchers can never emit that
+        # notice (there is no UDP run on the web server by design).
         dispatcher = RpcDispatcher(None, api_client=api_client)
 
         def _send(record: Dict[str, Any]) -> None:
@@ -99,7 +106,9 @@ def _get_dispatcher(token: str) -> Any:
 def lo_egonet(rest: str):
     from dr2server.egonet import decode_stream, encode_stream
 
-    physics = rest.split("/", 1)[0].lower() if rest else ""
+    parts = rest.split("/")
+    physics = parts[0].lower() if parts else ""
+    route = parts[1].lower() if len(parts) > 1 else ""
     if physics not in PHYSICS_VALUES:
         physics = None
 
@@ -108,6 +117,14 @@ def lo_egonet(rest: str):
     if gt is None or gt.revoked_at is not None:
         return jsonify({"ok": False, "error": "invalid token"}), 401
     g.game_user = gt.user
+
+    if route == "mirror":
+        # Mirror copies of official runs (dailies/weeklies/monthlies/TT): the
+        # DLL sends them for the stats feed only — ACK with a valid success and
+        # never dispatch or record, so a copy can't double-file against the
+        # real request it mirrors. The game keeps the official server's
+        # answers for all of it.
+        return _egonet_response(encode_stream({}), "0")
 
     payload = decode_stream(request.get_data())
     if set(payload) == {"raw_base64"}:
