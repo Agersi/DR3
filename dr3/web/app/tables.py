@@ -88,6 +88,26 @@ CAR_CLASSES: dict[str, list[str]] = {
         'Citroen C4 Rally', 'Skoda Fabia Rally',
         'Ford Focus RS Rally 2007', 'Subaru Impreza 2008',
     ],
+    'Hillclimb Legends': [
+        'Peugeot 205 T16 Pikes Peak', 'Audi Sport Quattro S1 Pikes Peak',
+        'Peugeot 405 T16 Pikes Peak', 'Toyota Tacoma', 'Mitsubishi FTO',
+        'Toyota Celica GT Pikes Peak', 'Suzuki Escudo Pikes Peak',
+    ],
+    'Hillclimb Unlimited': [
+        'Peugeot 208 T16 Pikes Peak', 'Monster Sport SX4 Hillclimb Special',
+        'Ford Fiesta OMSE Hillclimb Special', 'Rhys Millen Racing PM580',
+        'Dallenbach Special',
+    ],
+    '2010s': [
+        'Hyundai i20 WRC MK 1', 'Volkswagen Polo R WRC',
+        'Ford Fiesta RS WRC', 'MINI Countryman Rally Edition',
+    ],
+    'S2000': ['Peugeot 207 S2000', 'Abarth Grande Punto S2000'],
+    'Hillclimb Big Rig': ['Freightliner Century Class S/T', 'Kenworth T2000'],
+    'Super 1600': [
+        'Citroën C2 Super 1600', 'Renault Clio R.S. S1600',
+        'Opel Corsa Super 1600', 'Suzuki Swift Super 1600',
+    ],
 }
 
 # Rallycross classes — offered only for rallycross locations.  Labels are the
@@ -131,6 +151,8 @@ CAR_CLASS_ORDER: list[str] = [
     '2000cc', 'NR4/R4', 'R2', 'R5', 'Rally GT',
     'RX Super 1600', 'Cross Kart', 'Group B Rallycross', 'RX2',
     'RX Supercars', 'RX Supercars 2019',
+    'Hillclimb Legends', 'Hillclimb Unlimited', '2010s',
+    'S2000', 'Hillclimb Big Rig', 'Super 1600',
 ]
 
 ALL_CAR_CLASSES: dict[str, list[str]] = {
@@ -162,6 +184,9 @@ CLASS_DRIVETRAINS: dict[str, frozenset[str]] = {
     'RX2': frozenset({'4WD'}),
     'RX Supercars': frozenset({'4WD'}),
     'RX Supercars 2019': frozenset({'4WD'}),
+    '2010s': frozenset({'4WD'}),
+    'S2000': frozenset({'FWD'}),
+    'Super 1600': frozenset({'FWD'}),
 }
 
 DRIVETRAIN_OPTIONS: tuple[str, ...] = ('4WD', 'FWD', 'RWD')
@@ -256,6 +281,9 @@ LOCATION_SURFACE: dict[str, str] = {
     'Silverstone': 'Tarmac',
     'Trois-Rivières': 'Tarmac/Gravel',
     'Yas Marina': 'Tarmac',
+    'Pikes Peak': 'Tarmac',
+    'Pikes Peak (Mixed Surface)': 'Tarmac/Gravel',
+    'Pikes Peak (Gravel)': 'Gravel',
 }
 
 DURATION_OPTIONS: dict[str, tuple[str, timedelta]] = {
@@ -279,6 +307,7 @@ DEFAULT_CHAMP_SETTINGS: dict = {
     'unexpected_moments': False,
     'scoring': 'wrc',
     'power_stage': False,
+    'physics': [],
 }
 
 # Championship modes.  'multi' (Multi-Location Rally): every rally is

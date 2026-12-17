@@ -881,7 +881,7 @@ def main() -> int:
                 and 'thead { height: 2rem; }' in board_css
                 and '.ps-bonus { color: var(--accent); font-size: 0.85em; }' in board_css, '')
          # championship builder: create a fresh draft, render edit + preview
-        r = client.post(f'/clubs/{club_id}/championship/new', data={'num_events': '2', 'num_stages': '3'}, follow_redirects=False)
+        r = client.post(f'/clubs/{club_id}/championship/new', data={'num_events': '2', 'num_stages': '3', 'physics': ['orig', 'rev', 'epm']}, follow_redirects=False)
         check('champ new -> redirect to edit', r.status_code == 302, f'status={r.status_code}')
         if r.status_code == 302:
             edit_path = r.headers['Location']

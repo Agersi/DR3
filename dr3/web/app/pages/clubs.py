@@ -97,6 +97,7 @@ from ..results_view import (
     scoring_label,
     window_text,
 )
+from ..lo_api import PHYSICS_VALUES
 from ..scoring import SCORING_SYSTEMS, SCORING_WRC, duration_label, power_stage_enabled
 from ..tables import (
     CAR_CLASS_ORDER,
@@ -1123,8 +1124,10 @@ def championship_new(club_id: str):
     mode = (request.args.get('mode') or CHAMP_MODE_SEASON).strip().lower()
     if mode not in CHAMP_MODES:
         mode = CHAMP_MODE_SEASON
+    from ..leaderboard import physics_options
     return render_template('championship_new.html', club=club, mode=mode,
                            scoring=SCORING_WRC, power_stage=False,
+                           physics_options=physics_options(),
                            default_events=3, default_stages=5,
                            max_events=MAX_CHAMP_EVENTS, max_stages=MAX_STAGES_PER_EVENT)
 
@@ -1142,11 +1145,15 @@ def championship_generate(club_id: str):
     if scoring not in SCORING_SYSTEMS:
         scoring = SCORING_WRC
     power_stage = request.form.get('power_stage') == '1'
+    selected_physics = set(request.form.getlist('physics'))
+    physics = [v for v in PHYSICS_VALUES if v in selected_physics]
     errors: list[str] = []
     if not (1 <= num_events <= MAX_CHAMP_EVENTS):
         errors.append(f'Number of events must be between 1 and {MAX_CHAMP_EVENTS}.')
     if not (1 <= num_stages <= MAX_STAGES_PER_EVENT):
         errors.append(f'Number of stages must be between 1 and {MAX_STAGES_PER_EVENT}.')
+    if not physics:
+        errors.append('Select at least one physics model.')
     if errors:
         for e in errors:
             flash(e, 'error')
@@ -1155,6 +1162,7 @@ def championship_generate(club_id: str):
     settings = dict(DEFAULT_CHAMP_SETTINGS)
     settings['scoring'] = scoring
     settings['power_stage'] = power_stage
+    settings['physics'] = [] if len(physics) == len(PHYSICS_VALUES) else physics
     draft = {
         'id': f'champ-draft-{secrets.token_hex(4)}',
         'club_id': club.id,
@@ -1289,9 +1297,13 @@ def championship_preview(club_id: str, draft_id: str):
     scoring = dsettings.get('scoring')
     if scoring not in SCORING_SYSTEMS:
         scoring = SCORING_WRC
+    from ..leaderboard import PHYSICS_LABELS
+    physics = [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES]
+    physics_text = ', '.join(PHYSICS_LABELS[p] for p in physics) if physics else 'all models'
     return render_template(
         'championship_preview.html', club=club, draft=draft, mode=mode,
         scoring=scoring, power_stage=bool(dsettings.get('power_stage', False)),
+        physics_text=physics_text,
         summary_rows=rows, has_rx=has_rx, end_display=end_display,
         total_label=duration_label({
             'days': total.days,
@@ -1379,6 +1391,7 @@ def championship_submit(club_id: str, draft_id: str):
         'mode': mode,
         'scoring': scoring,
         'power_stage': bool(dsettings.get('power_stage', False)),
+        'physics': [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES],
     }
     draft['start_at'] = start_at
     draft['settings'] = settings

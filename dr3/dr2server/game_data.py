@@ -75,6 +75,11 @@ class Location(IntEnum):
     WALES           = 3   # Wales rally
     SCOTLAND        = 46  # Scotland rally
 
+    # Hillclimb (LO)
+    PIKES_PEAK         = 47  # Pikes Peak
+    PIKES_PEAK_MIXED   = 48  # Pikes Peak (Mixed Surface)
+    PIKES_PEAK_GRAVEL  = 49  # Pikes Peak (Gravel)
+
     # Rallycross
     METTET          = 39  # Mettet RX (Belgium)
     TROIS_RIVIERES  = 30  # Trois-Rivières RX (Canada)
@@ -125,6 +130,9 @@ _LOCATION_META: Dict[Location, dict] = {
     Location.NEW_ENGLAND:    {"display_name": "New England",      "country": "USA",          "discipline": "rally"},
     Location.WALES:          {"display_name": "Wales",            "country": "UK",           "discipline": "rally"},
     Location.SCOTLAND:       {"display_name": "Scotland",         "country": "UK",           "discipline": "rally"},
+    Location.PIKES_PEAK:     {"display_name": "Pikes Peak",       "country": "USA",          "discipline": "hillclimb"},
+    Location.PIKES_PEAK_MIXED:   {"display_name": "Pikes Peak (Mixed Surface)", "country": "USA", "discipline": "hillclimb"},
+    Location.PIKES_PEAK_GRAVEL:  {"display_name": "Pikes Peak (Gravel)",        "country": "USA", "discipline": "hillclimb"},
     Location.METTET:         {"display_name": "Mettet",           "country": "Belgium",      "discipline": "rallycross"},
     Location.TROIS_RIVIERES: {"display_name": "Trois-Rivières",   "country": "Canada",       "discipline": "rallycross"},
     Location.LYDDEN_HILL:    {"display_name": "Lydden Hill",      "country": "England",      "discipline": "rallycross"},
@@ -341,6 +349,20 @@ class Track(IntEnum):
     ANNBANK_STATION                          = 666
     ANNBANK_STATION_REVERSE                  = 667
     GLENCASTLE_FARM_REVERSE                  = 668
+
+    # PIKES PEAK (LO) — route IDs from the LO catalog v3, in sector order.
+    PIKES_PEAK_FULL_COURSE                   = 669
+    PIKES_PEAK_SECTOR_1                      = 670
+    PIKES_PEAK_SECTOR_2                      = 671
+    PIKES_PEAK_SECTOR_3                      = 672
+    PIKES_PEAK_MIXED_FULL_COURSE             = 673
+    PIKES_PEAK_MIXED_SECTOR_1                = 674
+    PIKES_PEAK_MIXED_SECTOR_2                = 675
+    PIKES_PEAK_MIXED_SECTOR_3                = 676
+    PIKES_PEAK_GRAVEL_FULL_COURSE            = 677
+    PIKES_PEAK_GRAVEL_SECTOR_1               = 678
+    PIKES_PEAK_GRAVEL_SECTOR_2               = 679
+    PIKES_PEAK_GRAVEL_SECTOR_3               = 680
 
     # RALLYCROSS — one "Full Circuit" route per venue.  Captured in-game on
     # 2026-08-22 from the TrackModelId the client sends in
@@ -565,6 +587,20 @@ _TRACK_META: Dict[Track, dict] = {
     Track.ANNBANK_STATION_REVERSE: {"display_name": "Annbank Station Reverse", "location": Location.SCOTLAND, "length_km": 7.59},
     Track.GLENCASTLE_FARM_REVERSE: {"display_name": "Glencastle Farm Reverse", "location": Location.SCOTLAND, "length_km": 5.24},
 
+    # Pikes Peak (LO)
+    Track.PIKES_PEAK_FULL_COURSE:       {"display_name": "Pikes Peak Full Course",      "location": Location.PIKES_PEAK,        "length_km": 19.476, "discipline": "hillclimb"},
+    Track.PIKES_PEAK_SECTOR_1:          {"display_name": "Pikes Peak Sector 1",         "location": Location.PIKES_PEAK,        "length_km": 6.328,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_SECTOR_2:          {"display_name": "Pikes Peak Sector 2",         "location": Location.PIKES_PEAK,        "length_km": 6.456,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_SECTOR_3:          {"display_name": "Pikes Peak Sector 3",         "location": Location.PIKES_PEAK,        "length_km": 7.077,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_MIXED_FULL_COURSE: {"display_name": "Pikes Peak Mixed Full Course","location": Location.PIKES_PEAK_MIXED,  "length_km": 19.476, "discipline": "hillclimb"},
+    Track.PIKES_PEAK_MIXED_SECTOR_1:    {"display_name": "Pikes Peak Mixed Sector 1",   "location": Location.PIKES_PEAK_MIXED,  "length_km": 6.328,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_MIXED_SECTOR_2:    {"display_name": "Pikes Peak Mixed Sector 2",   "location": Location.PIKES_PEAK_MIXED,  "length_km": 6.456,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_MIXED_SECTOR_3:    {"display_name": "Pikes Peak Mixed Sector 3",   "location": Location.PIKES_PEAK_MIXED,  "length_km": 7.077,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_GRAVEL_FULL_COURSE:{"display_name": "Pikes Peak Gravel Full Course","location": Location.PIKES_PEAK_GRAVEL,"length_km": 19.476, "discipline": "hillclimb"},
+    Track.PIKES_PEAK_GRAVEL_SECTOR_1:   {"display_name": "Pikes Peak Gravel Sector 1",  "location": Location.PIKES_PEAK_GRAVEL,"length_km": 6.328,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_GRAVEL_SECTOR_2:   {"display_name": "Pikes Peak Gravel Sector 2",  "location": Location.PIKES_PEAK_GRAVEL,"length_km": 6.456,  "discipline": "hillclimb"},
+    Track.PIKES_PEAK_GRAVEL_SECTOR_3:   {"display_name": "Pikes Peak Gravel Sector 3",  "location": Location.PIKES_PEAK_GRAVEL,"length_km": 7.077,  "discipline": "hillclimb"},
+
     # Rallycross
     Track.METTET: {"display_name": "Mettet", "location": Location.METTET, "length_km": 1.15, "discipline": "rallycross"},
     Track.TROIS_RIVIERES: {"display_name": "Trois-Rivières", "location": Location.TROIS_RIVIERES, "length_km": 1.35, "discipline": "rallycross"},
@@ -615,6 +651,14 @@ class VehicleClass(IntEnum):
     RX_SUPERCARS      = 78
     RX_SUPERCARS_2019 = 108
 
+    # LO / Hillclimb
+    HILLCLIMB_LEGENDS  = 109
+    HILLCLIMB_UNLIMITED = 110
+    WRC_2010S          = 111
+    S2000              = 121
+    HILLCLIMB_BIG_RIG  = 122
+    SUPER_1600         = 123
+
     @property
     def label(self) -> str:
         return _VEHICLE_CLASS_LABELS[self]
@@ -646,6 +690,14 @@ _VEHICLE_CLASS_LABELS: Dict[VehicleClass, str] = {
     VehicleClass.RX2:           "RX2",
     VehicleClass.RX_SUPERCARS:  "RX Supercars",
     VehicleClass.RX_SUPERCARS_2019: "RX Supercars 2019",
+
+    # LO / Hillclimb
+    VehicleClass.HILLCLIMB_LEGENDS:   "Hillclimb Legends",
+    VehicleClass.HILLCLIMB_UNLIMITED: "Hillclimb Unlimited",
+    VehicleClass.WRC_2010S:           "2010s",
+    VehicleClass.S2000:               "S2000",
+    VehicleClass.HILLCLIMB_BIG_RIG:   "Hillclimb Big Rig",
+    VehicleClass.SUPER_1600:          "Super 1600",
 }
 
 
@@ -820,6 +872,50 @@ class Vehicle(IntEnum):
     FORD_FIESTA_RX_STARD_2019   = 589
     SEAT_IBIZA_RX_2019          = 590
 
+    # LO — Hillclimb Legends
+    PEUGEOT_205_T16_PIKES_PEAK     = 601
+    AUDI_SPORT_QUATTRO_S1_PIKES_PEAK = 602
+    PEUGEOT_405_T16_PIKES_PEAK     = 603
+    TOYOTA_TACOMA                  = 625
+    MITSUBISHI_FTO                 = 652
+    TOYOTA_CELICA_GT_PIKES_PEAK    = 653
+    SUZUKI_ESCUDO_PIKES_PEAK       = 654
+
+    # LO — Hillclimb Unlimited
+    PEUGEOT_208_T16_PIKES_PEAK     = 604
+    SUZUKI_SX4_HILLCLIMB_SPECIAL   = 622
+    FORD_FIESTA_OMSE_HILLCLIMB_SPECIAL = 623
+    RHYS_MILLEN_RACING_PM580       = 624
+    DALLENBACH_SPECIAL             = 711
+
+    # LO — 2010s
+    HYUNDAI_I20_WRC_MK_1           = 605
+    VOLKSWAGEN_POLO_R_WRC          = 606
+    FORD_FIESTA_RS_WRC             = 607
+    MINI_COUNTRYMAN_RALLY_EDITION  = 608
+
+    # LO — S2000
+    PEUGEOT_207_S2000              = 627
+    ABARTH_GRANDE_PUNTO_S2000      = 628
+
+    # LO — Hillclimb Big Rig
+    FREIGHTLINER_CENTURY_CLASS_ST  = 655
+    KENWORTH_T2000                 = 656
+
+    # LO — Super 1600
+    CITROEN_C2_SUPER_1600          = 657
+    RENAULT_CLIO_RS_S1600_LO       = 658
+    OPEL_CORSA_SUPER_1600_LO       = 659
+    SUZUKI_SWIFT_SUPER_1600        = 660
+
+    # LO — cars in existing CM classes
+    AUDI_SPORT_QUATTRO_RALLYE      = 609
+    SUBARU_IMPREZA_WRX_STI         = 610
+    TOYOTA_CELICA_GT_FOUR          = 621
+    SUBARU_IMPREZA_WRX_STI_N12     = 626
+    PEUGEOT_307_WRC                = 651
+    MITSUBISHI_LANCER_EVOLUTION_IX = 712
+
     @property
     def display_name(self) -> str:
         return _VEHICLE_META[self]["display_name"]
@@ -956,6 +1052,50 @@ _VEHICLE_META: Dict[Vehicle, dict] = {
     Vehicle.MINI_COOPER_SX1_2019:        {"display_name": "Mini Cooper SX1",                "vehicle_class": VehicleClass.RX_SUPERCARS_2019, "abbrev": "rx19_mini"},
     Vehicle.FORD_FIESTA_RX_STARD_2019:   {"display_name": "Ford Fiesta Rallycross (Stard)", "vehicle_class": VehicleClass.RX_SUPERCARS_2019, "abbrev": "rx19_fiesta"},
     Vehicle.SEAT_IBIZA_RX_2019:          {"display_name": "Seat Ibiza RX",                  "vehicle_class": VehicleClass.RX_SUPERCARS_2019, "abbrev": "rx19_ibiza"},
+
+    # LO — Hillclimb Legends
+    Vehicle.PEUGEOT_205_T16_PIKES_PEAK:     {"display_name": "Peugeot 205 T16 Pikes Peak",      "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_20p"},
+    Vehicle.AUDI_SPORT_QUATTRO_S1_PIKES_PEAK: {"display_name": "Audi Sport Quattro S1 Pikes Peak","vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,  "abbrev": "lo_aqp"},
+    Vehicle.PEUGEOT_405_T16_PIKES_PEAK:     {"display_name": "Peugeot 405 T16 Pikes Peak",      "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_405"},
+    Vehicle.TOYOTA_TACOMA:                  {"display_name": "Toyota Tacoma",                   "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_tac"},
+    Vehicle.MITSUBISHI_FTO:                 {"display_name": "Mitsubishi FTO",                  "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_fto"},
+    Vehicle.TOYOTA_CELICA_GT_PIKES_PEAK:    {"display_name": "Toyota Celica GT Pikes Peak",     "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_cel"},
+    Vehicle.SUZUKI_ESCUDO_PIKES_PEAK:       {"display_name": "Suzuki Escudo Pikes Peak",        "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_esc"},
+
+    # LO — Hillclimb Unlimited
+    Vehicle.PEUGEOT_208_T16_PIKES_PEAK:     {"display_name": "Peugeot 208 T16 Pikes Peak",      "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_208"},
+    Vehicle.SUZUKI_SX4_HILLCLIMB_SPECIAL:   {"display_name": "Monster Sport SX4 Hillclimb Special","vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED,"abbrev": "lo_sx4"},
+    Vehicle.FORD_FIESTA_OMSE_HILLCLIMB_SPECIAL: {"display_name": "Ford Fiesta OMSE Hillclimb Special", "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_fpp"},
+    Vehicle.RHYS_MILLEN_RACING_PM580:       {"display_name": "Rhys Millen Racing PM580",        "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_rmt"},
+    Vehicle.DALLENBACH_SPECIAL:             {"display_name": "Dallenbach Special",              "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_dal"},
+
+    # LO — 2010s
+    Vehicle.HYUNDAI_I20_WRC_MK_1:           {"display_name": "Hyundai i20 WRC MK 1",            "vehicle_class": VehicleClass.WRC_2010S,         "abbrev": "lo_i20"},
+    Vehicle.VOLKSWAGEN_POLO_R_WRC:          {"display_name": "Volkswagen Polo R WRC",           "vehicle_class": VehicleClass.WRC_2010S,         "abbrev": "lo_pol"},
+    Vehicle.FORD_FIESTA_RS_WRC:             {"display_name": "Ford Fiesta RS WRC",              "vehicle_class": VehicleClass.WRC_2010S,         "abbrev": "lo_ffr"},
+    Vehicle.MINI_COUNTRYMAN_RALLY_EDITION:  {"display_name": "MINI Countryman Rally Edition",   "vehicle_class": VehicleClass.WRC_2010S,         "abbrev": "lo_mcr"},
+
+    # LO — S2000
+    Vehicle.PEUGEOT_207_S2000:              {"display_name": "Peugeot 207 S2000",               "vehicle_class": VehicleClass.S2000,             "abbrev": "lo_207"},
+    Vehicle.ABARTH_GRANDE_PUNTO_S2000:      {"display_name": "Abarth Grande Punto S2000",       "vehicle_class": VehicleClass.S2000,             "abbrev": "lo_pun"},
+
+    # LO — Hillclimb Big Rig
+    Vehicle.FREIGHTLINER_CENTURY_CLASS_ST:  {"display_name": "Freightliner Century Class S/T",  "vehicle_class": VehicleClass.HILLCLIMB_BIG_RIG, "abbrev": "lo_frl"},
+    Vehicle.KENWORTH_T2000:                 {"display_name": "Kenworth T2000",                  "vehicle_class": VehicleClass.HILLCLIMB_BIG_RIG, "abbrev": "lo_k2k"},
+
+    # LO — Super 1600
+    Vehicle.CITROEN_C2_SUPER_1600:          {"display_name": "Citroën C2 Super 1600",           "vehicle_class": VehicleClass.SUPER_1600,        "abbrev": "lo_cc2"},
+    Vehicle.RENAULT_CLIO_RS_S1600_LO:       {"display_name": "Renault Clio R.S. S1600",         "vehicle_class": VehicleClass.SUPER_1600,        "abbrev": "lo_cli"},
+    Vehicle.OPEL_CORSA_SUPER_1600_LO:       {"display_name": "Opel Corsa Super 1600",           "vehicle_class": VehicleClass.SUPER_1600,        "abbrev": "lo_cor"},
+    Vehicle.SUZUKI_SWIFT_SUPER_1600:        {"display_name": "Suzuki Swift Super 1600",         "vehicle_class": VehicleClass.SUPER_1600,        "abbrev": "lo_sst"},
+
+    # LO — cars in existing CM classes
+    Vehicle.AUDI_SPORT_QUATTRO_RALLYE:      {"display_name": "Audi Sport quattro Rallye",       "vehicle_class": VehicleClass.GROUP_B_4WD,       "abbrev": "lo_aqb"},
+    Vehicle.SUBARU_IMPREZA_WRX_STI:         {"display_name": "Subaru Impreza WRX STI",          "vehicle_class": VehicleClass.NR4_R4,             "abbrev": "lo_sti"},
+    Vehicle.TOYOTA_CELICA_GT_FOUR:          {"display_name": "Toyota Celica GT-Four",           "vehicle_class": VehicleClass.GROUP_A,            "abbrev": "lo_cgt"},
+    Vehicle.SUBARU_IMPREZA_WRX_STI_N12:     {"display_name": "Subaru Impreza WRX STI N12",      "vehicle_class": VehicleClass.NR4_R4,             "abbrev": "lo_n12"},
+    Vehicle.PEUGEOT_307_WRC:                {"display_name": "Peugeot 307 WRC",                 "vehicle_class": VehicleClass.CC_4WD,            "abbrev": "lo_307"},
+    Vehicle.MITSUBISHI_LANCER_EVOLUTION_IX: {"display_name": "Mitsubishi Lancer Evolution IX",  "vehicle_class": VehicleClass.NR4_R4,             "abbrev": "lo_e9r"},
 }
 
 
@@ -1394,6 +1534,24 @@ STAGE_CONDITIONS_BY_LOCATION: Dict[Location, tuple[int, ...]] = {
         #  6 Dusk / Heavy Rain / Wet
         #  3 Night / Clear / Dry
         # 13 Night / Heavy Rain / Wet
+    Location.PIKES_PEAK: (1, 9, 16, 4, 3,),
+        #  1 Daytime / Clear / Dry
+        #  9 Daytime / Heavy Rain / Wet
+        # 16 Sunset / Cloudy / Dry
+        #  4 Dusk / Cloudy / Dry
+        #  3 Night / Clear / Dry
+    Location.PIKES_PEAK_MIXED: (1, 9, 16, 4, 3,),
+        #  1 Daytime / Clear / Dry
+        #  9 Daytime / Heavy Rain / Wet
+        # 16 Sunset / Cloudy / Dry
+        #  4 Dusk / Cloudy / Dry
+        #  3 Night / Clear / Dry
+    Location.PIKES_PEAK_GRAVEL: (1, 9, 16, 4, 3,),
+        #  1 Daytime / Clear / Dry
+        #  9 Daytime / Heavy Rain / Wet
+        # 16 Sunset / Cloudy / Dry
+        #  4 Dusk / Cloudy / Dry
+        #  3 Night / Clear / Dry
     Location.METTET: _RX_CONDITIONS,
     Location.TROIS_RIVIERES: _RX_CONDITIONS,
     Location.LYDDEN_HILL: _RX_CONDITIONS,
@@ -1831,6 +1989,9 @@ VERIFIED_TRACK_IDS = (
 
     # Scotland
     657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668,
+
+    # Pikes Peak (LO)
+    669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680,
 
     # Rallycross, one circuit per location, in Location-enum order:
     # Mettet, Trois-Rivieres, Lydden Hill, Silverstone, Loheac, Estering,

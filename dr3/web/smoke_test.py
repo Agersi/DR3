@@ -2848,6 +2848,7 @@ def main() -> int:
 
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
+        'physics': ['orig', 'rev', 'epm'],
     }, follow_redirects=False)
     check('championship generate redirects to edit', r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
@@ -2914,6 +2915,9 @@ def main() -> int:
         check('championship carries the club name',
               champ is not None and champ.name == 'Smoke Crew',
               f"name={champ.name if champ else None}")
+        _all_physics = json.loads(champ.settings_json or '{}').get('physics') if champ else None
+        check('all physics models checked stores empty (all allowed) list',
+              _all_physics == [], f"physics={_all_physics!r}")
     r = client.get(f'/clubs/{club_id}')
     check('selector window cells render as local-time <time> markup',
           r.status_code == 200 and b'time class="js-local"' in r.data, '')
@@ -2924,6 +2928,7 @@ def main() -> int:
     # 19b. rally season: per-event durations, staggered back-to-back windows
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '2', 'num_stages': '1', 'mode': 'season',
+        'physics': ['orig', 'rev', 'epm'],
     }, follow_redirects=False)
     check('season championship generate redirects to edit',
           r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
@@ -2990,6 +2995,7 @@ def main() -> int:
     if rxloc and rx_conds and rx_routes:
         r = client.post(f'/clubs/{club_id}/championship/new', data={
             'num_events': '1', 'num_stages': '2', 'mode': 'multi',
+            'physics': ['orig', 'rev', 'epm'],
         }, follow_redirects=False)
         rx_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
         rx_form = {
@@ -3126,9 +3132,20 @@ def main() -> int:
           and b'name="num_events" value="3" checked' in r.data
           and r.data.count(b'name="num_stages" value=') == 12
           and b'name="num_stages" value="5" checked' in r.data, f'status={r.status_code}')
+    check('new screen offers physics model checkboxes, all checked by default',
+          b'name="physics" value="orig" checked' in r.data
+          and b'name="physics" value="rev" checked' in r.data
+          and b'name="physics" value="epm" checked' in r.data, f'status={r.status_code}')
+    r = client.post(f'/clubs/{club_id}/championship/new', data={
+        'num_events': '1', 'num_stages': '1', 'mode': 'multi',
+    }, follow_redirects=False)
+    check('zero physics selections rejected (no draft created)',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}/championship/new',
+          f"loc={r.headers.get('Location')}")
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
         'scoring': 'codemasters', 'power_stage': '1',
+        'physics': ['orig'],
     }, follow_redirects=False)
     check('scoring championship generate redirects to edit',
           r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
@@ -3155,6 +3172,9 @@ def main() -> int:
     check('preview shows codemasters + power stage enabled',
           r.status_code == 200 and b'Codemasters' in r.data
           and b'power stage points enabled' in r.data, f'status={r.status_code}')
+    check('preview shows the restricted physics model (Original only)',
+          r.status_code == 200 and b'Physics model: <strong>Original</strong>' in r.data,
+          f'status={r.status_code}')
     sc_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 5 * 86400))
     r = client.post(f'/clubs/{club_id}/championship/{sc_draft}/submit', data={
         'start_at': sc_iso,
@@ -3172,6 +3192,9 @@ def main() -> int:
         check('scoring system + power stage persisted in settings',
               sc_settings.get('scoring') == 'codemasters'
               and sc_settings.get('power_stage') is True,
+              f"settings={sc_settings}")
+        check('restricted physics list persisted in settings',
+              sc_settings.get('physics') == ['orig'],
               f"settings={sc_settings}")
 
     # 19f. club/event detail pages: rounds table, standings with points,
@@ -3871,6 +3894,7 @@ def main() -> int:
     # flow: generate -> fill -> save-permanent -> submit -> still there.
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
+        'physics': ['orig', 'rev', 'epm'],
     }, follow_redirects=False)
     perm_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
     perm_form = {
@@ -3978,6 +4002,7 @@ def main() -> int:
     # 21. discard a fresh draft
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1',
+        'physics': ['orig'],
     }, follow_redirects=False)
     disc_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
     r = client.post(f'/clubs/{club_id}/championship/{disc_draft}/discard', follow_redirects=False)

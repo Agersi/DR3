@@ -52,6 +52,18 @@
       </label>
     </div>
 
+    <label>Physics model</label>
+    <div class="opt-grid">
+      {% for value, label in physics_options %}
+      <label class="opt">
+        <input type="checkbox" name="physics" value="{{ value }}" checked>
+        <span class="opt-title">{{ label }}</span>
+        <span class="opt-desc">{% if value == 'orig' %}The original DiRT Rally 2.0 physics.{% elif value == 'rev' %}Legacy Overhaul revised physics.{% else %}Legacy Overhaul extended physics.{% endif %}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="meta">All checked, every physics model is allowed in this championship. Uncheck one to keep it out — runs on a disallowed model are still recorded but flagged.</p>
+
     <label id="numEventsLabel">Number of events</label>
     <div class="num-grid" role="radiogroup" aria-labelledby="numEventsLabel">
       {% for n in range(1, max_events + 1) %}

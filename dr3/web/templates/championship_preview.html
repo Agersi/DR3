@@ -44,7 +44,7 @@
   {% endif %}
 
   {% set scoring_labels = {'wrc': 'WRC', 'groupb': 'Group B', 'codemasters': 'Codemasters'} %}
-  <p class="meta">Scoring system: <strong>{{ scoring_labels.get(scoring, 'WRC') }}</strong>{% if power_stage %} — power stage points enabled (top five finishers of each rally's final stage get +5 / +4 / +3 / +2 / +1){% endif %}</p>
+  <p class="meta">Scoring system: <strong>{{ scoring_labels.get(scoring, 'WRC') }}</strong>{% if power_stage %} — power stage points enabled (top five finishers of each rally's final stage get +5 / +4 / +3 / +2 / +1){% endif %} — Physics model: <strong>{{ physics_text }}</strong></p>
 
   {% if end_display %}
   <p>Championship ends on <strong id="endsOn">{{ end_display }}</strong></p>
