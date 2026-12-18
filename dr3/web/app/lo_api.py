@@ -28,6 +28,7 @@ bests) as local-server players.
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -70,6 +71,50 @@ def _egonet_response(body: bytes, result: str) -> Response:
             "X-EgoNet-Catalogue-Version": _CATALOGUE_VERSION,
         },
     )
+
+
+def _lo_debug_dump(method: str, physics: Any, route: str, user: Any,
+                   status: str, req: Any = None, resp: Any = None,
+                   note: str = "") -> None:
+    """Env-gated JSONL dump of /lo/ request + response bodies.
+
+    Enable with DR3_LO_DEBUG=1 (path from DR3_LO_DEBUG_FILE, default
+    <cwd>/lo_debug.jsonl). Long strings (ghost blobs etc.) are truncated so a
+    single line stays grep-able. The dump must never break a request — every
+    failure is swallowed."""
+    try:
+        if os.environ.get("DR3_LO_DEBUG", "").strip() in ("", "0"):
+            return
+
+        def _trunc(value: Any) -> Any:
+            if isinstance(value, str) and len(value) > 1000:
+                return value[:200] + f"...[truncated {len(value)} chars]"
+            if isinstance(value, dict):
+                return {k: _trunc(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [_trunc(v) for v in value]
+            return value
+
+        path = os.environ.get("DR3_LO_DEBUG_FILE", "").strip() \
+            or os.path.join(os.getcwd(), "lo_debug.jsonl")
+        rec: Dict[str, Any] = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "user": user,
+            "physics": physics,
+            "route": route,
+            "method": method,
+            "status": status,
+        }
+        if req is not None:
+            rec["req"] = _trunc(req)
+        if resp is not None:
+            rec["resp"] = _trunc(resp)
+        if note:
+            rec["note"] = note
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, default=str) + "\n")
+    except Exception:
+        pass
 
 
 def _get_dispatcher(token: str) -> Any:
@@ -134,18 +179,22 @@ def lo_egonet(rest: str):
     if physics not in PHYSICS_VALUES:
         physics = None
 
+    method = request.headers.get("X-EgoNet-Function", "")
     token = request.headers.get("X-EgoNet-SessionID", "")
     gt = GameToken.query.filter_by(token=token).first() if token else None
     if gt is None or gt.revoked_at is not None:
+        _lo_debug_dump(method, physics, route, None, "401",
+                       note="invalid-or-revoked-token")
         return jsonify({"ok": False, "error": "invalid token"}), 401
     g.game_user = gt.user
 
     payload = decode_stream(request.get_data())
     if set(payload) == {"raw_base64"}:
         # Not a vdic stream — nothing to dispatch.
+        _lo_debug_dump(method, physics, route, gt.user.username, "1",
+                       req={"raw_base64": True})
         return _egonet_response(encode_stream({}), "1")
 
-    method = request.headers.get("X-EgoNet-Function", "")
     dispatcher = _get_dispatcher(token)
     dispatcher._current_physics = physics
     if method in ("RaceNetLeaderboard.GetLeaderboardEntries",
@@ -172,10 +221,14 @@ def lo_egonet(rest: str):
         result = dispatcher.dispatch(method, payload)
     except Exception as exc:  # never let a handler crash surface as an HTML 500
         print(f"[LO] dispatch failed for {method} (user={gt.user.username}): {exc}")
+        _lo_debug_dump(method, physics, route, gt.user.username, "1",
+                       req=payload, note=f"dispatch failed: {exc}")
         return _egonet_response(encode_stream({}), "1")
 
     if isinstance(result, bytes):
         # Raw upstream template — relay untouched.
+        _lo_debug_dump(method, physics, route, gt.user.username, "0",
+                       req=payload, resp={"raw_relay_bytes": len(result)})
         return _egonet_response(result, "0")
 
     if result.get("stub"):
@@ -188,4 +241,6 @@ def lo_egonet(rest: str):
         del result["ok"]
     if "result_code" in result:
         del result["result_code"]
+    _lo_debug_dump(method, physics, route, gt.user.username, status,
+                   req=payload, resp=result)
     return _egonet_response(encode_stream(result), status)

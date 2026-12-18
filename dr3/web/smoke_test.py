@@ -347,6 +347,32 @@ def main() -> int:
           r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0',
           f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")}')
 
+    # Env-gated body dump: DR3_LO_DEBUG=1 appends one JSON line per /lo/ call
+    # (decoded req + resp) so a live session can be inspected offline.
+    _dbg_file = HERE / 'smoke_lo_debug.jsonl'
+    if _dbg_file.exists():
+        _dbg_file.unlink()
+    os.environ['DR3_LO_DEBUG'] = '1'
+    os.environ['DR3_LO_DEBUG_FILE'] = str(_dbg_file)
+    try:
+        r = client.post('/lo/orig/clubs/x',
+                        headers={**lo_headers, 'X-EgoNet-Function': 'Debug.DumpProbe'},
+                        data=b'vdic\x00\x00\x00\x00')
+        _dbg_lines = [json.loads(l) for l in
+                      _dbg_file.read_text(encoding='utf-8').splitlines()]
+    finally:
+        del os.environ['DR3_LO_DEBUG']
+        del os.environ['DR3_LO_DEBUG_FILE']
+        if _dbg_file.exists():
+            _dbg_file.unlink()
+    check('lo debug dump: DR3_LO_DEBUG=1 logs method+req+resp to the JSONL file',
+          r.status_code == 200 and len(_dbg_lines) == 1
+          and _dbg_lines[0]['method'] == 'Debug.DumpProbe'
+          and _dbg_lines[0]['status'] == '0'
+          and _dbg_lines[0]['physics'] == 'orig'
+          and _dbg_lines[0]['route'] == 'clubs'
+          and _dbg_lines[0].get('resp') is not None, str(_dbg_lines)[:300])
+
     # LO Tier 2 item F: /lo/ players' StageEnded snapshots flow into the same
     # stage-detail buffer as local-server players (their local server never
     # sees club stages). Buffer mechanics first: the RPC half carries the run's
