@@ -93,6 +93,16 @@ def _lo_debug_dump(method: str, physics: Any, route: str, user: Any,
                 return {k: _trunc(v) for k, v in value.items()}
             if isinstance(value, (list, tuple)):
                 return [_trunc(v) for v in value]
+            if isinstance(value, (bytes, bytearray)):
+                # Ghost blobs etc. — raw bytes are not human-readable and would
+                # bloat the line; keep only the size.
+                return f"<{len(value)} bytes>"
+            # EgoNet scalar wrappers (egonet.Timestamp/UInt8/UInt16/UInt32/
+            # Int64) carry no __str__/__repr__, so json.dumps(default=str)
+            # would emit "<... object at 0x...>"; unwrap the .value slot.
+            if not isinstance(value, (bool, int, float, str)) \
+                    and hasattr(value, "value"):
+                return _trunc(value.value)
             return value
 
         path = os.environ.get("DR3_LO_DEBUG_FILE", "").strip() \

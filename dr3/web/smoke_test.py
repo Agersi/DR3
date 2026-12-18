@@ -373,6 +373,38 @@ def main() -> int:
           and _dbg_lines[0]['route'] == 'clubs'
           and _dbg_lines[0].get('resp') is not None, str(_dbg_lines)[:300])
 
+    # The dumper must unwrap EgoNet scalar wrappers (UInt32 & co carry no
+    # __str__, so json.dumps(default=str) would emit "<... object at 0x...>")
+    # and shrink raw byte blobs to their size.
+    from app.lo_api import _lo_debug_dump
+    from dr2server.egonet import Int64, Timestamp, UInt32
+    _dbg_file2 = HERE / 'smoke_lo_debug_wrap.jsonl'
+    if _dbg_file2.exists():
+        _dbg_file2.unlink()
+    os.environ['DR3_LO_DEBUG'] = '1'
+    os.environ['DR3_LO_DEBUG_FILE'] = str(_dbg_file2)
+    try:
+        _lo_debug_dump('Probe.WrapUnwrap', 'orig', 'mod', 'smoke-user', '0',
+                       req={'LeaderboardId': UInt32(14054111),
+                            'When': Timestamp(1799999999),
+                            'TimeDiff': Int64(-42),
+                            'GhostData': b'\x00' * 5000},
+                       resp={'Accepted': True, 'TotalEntries': 1})
+        _wrap_lines = [json.loads(l) for l in
+                       _dbg_file2.read_text(encoding='utf-8').splitlines()]
+    finally:
+        del os.environ['DR3_LO_DEBUG']
+        del os.environ['DR3_LO_DEBUG_FILE']
+        if _dbg_file2.exists():
+            _dbg_file2.unlink()
+    check('lo debug dump: EgoNet wrapper scalars unwrapped + byte blobs shrunk',
+          len(_wrap_lines) == 1
+          and _wrap_lines[0]['req']['LeaderboardId'] == 14054111
+          and _wrap_lines[0]['req']['When'] == 1799999999
+          and _wrap_lines[0]['req']['TimeDiff'] == -42
+          and _wrap_lines[0]['req']['GhostData'] == '<5000 bytes>'
+          and 'object at' not in json.dumps(_wrap_lines), str(_wrap_lines)[:300])
+
     # LO Tier 2 item F: /lo/ players' StageEnded snapshots flow into the same
     # stage-detail buffer as local-server players (their local server never
     # sees club stages). Buffer mechanics first: the RPC half carries the run's
