@@ -72,8 +72,9 @@ _DAMAGE_JSON_MAX_LEN = 16_384
 # run, while submissions for long-finished events are still rejected.
 _SUBMIT_GRACE_S = 300
 
-# Physics models the LO channel can carry (orig/rev/epm from its path prefix).
-_PHYSICS_VALUES = ('orig', 'rev', 'epm')
+# Physics models the LO channel can carry (orig/rev/sim/epm from its path
+# prefix; sim = Simulation FFB mode, same physics as rev, different FFB).
+_PHYSICS_VALUES = ('orig', 'rev', 'sim', 'epm')
 
 # Typed per-stage fields: name -> (min, max). Unknown keys in a submission are
 # dropped, never stored — stage-entry JSON is only ever written by us.
@@ -504,7 +505,7 @@ def api_game_stage_begin():
         # Parsed from the tuning blob by the game server (float at offset 210);
         # None on older clients that don't send it.
         'spare_tyres': fields.get('spare_tyres'),
-        # Physics model of the run (orig/rev/epm) from the LO path prefix;
+        # Physics model of the run (orig/rev/sim/epm) from the LO path prefix;
         # None on vanilla clients. Carried into the stage entry at complete.
         'physics': fields.get('physics'),
     }

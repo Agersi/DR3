@@ -89,9 +89,10 @@ def main() -> int:
           and '<th class="car-col">Vehicle</th>' in client.get('/leaderboard?car=999999').get_data(as_text=True), '')
     check('leaderboard: physics model selector (Tier 2 item D) after the compound filter',
           '<label id="lb-phy-label">Physics' in lb_html
-          and '<option value="orig">Original</option>' in lb_html
-          and '<option value="rev">Revised</option>' in lb_html
-          and '<option value="epm">Extended</option>' in lb_html
+           and '<option value="orig">Original</option>' in lb_html
+           and '<option value="rev">Revised</option>' in lb_html
+           and '<option value="sim">Simulation</option>' in lb_html
+           and '<option value="epm">Extended</option>' in lb_html
           and lb_html.find('id="lb-comp-label"') < lb_html.find('id="lb-phy-label"'), '')
     from dr2server.game_data import VEHICLE_CLASSES as _VCS
     _cls_cid = next(iter(_VCS))
@@ -881,7 +882,7 @@ def main() -> int:
                 and 'thead { height: 2rem; }' in board_css
                 and '.ps-bonus { color: var(--accent); font-size: 0.85em; }' in board_css, '')
          # championship builder: create a fresh draft, render edit + preview
-        r = client.post(f'/clubs/{club_id}/championship/new', data={'num_events': '2', 'num_stages': '3', 'physics': ['orig', 'rev', 'epm']}, follow_redirects=False)
+        r = client.post(f'/clubs/{club_id}/championship/new', data={'num_events': '2', 'num_stages': '3', 'physics': ['orig', 'rev', 'sim', 'epm']}, follow_redirects=False)
         check('champ new -> redirect to edit', r.status_code == 302, f'status={r.status_code}')
         if r.status_code == 302:
             edit_path = r.headers['Location']

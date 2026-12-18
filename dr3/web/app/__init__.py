@@ -884,7 +884,7 @@ def _ensure_best_times_compound(db) -> None:
 
 def _ensure_best_times_physics(db) -> None:
     """Physics re-key of best_times: personal bests are now tracked per
-    physics model (orig/rev/epm), so the unique key gains a physics column.
+    physics model (orig/rev/sim/epm), so the unique key gains a physics column.
 
     Steps (each idempotent — a partially migrated DB finishes on next boot):
     1. add the physics column, default 'orig' (every pre-LO run was original

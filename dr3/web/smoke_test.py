@@ -448,6 +448,14 @@ def main() -> int:
     check('lo mod: PostTime still dispatched (records as normal)',
           r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
+    # 'sim' (Simulation FFB mode) is accepted as a physics path prefix with the
+    # same dispatch/record semantics as the other models.
+    r = client.post('/lo/sim/mod/0.7.39-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
+                    data=b'vdic\x00\x00\x00\x00')
+    check('lo sim: PostTime dispatched (sim accepted as a physics path)',
+          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'TimeTrial.PostTime'],
+          f'status={r.status_code} calls={_lo_calls}')
     _lo_disp.dispatch = _lo_real_dispatch
 
     # Community liveries: the cap moved 9999 -> 65000 (community-made liveries
@@ -2848,7 +2856,7 @@ def main() -> int:
 
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
-        'physics': ['orig', 'rev', 'epm'],
+        'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
     check('championship generate redirects to edit', r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
@@ -2928,7 +2936,7 @@ def main() -> int:
     # 19b. rally season: per-event durations, staggered back-to-back windows
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '2', 'num_stages': '1', 'mode': 'season',
-        'physics': ['orig', 'rev', 'epm'],
+        'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
     check('season championship generate redirects to edit',
           r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
@@ -2995,7 +3003,7 @@ def main() -> int:
     if rxloc and rx_conds and rx_routes:
         r = client.post(f'/clubs/{club_id}/championship/new', data={
             'num_events': '1', 'num_stages': '2', 'mode': 'multi',
-            'physics': ['orig', 'rev', 'epm'],
+            'physics': ['orig', 'rev', 'sim', 'epm'],
         }, follow_redirects=False)
         rx_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
         rx_form = {
@@ -3135,6 +3143,7 @@ def main() -> int:
     check('new screen offers physics model checkboxes, all checked by default',
           b'name="physics" value="orig" checked' in r.data
           and b'name="physics" value="rev" checked' in r.data
+          and b'name="physics" value="sim" checked' in r.data
           and b'name="physics" value="epm" checked' in r.data, f'status={r.status_code}')
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
@@ -3894,7 +3903,7 @@ def main() -> int:
     # flow: generate -> fill -> save-permanent -> submit -> still there.
     r = client.post(f'/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
-        'physics': ['orig', 'rev', 'epm'],
+        'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
     perm_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
     perm_form = {

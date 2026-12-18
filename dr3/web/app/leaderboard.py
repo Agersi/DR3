@@ -50,9 +50,10 @@ SOURCE_LABELS = {'club': 'Club', 'official': 'Official', 'timetrial': 'Time Tria
 CAMERA_POSITIONS = ['bonnet', 'bumper', 'chase_close', 'chase_far', 'dash', 'head']
 INPUT_METHODS = ['keyboard', 'wheel', 'controller']
 
-# LO physics model -> site label (wire values stay orig/rev/epm; untagged
+# LO physics model -> site label (wire values stay orig/rev/sim/epm; untagged
 # rows from vanilla clients are all 'orig').
-PHYSICS_LABELS = {'orig': 'Original', 'rev': 'Revised', 'epm': 'Extended'}
+PHYSICS_LABELS = {'orig': 'Original', 'rev': 'Revised', 'sim': 'Simulation',
+                  'epm': 'Extended'}
 
 
 def _tyre_name(slug: str) -> str:

@@ -3,7 +3,7 @@
 The LO DLL talks to this route directly instead of each player's local
 dr2server: raw EgoNet binary in, raw EgoNet binary out, the player's
 ``dr3_`` token in ``X-EgoNet-SessionID``, and the run's physics model
-(``orig``/``rev``/``epm``) as the first path segment. The second segment is
+(``orig``/``rev``/``sim``/``epm``) as the first path segment. The second segment is
 the route: ``clubs`` (real club traffic — recorded), ``mod`` (LO-content runs
 — recorded), or ``mirror`` (copies of official dailies/weeklies/monthlies/TT
 runs — ACKed with a valid success and NEVER dispatched or recorded, so a copy
@@ -38,7 +38,7 @@ from .models import GameToken
 
 lo_bp = Blueprint("lo", __name__)
 
-PHYSICS_VALUES = ("orig", "rev", "epm")
+PHYSICS_VALUES = ("orig", "rev", "sim", "epm")
 _CATALOGUE_VERSION = "1.18.0"
 _LOOPBACK_API = os.environ.get("DR3_LOOPBACK_API", "http://127.0.0.1:8001")
 _DISPATCHER_TTL_S = 300.0

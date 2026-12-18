@@ -58,7 +58,7 @@
       <label class="opt">
         <input type="checkbox" name="physics" value="{{ value }}" checked>
         <span class="opt-title">{{ label }}</span>
-        <span class="opt-desc">{% if value == 'orig' %}The original DiRT Rally 2.0 physics.{% elif value == 'rev' %}Legacy Overhaul revised physics.{% else %}Legacy Overhaul extended physics.{% endif %}</span>
+        <span class="opt-desc">{% if value == 'orig' %}The original DiRT Rally 2.0 physics.{% elif value == 'rev' %}Legacy Overhaul revised physics.{% elif value == 'sim' %}Simulation force-feedback mode — same physics as Revised, different force feedback.{% else %}Legacy Overhaul extended physics.{% endif %}</span>
       </label>
       {% endfor %}
     </div>

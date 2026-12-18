@@ -239,7 +239,7 @@ class TimeTrialEntry(db.Model):
     (the only channel that reports it); a PostTime that lands before its
     snapshot files a compound=0 placeholder row that the stage-detail
     follow-up resolves. physics is the LO physics model of the best run
-    (orig/rev/epm, from the /lo/ path prefix; 'orig' for vanilla clients) —
+    (orig/rev/sim/epm, from the /lo/ path prefix; 'orig' for vanilla clients) —
     each model keeps its own record so an EPM best never replaces or is
     blocked by an Original one. category is stored alongside the key (not part
     of it) as the game's leaderboard-type flag of the best run; vclass likewise
@@ -258,7 +258,7 @@ class TimeTrialEntry(db.Model):
     livery_id: int | None = db.Column(db.Integer)
     # 0 = unknown (a PostTime placeholder not yet resolved by its snapshot).
     tyre_compound: int = db.Column(db.Integer, nullable=False, default=0)
-    # Physics model of the best run — orig/rev/epm from the LO path prefix;
+    # Physics model of the best run — orig/rev/sim/epm from the LO path prefix;
     # 'orig' for vanilla clients and every pre-LO row (migration default).
     physics: str = db.Column(db.String(8), nullable=False, default='orig')
     using_wheel: bool | None = db.Column(db.Boolean)
