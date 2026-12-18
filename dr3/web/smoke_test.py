@@ -403,12 +403,13 @@ def main() -> int:
           and _pend[(300042, 0, 1)]['datamining'].get('vehicle_id') == 602,
           str({k: sorted(v) for k, v in _pend.items()}))
 
-    # LO Tier 2 item E: route-aware mirror handling. Mirror copies of official
-    # runs must get a valid ACK and be neither dispatched nor recorded — they
-    # can never double-file against the real request they mirror; clubs/mod
-    # traffic still dispatches as before. The dispatcher's REST loopback is
-    # unreachable under the test client, so assert on the dispatch call itself
-    # (spied) + the stage-detail buffer state.
+    # Mirror handling: mirror copies of official runs are dispatched and
+    # recorded like any other route — a copy lands in the same best_times /
+    # stage_runs rows as its original, and the web-side dedupe (same-ms best
+    # absorption + same-slot stage-run collapse) keeps dual-path players from
+    # double-filing. The dispatcher's REST loopback is unreachable under the
+    # test client, so assert on the dispatch call itself (spied) + the
+    # stage-detail buffer state.
     _lo_calls: list = []
     _lo_real_dispatch = _lo_disp.dispatch
     def _spy_lo_dispatch(method, payload):
@@ -418,12 +419,13 @@ def main() -> int:
     r = client.post('/lo/orig/mirror/0.7.38-cl1/RP17/1.18.0/STEAM/x',
                     headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
                     data=b'vdic\x00\x00\x00\x00')
-    check('lo mirror: PostTime ACKed with the success shape, never dispatched',
+    check('lo mirror: PostTime ACKed + dispatched (records like any route)',
           r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
-          and r.data[:4] == b'vdic' and _lo_calls == [],
+          and r.data[:4] == b'vdic' and _lo_calls == ['TimeTrial.PostTime'],
           f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")} calls={_lo_calls}')
-    # A mirror DataMining must not feed the snapshot half either — a fresh
-    # challenge id would buffer under its own key if it were (mistakenly) fed.
+    # A mirror DataMining buffers the snapshot half AND carries the run's
+    # physics model stamped from the path prefix — without it a snapshot-only
+    # flush would file its best-time follow-up under 'orig' no matter the mode.
     _dm_mirror_body = encode_stream({
         'Statistics': {'Data': {
             'event': 'StageEnded',
@@ -433,20 +435,22 @@ def main() -> int:
                        UInt32(1), UInt32(671), UInt32(603)],
         }},
     })
-    r = client.post('/lo/orig/mirror/0.7.38-cl1/RP17/1.18.0/STEAM/x',
+    r = client.post('/lo/rev/mirror/0.7.38-cl1/RP17/1.18.0/STEAM/x',
                     headers={**lo_headers, 'X-EgoNet-Function': 'DataMining.DataEvent'},
                     data=_dm_mirror_body)
-    check('lo mirror: DataMining ACKed + snapshot half NOT buffered',
+    _mirror_half = (_lo_disp.stage_detail._pending.get((300055, 0, 0)) or {}).get('datamining', {})
+    check('lo mirror: DataMining ACKed + snapshot half buffered with physics stamped',
           r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
-          and (300055, 0, 0) not in _lo_disp.stage_detail._pending,
-          f'status={r.status_code} pending={sorted(_lo_disp.stage_detail._pending)}')
+          and _mirror_half.get('vehicle_id') == 603
+          and _mirror_half.get('physics') == 'rev',
+          f'status={r.status_code} half={_mirror_half}')
     # The mod route records as normal: this is where the 0.7.38 PostTime for
     # LO content lands.
     r = client.post('/lo/epm/mod/0.7.38-cl1/RP17/1.18.0/STEAM/x',
                     headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
                     data=b'vdic\x00\x00\x00\x00')
     check('lo mod: PostTime still dispatched (records as normal)',
-          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime'],
+          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
     # 'sim' (Simulation FFB mode) is accepted as a physics path prefix with the
     # same dispatch/record semantics as the other models.
@@ -454,7 +458,7 @@ def main() -> int:
                     headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
                     data=b'vdic\x00\x00\x00\x00')
     check('lo sim: PostTime dispatched (sim accepted as a physics path)',
-          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'TimeTrial.PostTime'],
+          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
     _lo_disp.dispatch = _lo_real_dispatch
 

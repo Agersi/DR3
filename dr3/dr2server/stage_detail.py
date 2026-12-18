@@ -54,6 +54,10 @@ STAGE_ENDED_FIELDS: Tuple[str, ...] = (
     # per-game-launch id — keys the client-side camera-counter correction
     # (the web ignores it; stage_runs has no column for it)
     "g_session_id",
+    # not a snapshot field: the run's physics model, stamped by the /lo/ feed
+    # onto this half before feeding (mirror runs never get an RPC half to carry
+    # it — see lo_api.lo_egonet). Absent on the local-server path.
+    "physics",
 )
 
 # Fields the RPC half contributes. The dispatcher/proxy paths extract these

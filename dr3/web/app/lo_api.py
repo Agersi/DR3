@@ -4,10 +4,12 @@ The LO DLL talks to this route directly instead of each player's local
 dr2server: raw EgoNet binary in, raw EgoNet binary out, the player's
 ``dr3_`` token in ``X-EgoNet-SessionID``, and the run's physics model
 (``orig``/``rev``/``sim``/``epm``) as the first path segment. The second segment is
-the route: ``clubs`` (real club traffic — recorded), ``mod`` (LO-content runs
-— recorded), or ``mirror`` (copies of official dailies/weeklies/monthlies/TT
-runs — ACKed with a valid success and NEVER dispatched or recorded, so a copy
-can never double-file against the real request it mirrors). The response shape
+the route: ``clubs`` (real club traffic), ``mod`` (LO-content runs) and
+``mirror`` (copies of official dailies/weeklies/monthlies/TT runs) — all three
+are dispatched and recorded. A mirror copy lands in the same best_times /
+stage_runs rows as its original, and the web-side dedupe (same-ms best
+absorption + same-slot stage-run collapse) keeps dual-path players from
+double-filing. The response shape
 mirrors dr2server/httpd.py::_handle_egonet_rpc (X-EgoNet-Result +
 X-EgoNet-Catalogue-Version headers over a text/html body).
 
@@ -118,14 +120,6 @@ def lo_egonet(rest: str):
         return jsonify({"ok": False, "error": "invalid token"}), 401
     g.game_user = gt.user
 
-    if route == "mirror":
-        # Mirror copies of official runs (dailies/weeklies/monthlies/TT): the
-        # DLL sends them for the stats feed only — ACK with a valid success and
-        # never dispatch or record, so a copy can't double-file against the
-        # real request it mirrors. The game keeps the official server's
-        # answers for all of it.
-        return _egonet_response(encode_stream({}), "0")
-
     payload = decode_stream(request.get_data())
     if set(payload) == {"raw_base64"}:
         # Not a vdic stream — nothing to dispatch.
@@ -137,7 +131,19 @@ def lo_egonet(rest: str):
     if method == "DataMining.DataEvent":
         # The DLL forwards club-stage StageEnded snapshots here — feed the
         # buffer's snapshot half; its RPC half arrives with the challenge's
-        # StageComplete. The ACK below still goes out unchanged.
+        # StageComplete. Mirror runs never get an RPC half (the game's real
+        # StageComplete goes to CM, not us), so stamp the run's physics model
+        # onto the snapshot itself — without it a snapshot-only flush would
+        # file its best-time follow-up under 'orig' no matter the mode driven.
+        if physics is not None:
+            _stats = payload.get("Statistics")
+            _data = _stats.get("Data") if isinstance(_stats, dict) else None
+            if (isinstance(_data, dict)
+                    and str(_data.get("event", "")) == "StageEnded"
+                    and isinstance(_data.get("keys"), list)
+                    and isinstance(_data.get("values"), list)):
+                _data["keys"].append("physics")
+                _data["values"].append(physics)
         dispatcher.feed_datamining_event(payload)
     try:
         result = dispatcher.dispatch(method, payload)
