@@ -281,6 +281,23 @@ class TimeTrialEntry(db.Model):
     )
 
 
+class TTLeaderboardId(db.Model):
+    """Time-trial board id -> 4-tuple map, written by the
+    time-trial-leaderboard-id endpoint. The id itself is deterministic per
+    4-tuple (game_api._tt_lb_id) but the hash is not reversible: a gunicorn
+    worker that did not serve the GetLeaderboardId call cannot decode a later
+    GetLeaderboardEntries on its own (the per-token dispatcher cache is
+    per-process). lo_api consults this table to pre-populate such dispatchers
+    so any worker can answer a TT board fetch."""
+    __tablename__ = 'tt_leaderboard_ids'
+
+    leaderboard_id: int = db.Column(db.BigInteger, primary_key=True)
+    vclass: int = db.Column(db.Integer, nullable=False)
+    track: int = db.Column(db.Integer, nullable=False)
+    conditions: int = db.Column(db.Integer, nullable=False)
+    category: int = db.Column(db.Integer, nullable=False)
+
+
 class StageRun(db.Model):
     """One row per driven stage — the merged per-stage run detail posted by the
     client (StageEnded telemetry snapshot + the StageComplete RPC, paired in

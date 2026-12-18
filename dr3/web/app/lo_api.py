@@ -36,7 +36,7 @@ from typing import Any, Dict, Tuple
 from flask import Blueprint, Response, g, jsonify, request
 
 from . import csrf
-from .models import GameToken
+from .models import GameToken, TTLeaderboardId
 
 lo_bp = Blueprint("lo", __name__)
 
@@ -103,6 +103,26 @@ def _get_dispatcher(token: str) -> Any:
         return dispatcher
 
 
+def _tt_lb_prepopulate(dispatcher: Any, payload: Dict[str, Any]) -> None:
+    """Recover the 4-tuple for a time-trial board id on a dispatcher that did
+    not serve the GetLeaderboardId call. The two calls can land in different
+    gunicorn workers (the per-token dispatcher cache is per-process) and the
+    14M-band ids are non-reversible hashes, so a worker that missed the id
+    call cannot decode the board fetch on its own — without this lookup it
+    falls through to club/challenge decoding and answers an empty board. The
+    mapping rows are written by /api/game/time-trial-leaderboard-id."""
+    raw = payload.get("LeaderboardId") or payload.get("leaderboard_id")
+    if raw is None:
+        return
+    lb_id = getattr(raw, "value", raw)
+    if not isinstance(lb_id, int) or lb_id in dispatcher._tt_lb_map:
+        return
+    row = TTLeaderboardId.query.filter_by(leaderboard_id=lb_id).first()
+    if row is not None:
+        dispatcher._tt_lb_map[lb_id] = (row.vclass, row.track,
+                                        row.conditions, row.category)
+
+
 @lo_bp.route("/lo/<path:rest>", methods=["POST"])
 @csrf.exempt  # type: ignore[untyped-decorator]
 def lo_egonet(rest: str):
@@ -128,6 +148,9 @@ def lo_egonet(rest: str):
     method = request.headers.get("X-EgoNet-Function", "")
     dispatcher = _get_dispatcher(token)
     dispatcher._current_physics = physics
+    if method in ("RaceNetLeaderboard.GetLeaderboardEntries",
+                  "RaceNetLeaderboard.GetFriendsEntries"):
+        _tt_lb_prepopulate(dispatcher, payload)
     if method == "DataMining.DataEvent":
         # The DLL forwards club-stage StageEnded snapshots here — feed the
         # buffer's snapshot half; its RPC half arrives with the challenge's

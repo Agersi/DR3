@@ -35,7 +35,8 @@ from .events import (
     upsert_stage_state,
     validate_id,
 )
-from .models import Club, ClubMember, GameToken, StageRun, TimeTrialEntry, User, utcnow
+from .models import (Club, ClubMember, GameToken, StageRun, TTLeaderboardId,  # noqa: E501
+                     TimeTrialEntry, User, utcnow)
 from .scoring import (car_label, championship_points, entries_filtered_by_physics,  # noqa: E501
                       overall_rank_key, vehicle_meta)
 from .tables import RX_LOCATIONS, normalize_championship
@@ -1317,8 +1318,17 @@ def api_game_time_trial_leaderboard_id():
     category = _as_int(request.args.get('category'))
     if None in (vclass, track, conditions, category):
         return _api_error('vclass/track/conditions/category must be integers')
-    return jsonify({'ok': True,
-                    'leaderboard_id': _tt_lb_id(vclass, track, conditions, category)})
+    lb_id = _tt_lb_id(vclass, track, conditions, category)
+    # Record the id -> 4-tuple so a gunicorn worker that never served this
+    # call can still decode a later board fetch (the hash is not reversible
+    # and each worker keeps its own per-token dispatcher cache).
+    row = TTLeaderboardId.query.filter_by(leaderboard_id=lb_id).first()
+    if row is None:
+        db.session.add(TTLeaderboardId(leaderboard_id=lb_id, vclass=vclass,
+                                       track=track, conditions=conditions,
+                                       category=category))
+        db.session.commit()
+    return jsonify({'ok': True, 'leaderboard_id': lb_id})
 
 
 @game_api_bp.route('/api/game/time-trial-leaderboard')

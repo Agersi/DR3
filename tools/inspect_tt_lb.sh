@@ -28,6 +28,22 @@ echo "== GET /api/game/time-trial-leaderboard-id (vclass=$VCLASS track=$TRACK co
 curl -s "http://127.0.0.1:8001/api/game/time-trial-leaderboard-id?vclass=$VCLASS&track=$TRACK&conditions=$COND&category=$CAT" -H "Authorization: Bearer $TOKEN" | /opt/dr3/.venv/bin/python -m json.tool
 echo "== GET /api/game/time-trial-leaderboard (same cell) =="
 curl -s "http://127.0.0.1:8001/api/game/time-trial-leaderboard?vclass=$VCLASS&track=$TRACK&conditions=$COND&category=$CAT" -H "Authorization: Bearer $TOKEN" | /opt/dr3/.venv/bin/python -m json.tool
+echo "== tt_leaderboard_ids mapping table =="
+/opt/dr3/.venv/bin/python - <<'EOF'
+import re, pymysql
+env = {}
+for line in open('.env'):
+    line = line.strip()
+    if '=' in line and not line.startswith('#'):
+        k, v = line.split('=', 1)
+        env[k] = v
+m = re.match(r'mysql\+pymysql://([^:]+):([^@]+)@([^:/]+):?(\d+)*/(\S+)', env['DATABASE_URL'])
+conn = pymysql.connect(host=m.group(3), port=int(m.group(4) or 3306), user=m.group(1), password=m.group(2), database=m.group(5).split('?')[0])
+cur = conn.cursor()
+cur.execute("SELECT leaderboard_id, vclass, track, conditions, category FROM tt_leaderboard_ids ORDER BY leaderboard_id")
+for row in cur.fetchall():
+    print(row)
+EOF
 echo "== best_times rows for this cell (DB cross-check) =="
 /opt/dr3/.venv/bin/python - "$VCLASS" "$TRACK" "$COND" <<'EOF'
 import re, sys, pymysql

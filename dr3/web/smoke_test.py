@@ -462,6 +462,43 @@ def main() -> int:
           f'status={r.status_code} calls={_lo_calls}')
     _lo_disp.dispatch = _lo_real_dispatch
 
+    # TT board id -> 4-tuple map: GetLeaderboardId and GetLeaderboardEntries
+    # can land in different gunicorn workers (the per-token dispatcher cache is
+    # per-process) and the 14M-band ids are non-reversible hashes — the web's
+    # mapping table lets any worker decode a board fetch. The id endpoint
+    # records the tuple:
+    r = client.get('/api/game/time-trial-leaderboard-id?vclass=109&track=672'
+                   '&conditions=1&category=0', headers=headers)
+    _tt_lb_id = (r.get_json() or {}).get('leaderboard_id')
+    with app.app_context():
+        from app.models import TTLeaderboardId as _TTMapRow
+        _map_row = db.session.query(_TTMapRow).filter_by(
+            leaderboard_id=_tt_lb_id).first()
+    check('tt lb map: id endpoint records the 4-tuple',
+          r.status_code == 200 and _map_row is not None
+          and (_map_row.vclass, _map_row.track, _map_row.conditions,
+               _map_row.category) == (109, 672, 1, 0),
+          f'status={r.status_code} row={_map_row}')
+    # ...and a fresh dispatcher (= a different worker) recovers it from the
+    # table before dispatching the board fetch instead of falling through to
+    # club decoding. The loopback REST is unreachable under the test client, so
+    # assert on the map state, not the (empty) board body.
+    from dr2server.egonet import Int64
+    with _cache_lock:
+        _dispatcher_cache.clear()
+    r = client.post('/lo/sim/mod/0.7.40-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function':
+                             'RaceNetLeaderboard.GetLeaderboardEntries'},
+                    data=encode_stream({'LeaderboardId': Int64(_tt_lb_id)}))
+    with _cache_lock:
+        _lo_entry2 = _dispatcher_cache.get(token)
+    _lo_disp2 = _lo_entry2[0] if _lo_entry2 else None
+    check('tt lb map: fresh-worker board fetch pre-populated from the table',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and _lo_disp2 is not None
+          and _lo_disp2._tt_lb_map.get(_tt_lb_id) == (109, 672, 1, 0),
+          f'status={r.status_code} map={getattr(_lo_disp2, "_tt_lb_map", None)}')
+
     # Community liveries: the cap moved 9999 -> 65000 (community-made liveries
     # live in 6001-65000; the game sends them as-is).
     r = client.post('/api/game/stage-begin', headers=headers, json={
