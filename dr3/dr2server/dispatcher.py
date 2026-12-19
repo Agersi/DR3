@@ -291,12 +291,16 @@ class RpcDispatcher:
             "RaceNet.AcceptTerms": self._accept_terms,
             "RaceNet.CheckAccountLinked": self._account_linked,
             "Clubs.GetClubs": self._clubs,
-            "Clubs.GetChampionshipLeaderboard": self._clubs_leaderboard,
-            "Clubs.GetChampionshipFriendsLeaderboard": self._clubs_leaderboard,
+            "Clubs.GetChampionshipLeaderboard":
+                lambda p: self._clubs_leaderboard(p, friends=False),
+            "Clubs.GetChampionshipFriendsLeaderboard":
+                lambda p: self._clubs_leaderboard(p, friends=True),
             "Announcements.GetAnnouncements": self._announcements,
             "Localisation.GetStrings": self._localisation,
-            "RaceNetLeaderboard.GetLeaderboardEntries": self._leaderboard,
-            "RaceNetLeaderboard.GetFriendsEntries": self._leaderboard,
+            "RaceNetLeaderboard.GetLeaderboardEntries":
+                lambda p: self._leaderboard(p, friends=False),
+            "RaceNetLeaderboard.GetFriendsEntries":
+                lambda p: self._leaderboard(p, friends=True),
             "TimeTrial.GetLeaderboardId": self._time_trial_id,
             "TimeTrial.PostTime": self._post_time,
             "Status.GetNextStatusEvent": self._status,
@@ -1935,8 +1939,15 @@ class RpcDispatcher:
             return int(getattr(rank, "value", rank) or 0)
         return 0
 
-    def _clubs_leaderboard(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Return leaderboard entries for a club championship."""
+    def _clubs_leaderboard(
+        self, params: Dict[str, Any], friends: bool = False
+    ) -> Dict[str, Any]:
+        """Return leaderboard entries for a club championship.
+
+        ``friends=True`` (Clubs.GetChampionshipFriendsLeaderboard) scopes the
+        standings to the session's physics model; the global board mixes all
+        models.
+        """
         if self.api_client is None:
             return {"ok": True, "Entries": [], "Total": 0}
 
@@ -1967,7 +1978,10 @@ class RpcDispatcher:
         entries = []
         if event_id:
             try:
-                entries = self.api_client.get_leaderboard(event_id) or []
+                entries = self.api_client.get_leaderboard(
+                    event_id,
+                    physics=self._current_physics if friends else None,
+                ) or []
             except Exception as exc:
                 print(f"[CLUB_LB] get_leaderboard({event_id}) failed: {exc}")
 
@@ -2073,7 +2087,12 @@ class RpcDispatcher:
         kept.sort(key=lambda x: x["partial_total_ms"])
         return kept
 
-    def _leaderboard(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    def _leaderboard(
+        self, params: Dict[str, Any], friends: bool = False
+    ) -> Dict[str, Any]:
+        # Global boards mix every physics model; the friends tab scopes to
+        # this session's model (LO traffic only — vanilla is always None).
+        board_physics = self._current_physics if friends else None
         if self.api_client is None:
             return {"ok": True, "TotalEntries": 0, "Entries": [], "PlayerRank": 0}
 
@@ -2091,7 +2110,7 @@ class RpcDispatcher:
             try:
                 entries = self.api_client.get_time_trial_leaderboard(
                     vclass, track, conditions, category,
-                    physics=self._current_physics
+                    physics=board_physics
                 )
             except Exception as exc:
                 print(f"[LB] get_time_trial_leaderboard raised: {exc}")
@@ -2292,11 +2311,12 @@ class RpcDispatcher:
             except Exception as exc:
                 print(f"[LB] Pre-persist raised: {exc}")
 
-        # LO traffic scopes the board to the session's physics model (item C);
-        # vanilla clients have _current_physics None and get every model mixed.
+        # Friends boards scope to the session's physics model (item C);
+        # global boards mix every model. Vanilla clients have _current_physics
+        # None either way and get every model mixed.
         try:
             entries = self.api_client.get_leaderboard(
-                event_id, physics=self._current_physics)
+                event_id, physics=board_physics)
         except Exception as exc:
             print(f"[LB] api_client.get_leaderboard({event_id}) raised: {exc}")
             entries = []
