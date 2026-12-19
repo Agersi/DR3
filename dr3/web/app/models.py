@@ -256,6 +256,10 @@ class TimeTrialEntry(db.Model):
     stage_time_ms: int = db.Column(db.BigInteger, nullable=False)
     vehicle_id: int = db.Column(db.Integer, nullable=False)
     livery_id: int | None = db.Column(db.Integer)
+    # Game nationality id (NationalityId on the PostTime / stage messages) —
+    # served on the in-game TT board's Nationality field; 0 until a run
+    # carries one.
+    nationality_id: int = db.Column(db.Integer, nullable=False, default=0)
     # 0 = unknown (a PostTime placeholder not yet resolved by its snapshot).
     tyre_compound: int = db.Column(db.Integer, nullable=False, default=0)
     # Physics model of the best run — orig/rev/sim/epm from the LO path prefix;

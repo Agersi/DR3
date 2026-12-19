@@ -816,6 +816,41 @@ def main() -> int:
     check('bests: per car + track + conditions rows (unit)',
           n == 4, f'n={n}')
 
+    # Nationality flag for the in-game TT board: recorded from the PostTime's
+    # NationalityId and only ever written from a non-zero value — a channel
+    # that carried none must not wipe a stored flag.
+    with app.app_context():
+        _upsert_best('smokedriver', 20, '31', '9', 410000, category=1, vclass=97,
+                     nationality_id=31)
+        # equal-ms same-run follow-up WITHOUT a nationality keeps the flag
+        _upsert_best('smokedriver', 20, '31', '9', 410000, category=1, vclass=97,
+                     ghost_b64='bmF0')
+        # strictly faster run without a nationality keeps the stored flag too
+        _upsert_best('smokedriver', 20, '31', '9', 400000, category=1, vclass=97)
+        bnat = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=20, track='31', conditions='9').first()
+        _bnat_ms = bnat.stage_time_ms if bnat else None
+        _bnat_nat = bnat.nationality_id if bnat else None
+        db.session.commit()
+    check('bests: nationality never wiped by a value-less channel (unit)',
+          _bnat_ms == 400000 and _bnat_nat == 31,
+          f'ms={_bnat_ms} nat={_bnat_nat}')
+
+    with app.app_context():
+        # a strictly faster run WITH a nationality replaces the stored flag
+        _upsert_best('smokedriver', 21, '31', '9', 410000, category=1, vclass=97,
+                     nationality_id=5)
+        _upsert_best('smokedriver', 21, '31', '9', 400000, category=1, vclass=97,
+                     nationality_id=31)
+        bnat2 = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=21, track='31', conditions='9').first()
+        _bnat2_ms = bnat2.stage_time_ms if bnat2 else None
+        _bnat2_nat = bnat2.nationality_id if bnat2 else None
+        db.session.commit()
+    check('bests: strictly faster run replaces the nationality (unit)',
+          _bnat2_ms == 400000 and _bnat2_nat == 31,
+          f'ms={_bnat2_ms} nat={_bnat2_nat}')
+
     # The key gains the tyre compound: distinct compounds on the same
     # car + track + conditions keep their own bests, and a slower time on one
     # compound never touches another's row.
@@ -2527,6 +2562,7 @@ def main() -> int:
         _tt_liv = _ttr.livery_id if _ttr else None
         _tt_vc = _ttr.vclass if _ttr else None
         _tt_cat = _ttr.category if _ttr else None
+        _tt_nat = _ttr.nationality_id if _ttr else None
         _tt_splits = json.loads(_ttr.splits_json) if _ttr and _ttr.splits_json else None
         _tt2 = db.session.query(_TTE).filter_by(
             vehicle_id=513, track='580', conditions='5',
@@ -2542,6 +2578,8 @@ def main() -> int:
           _tt_splits is None, f'splits={_tt_splits}')
     check('tt per-car: second car keeps its own row (195000), first untouched',
           _tt2_ms == 195000, f'car513 ms={_tt2_ms}')
+    check('tt entry: game nationality id stored from the PostTime',
+          _tt_nat == 31, f'nat={_tt_nat}')
     # 8a-A. Tier 2 item A: the in-game TT board routes back to us — stable id
     # from the reserved 14M band (deterministic per 4-tuple) + best_times-backed
     # entries, one per driver (their fastest row across cars of the class).
@@ -2565,8 +2603,10 @@ def main() -> int:
           len(_tt_lb_entries) == 1 and _tt_lb_entries[0]['rank'] == 1
           and _tt_lb_entries[0]['username'] == 'smokedriver'
           and _tt_lb_entries[0]['stage_time_ms'] == 160000
-          and _tt_lb_entries[0]['vehicle_id'] == 532
-          and _tt_lb_entries[0]['physics'] == 'orig', str(_tt_lb_entries))
+           and _tt_lb_entries[0]['vehicle_id'] == 532
+           and _tt_lb_entries[0]['physics'] == 'orig', str(_tt_lb_entries))
+    check('tt leaderboard: game nationality id served for the in-game flag',
+          _tt_lb_entries[0].get('nationality_id') == 31, str(_tt_lb_entries))
     r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5&physics=orig', headers=headers)
     check('tt leaderboard physics filter: orig board identical without the flag',
           ((r.get_json() or {}).get('entries') or []) == _tt_lb_entries, str(r.get_json()))

@@ -535,6 +535,7 @@ _SAME_RUN_WINDOW_S = 120
 
 def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                  category=None, vclass=None, livery_id=None,
+                 nationality_id=None,
                  using_wheel=None, using_assists=None,
                  ghost_b64=None, splits=None, tyre_compound=None,
                  run_id=None, physics=None) -> None:
@@ -555,8 +556,11 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
      a submission at the stored ms — or up to _BEST_TOL_MS above it, filed within
      _SAME_RUN_WINDOW_S of the record being set (the channels read the same game
      clock as round vs truncate) — is the same run arriving over the second
-     channel: it only fills in pieces the first one lacked (ghost / splits /
-     category); a genuinely slower attempt never touches the record. Missing key pieces skip entirely.
+      channel: it only fills in pieces the first one lacked (ghost / splits /
+      category / nationality); a genuinely slower attempt never touches the
+      record. Nationality is only ever written from a non-zero value — a
+      channel that carried none must not wipe a flag the other stored. Missing
+      key pieces skip entirely.
      run_id (the producing StageRun row) follows the same rules: set on new
      rows, replaced when this run becomes the best, absorbed on the equal-ms
      follow-up — so it always points at the run whose payload is stored."""
@@ -648,7 +652,8 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
             vclass=str(vclass or '0')[:8], track=str(track)[:8],
             conditions=str(conditions)[:8], category=int(category or 0),
             username=username, stage_time_ms=tm, vehicle_id=vehicle_id,
-            livery_id=livery_id, tyre_compound=compound, physics=physics,
+            livery_id=livery_id, nationality_id=int(nationality_id or 0),
+            tyre_compound=compound, physics=physics,
             using_wheel=using_wheel, using_assists=using_assists,
             ghost_data_b64=ghost_b64 or None, splits_json=splits_json,
             run_id=run_id))
@@ -662,6 +667,8 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
             entry.category = int(category)
         if livery_id is not None:
             entry.livery_id = livery_id
+        if nationality_id:
+            entry.nationality_id = int(nationality_id)
         if using_wheel is not None:
             entry.using_wheel = using_wheel
         if using_assists is not None:
@@ -707,6 +714,9 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                 changed = True
             if category and not entry.category:
                 entry.category = int(category)
+                changed = True
+            if nationality_id and not entry.nationality_id:
+                entry.nationality_id = int(nationality_id)
                 changed = True
             # The follow-up (stage-detail after the PostTime placeholder, or a
             # faster-run's snapshot after its PostTime) carries the run id —
@@ -1278,6 +1288,7 @@ def api_game_time_trial_submit():
         user.username, vehicle_id, track, conditions, time_ms,
         category=category, vclass=data.get('vehicle_class_id'),
         livery_id=int(data.get('livery_id') or 0),
+        nationality_id=int(data.get('nationality_id') or 0),
         using_wheel=bool(data.get('using_wheel')),
         using_assists=bool(data.get('using_assists')),
         ghost_b64=data.get('ghost_data_b64'), splits=data.get('splits'),
@@ -1374,6 +1385,7 @@ def api_game_time_trial_leaderboard():
             'stage_time_ms': e.stage_time_ms or 0,
             'vehicle_id': e.vehicle_id,
             'livery_id': e.livery_id or 0,
+            'nationality_id': e.nationality_id or 0,
             'physics': e.physics,
         })
     return jsonify({'ok': True, 'entries': entries, 'total': len(entries)})

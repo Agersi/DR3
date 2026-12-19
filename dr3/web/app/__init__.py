@@ -262,10 +262,11 @@ def _create_schema(db) -> None:
     _ensure_tt_ghost_column(db)
     _ensure_tt_vehicle_key(db)
     # Must precede every ORM full-SELECT on best_times (the key dedupe and the
-    # compound backfill both query TimeTrialEntry rows, which now carry run_id
-    # AND physics): on a live DB missing either column, any earlier SELECT
-    # crashes the boot. The physics re-key targets the post-compound 5-column
-    # key state (production) or a fresh database.
+    # compound backfill both query TimeTrialEntry rows, which now carry run_id,
+    # physics AND nationality_id): on a live DB missing any of those columns,
+    # any earlier SELECT crashes the boot. The physics re-key targets the
+    # post-compound 5-column key state (production) or a fresh database.
+    _ensure_best_times_nationality(db)
     _ensure_best_times_run_column(db)
     _ensure_best_times_physics(db)
     _ensure_best_times_key(db)
@@ -728,8 +729,7 @@ def _ensure_best_times_key(db) -> None:
 
 def _ensure_best_times_compound(db) -> None:
     """Tyre-compound re-key of best_times: personal bests are now tracked per
-    tyre compound, so the unique key gains tyre_compound and the never-read
-    nationality_id column goes away.
+    tyre compound, so the unique key gains tyre_compound.
 
     Steps (each idempotent — a partially migrated DB finishes on next boot):
     1. add the tyre_compound column (0 = unknown);
@@ -738,8 +738,7 @@ def _ensure_best_times_compound(db) -> None:
        stored best exactly, else the most recent same car + track + conditions
        run with a known compound;
     3. re-key uq_best_times_key from 4 to 5 columns (no dedupe needed — adding
-       a column to a unique key cannot create collisions);
-    4. drop nationality_id (MySQL only — SQLite dev DBs are scratch).
+        a column to a unique key cannot create collisions).
 
     No-ops on a fresh database (create_all already builds the new schema).
 
@@ -871,15 +870,27 @@ def _ensure_best_times_compound(db) -> None:
                     or 'already exists' in str(e).lower()):
                 raise
 
-    if dialect == 'mysql' and 'nationality_id' in {
-            c['name'] for c in db.inspect(db.engine).get_columns('best_times')}:
+def _ensure_best_times_nationality(db) -> None:
+    """Additive re-add of best_times.nationality_id (dropped by the tyre-
+    compound re-key back when the in-game TT board served no flags): the TT
+    board now carries each driver's game nationality id, recorded from the
+    PostTime's NationalityId. 0 = unknown until a run carries one.
+
+    No-op on a fresh database (create_all already builds the column)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    cols = {c['name'] for c in db.inspect(db.engine).get_columns('best_times')}
+    if 'nationality_id' not in cols:
         try:
             with db.engine.begin() as conn:
-                conn.execute(text('SET SESSION lock_wait_timeout = 30'))
                 conn.execute(text(
-                    'ALTER TABLE best_times DROP COLUMN nationality_id'))
-        except OperationalError:
-            pass  # lost the boot race; another worker dropped it
+                    'ALTER TABLE best_times ADD COLUMN nationality_id '
+                    'INTEGER NOT NULL DEFAULT 0'))
+        except OperationalError as e:
+            # Lost the boot race to another worker adding the same column.
+            if '1060' not in str(e) and 'duplicate column' not in str(e):
+                raise
 
 
 def _ensure_best_times_physics(db) -> None:
