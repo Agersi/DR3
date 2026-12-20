@@ -44,7 +44,7 @@ def ghost_splits_seconds(meta):
 # ── Pass A: best_times ───────────────────────────────────
 print("Pass A: best_times rows with ghost blobs...")
 cur.execute("""
-    SELECT id, username, track_model_id, stage_time_ms,
+    SELECT id, username, track, stage_time_ms,
            ghost_data_b64, splits_json, penalties_ms
     FROM best_times
     WHERE ghost_data_b64 IS NOT NULL AND ghost_data_b64 != ''
@@ -53,9 +53,12 @@ cur.execute("""
 rows_a = cur.fetchall()
 print(f"  {len(rows_a)} rows with ghost blobs")
 
-best_updates = {}  # (username, track_model_id, time_ms) -> (splits_json, penalties_ms)
+best_updates = {}  # (username, track, time_ms) -> (splits_json, penalties_ms)
 for row in rows_a:
-    rid, username, track_mid, time_ms, blob_b64, splits_json, penalties_ms = row
+    rid, username, track, time_ms, blob_b64, splits_json, penalties_ms = row
+    if time_ms is None:
+        stats['decode_fail'] += 1
+        continue
     meta = decode_meta(blob_b64)
     if meta is None or not meta.get('sector_times_ms'):
         stats['decode_fail'] += 1
@@ -67,7 +70,7 @@ for row in rows_a:
     if splits_json == new_sj and penalties_ms == new_pm:
         stats['a_skip'] += 1
         continue
-    best_updates[(username, track_mid, time_ms)] = (new_sj, new_pm)
+    best_updates[(username, track, time_ms)] = (new_sj, new_pm)
     stats['a'] += 1
     if apply:
         cur.execute(
@@ -78,13 +81,13 @@ print(f"  would update {stats['a']} rows (skip {stats['a_skip']}, decode-fail {s
 
 # ── Pass B: stage_runs ───────────────────────────────────
 print("Pass B: matching stage_runs rows...")
-for (username, track_mid, time_ms), (new_sj, new_pm) in best_updates.items():
+for (username, track, time_ms), (new_sj, new_pm) in best_updates.items():
     cur.execute("""
         SELECT id, splits_json, penalties_ms
         FROM stage_runs
         WHERE username=%s AND track_model_id=%s
           AND time_ms BETWEEN %s AND %s
-    """, (username, track_mid, time_ms - TOL_MS, time_ms + TOL_MS))
+    """, (username, track, time_ms - TOL_MS, time_ms + TOL_MS))
     for sr_id, sr_sj, sr_pm in cur.fetchall():
         if sr_sj == new_sj and sr_pm == new_pm:
             continue
@@ -117,13 +120,18 @@ for res_id, event_id, username, stages_b64 in rows_c:
         if t <= 0:
             continue
         pm = entry.get('penalties_ms', 0) or 0
-        total_ms = t + pm
+        total_ms = int(t) + int(pm)
         # Look up the decoded ghost for this user at this total time
         match_key = None
-        for (u, track_mid, tm), (sj, p) in best_updates.items():
-            if u == username and abs(tm - total_ms) <= TOL_MS:
-                match_key = (u, track_mid, tm)
-                break
+        for (u, track, tm), (sj, p) in best_updates.items():
+            if u != username or tm is None:
+                continue
+            try:
+                if abs(int(tm) - total_ms) <= TOL_MS:
+                    match_key = (u, track, tm)
+                    break
+            except (TypeError, ValueError):
+                continue
         if match_key is None:
             continue
         new_sj, new_pm = best_updates[match_key]
@@ -134,7 +142,7 @@ for res_id, event_id, username, stages_b64 in rows_c:
         entry['splits'] = gs
         entry['penalties_ms'] = new_pm
         # Rebase: displayed total stays T (net + penalty invariant)
-        entry['time_ms'] = total_ms - new_pm
+        entry['time_ms'] = total_ms - (new_pm or 0)
         changed = True
         stats['c'] += 1
     if changed and apply:
