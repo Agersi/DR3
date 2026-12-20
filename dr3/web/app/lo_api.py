@@ -4,9 +4,11 @@ The LO DLL talks to this route directly instead of each player's local
 dr2server: raw EgoNet binary in, raw EgoNet binary out, the player's
 ``dr3_`` token in ``X-EgoNet-SessionID``, and the run's physics model
 (``orig``/``rev``/``sim``/``epm``) as the first path segment. The second segment is
-the route: ``clubs`` (real club traffic), ``mod`` (LO-content runs) and
-``mirror`` (copies of official dailies/weeklies/monthlies/TT runs) — all three
-are dispatched and recorded. A mirror copy lands in the same best_times /
+the route: ``clubs`` (real club traffic), ``mod`` (LO-content runs),
+``mirror`` (copies of official dailies/weeklies/monthlies/TT runs) and
+``lobby`` (custom-lobby results, DLL 0.7.41+) — all four are dispatched and
+recorded identically (the dispatch never branches on the route). A mirror copy
+lands in the same best_times /
 stage_runs rows as its original, and the web-side dedupe (same-ms best
 absorption + same-slot stage-run collapse) keeps dual-path players from
 double-filing. The response shape

@@ -518,6 +518,16 @@ def main() -> int:
     check('lo sim: PostTime dispatched (sim accepted as a physics path)',
           r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
+    # The 'lobby' route (custom-lobby results, DLL 0.7.41+) is dispatched
+    # and recorded like any other route — the dispatch never branches
+    # on it.
+    r = client.post('/lo/orig/lobby/0.7.41-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
+                    data=b'vdic\x00\x00\x00\x00')
+    check('lo lobby: PostTime ACKed + dispatched (records like any route)',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
+          f'status={r.status_code} calls={_lo_calls}')
     _lo_disp.dispatch = _lo_real_dispatch
 
     # TT board id -> 4-tuple map: GetLeaderboardId and GetLeaderboardEntries

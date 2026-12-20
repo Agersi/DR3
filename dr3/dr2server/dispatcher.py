@@ -4459,10 +4459,11 @@ class RpcDispatcher:
         The game never sends split data itself (StageComplete carries only
         the total StageTime + a ghost blob), so upstream computes them
         server-side; we synthesize an even profile from the event's fastest
-        clean stage time. Split count follows the stage's max-time limit
-        (900000ms -> 4, 1800000ms -> 8). Any unknown/missing piece falls
-        back to the legacy empty stub (byte-identical to pre-fix behavior,
-        proven safe in-game).
+        clean stage time, or from the stage's max-time limit when attempts
+        exist but none finished clean. Split count follows the stage's
+        max-time limit (900000ms -> 4, 1800000ms -> 8). A stage nobody has
+        driven yet keeps the legacy empty stub (byte-identical to pre-fix
+        behavior, proven safe in-game), as does any unknown/missing piece.
         """
         legacy = {"ok": True, "Splits": [], "Entries": []}
 
@@ -4490,10 +4491,28 @@ class RpcDispatcher:
         legs, limit, n = profile
 
         offset = sum(len(l.get("stages") or []) for l in legs[:sub_index])
-        best_ms, best_splits = self._fastest_stage_entry(
+        best_ms, best_splits, any_attempt = self._fastest_stage_entry(
             event_id, offset + stage_index, limit)
         if best_ms <= 0:
-            return legacy
+            if not any_attempt or limit <= 0:
+                # No one has driven this stage yet (first-run case — the
+                # game loads it before any finish exists), or its max-time
+                # limit is unknown: keep the legacy empty stub.
+                return legacy
+            # Attempts exist but none is clean (every run DNF'd, wrecked
+            # or hit the limit): an even profile from the stage's max-time
+            # limit gives the split box a reference pace instead of nothing.
+            total_s = limit / 1000.0
+            segs = [total_s / n] * n
+            print(f"[SPLITS] challenge={challenge_id} stage={stage_index} "
+                  f"n={n} total={total_s:.3f}s (even profile from max-time "
+                  f"limit; no clean finish yet)")
+            return {
+                "ok": True,
+                "SplitsExist": True,
+                "Splits": [{"Time": s} for s in segs],
+                "TotalTime": total_s,
+            }
 
         total_s = best_ms / 1000.0
         if isinstance(best_splits, list) and len(best_splits) == n and all(
@@ -4522,15 +4541,19 @@ class RpcDispatcher:
         entries (race_status != 0) are ignored, as is any stored value reaching
         the stage's exact time limit (the post-wreck pre-persist signature —
         genuine finishes are always strictly below their limit). Returns
-        ``(best_ms, best_splits)``; ``best_splits`` is None when no candidate
-        entry has a stored split list yet.
+        ``(best_ms, best_splits, any_attempt)``; ``best_splits`` is None when
+        no candidate entry has a stored split list yet, and ``any_attempt``
+        is True when at least one entry reports a time for the stage (clean
+        or not) — the caller uses it to tell "nobody has driven it yet"
+        from "driven but nobody finished clean".
         """
         try:
             entries = self.api_client.get_leaderboard(event_id)
         except Exception:
-            return 0, None
+            return 0, None, False
         best = 0
         best_splits = None
+        any_attempt = False
         for e in entries or []:
             stages = e.get("stages") or []
             if flat_stage >= len(stages):
@@ -4541,7 +4564,10 @@ class RpcDispatcher:
                 rs = int(s.get("race_status", 0) or 0)
             except (TypeError, ValueError):
                 continue
-            if t <= 0 or rs != 0:
+            if t <= 0:
+                continue
+            any_attempt = True
+            if rs != 0:
                 continue
             if limit_ms > 0 and t >= limit_ms:
                 continue
@@ -4549,7 +4575,7 @@ class RpcDispatcher:
                 best = t
                 sp = s.get("splits")
                 best_splits = sp if isinstance(sp, list) else None
-        return best, best_splits
+        return best, best_splits, any_attempt
 
     @staticmethod
     def _rally_tier_list(params: Dict[str, Any]) -> Dict[str, Any]:

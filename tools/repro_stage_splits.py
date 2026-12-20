@@ -5,9 +5,11 @@ Upstream wire shape captured 2026-10-31 from the last official EGO net club
     {"SplitsExist": true, "Splits": [{"Time": f32}, ...], "TotalTime": f32}
 Per-segment times sum to TotalTime; the split count follows the stage's
 max-time limit (900000ms -> 4, 1800000ms -> 8). The game sends no split data
-itself, so we synthesize an even profile from the event's fastest clean
-stage time. Any missing piece (unknown track, no clean finish, unknown
-challenge) keeps the legacy empty stub — byte-identical to pre-fix behavior.
+itself, so we synthesize an even profile: from the event's fastest clean
+stage time (or that finisher's stored splits when they exist), or — when
+attempts exist but nobody finished clean — from the stage's max-time limit.
+Any missing piece (unknown track, no attempts at all, unknown challenge)
+keeps the legacy empty stub — byte-identical to pre-fix behavior.
 
 Run: python tools\repro_stage_splits.py   (from D:\CODE\DR2)
 """
@@ -101,13 +103,17 @@ def main():
     r = d._stage_splits({"ChallengeId": 900001, "EventIndex": 0, "StageIndex": 0})
     check("c: no entries -> legacy stub", stub_only(r), {"Splits": [], "Entries": []})
 
-    # (d) DNF-only entries -> legacy stub.
+    # (d) DNF-only entries -> even profile from the stage max-time limit
+    #     (attempts exist, none clean — GS540's empty split box case).
     api = FakeApi(events={"evtS": LEG_900K}, leaderboard=[
         {"username": "a", "stages": [entry(900000, rs=5)]},
     ])
     d = make_dispatcher(api)
     r = d._stage_splits({"ChallengeId": 900001, "EventIndex": 0, "StageIndex": 0})
-    check("d: DNF-only -> stub", stub_only(r), {"Splits": [], "Entries": []})
+    check("d: DNF-only -> even profile from limit", len(r.get("Splits", [])), 4)
+    check("d: TotalTime is the max-time limit", r.get("TotalTime"), 900.0)
+    check("d: segments sum to limit",
+          round(sum(s["Time"] for s in r["Splits"]), 6), 900.0)
 
     # (e) pre-persist signature (stored == limit, rs=0) is not a real finish.
     api = FakeApi(events={"evtS": LEG_900K}, leaderboard=[
@@ -197,6 +203,26 @@ def main():
     check("l: wrong-length splits -> even count", len(r.get("Splits", [])), 4)
     check("l: even segments sum to total",
           round(sum(s["Time"] for s in r["Splits"]), 6), 240.0)
+
+    # (m) attempts exist but none clean, on a track with no limit row ->
+    #     legacy stub (no fabricated profile).
+    api = FakeApi(events={"evtS": {"stages": [{"track_id": 1}]}}, leaderboard=[
+        {"username": "a", "stages": [entry(300000, rs=5)]},
+    ])
+    d = make_dispatcher(api)
+    r = d._stage_splits({"ChallengeId": 900001, "EventIndex": 0, "StageIndex": 0})
+    check("m: no-clean + unknown track -> stub",
+          stub_only(r), {"Splits": [], "Entries": []})
+
+    # (n) RX leg, attempts but no clean finish -> one split per lap summing to
+    #     the full run limit (per-lap base x laps = 150000 x 6).
+    api = FakeApi(events={"evtS": RX_LEG}, leaderboard=[
+        {"username": "a", "stages": [entry(900000, rs=5)]},
+    ])
+    d = make_dispatcher(api)
+    r = d._stage_splits({"ChallengeId": 900001, "EventIndex": 0, "StageIndex": 0})
+    check("n: RX no-clean split count (one per lap)", len(r.get("Splits", [])), 6)
+    check("n: RX no-clean TotalTime is full limit", r.get("TotalTime"), 900.0)
 
     print(f"\n{'ALL PASS' if FAILS == 0 else str(FAILS) + ' FAILURE(S)'}")
     return 1 if FAILS else 0
