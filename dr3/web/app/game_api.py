@@ -38,8 +38,8 @@ from .events import (
 from .ghost import decode_meta
 from .models import (Club, ClubMember, GameToken, GhostDecode, StageRun,  # noqa: E501
                       TTLeaderboardId, TimeTrialEntry, User, utcnow)
-from .scoring import (car_label, championship_points, entries_filtered_by_physics,  # noqa: E501
-                      overall_rank_key, vehicle_meta)
+from .scoring import (car_label, championship_points, championship_view,  # noqa: E501
+                      entries_filtered_by_physics, overall_rank_key, vehicle_meta)
 from .tables import RX_LOCATIONS, normalize_championship
 from dr2server.game_data import VEHICLES, Track, vehicle_class_id_for_label
 
@@ -946,18 +946,27 @@ def api_game_stage_complete():
         stage_entry.setdefault('race_status', 0)
         # Ghost cache consultation (G9): the PostTime handler may have decoded
         # this run's ghost in another worker. The stage-complete carries net
-        # time (T - P_t); match against the cached total T within tolerance.
+        # time (T - P_t); reconstruct the total and match against the cached
+        # ghost total within tolerance. On hit, adopt ghost splits + penalty
+        # and rebase the net so the displayed total (net + penalty) is unchanged.
         if time_ms > 0:
-            cutoff = utcnow() - timedelta(seconds=_GHOST_CACHE_TTL_S)
-            ghost_row = db.session.query(GhostDecode).filter(
-                GhostDecode.username == user.username,
-                GhostDecode.created_at >= cutoff,
-            ).order_by(GhostDecode.created_at.desc()).first()
-            if ghost_row is not None and \
-                    abs(ghost_row.time_ms - time_ms) <= _BEST_TOL_MS:
+            stored_penalty = stage_entry.get('penalties_ms', 0) or 0
+            reconstructed_total = time_ms + stored_penalty
+            track_model_id = None
+            for rally in championship_view(event):
+                if rally['offset'] <= pos < rally['offset'] + rally['count']:
+                    st = rally['stages'][pos - rally['offset']]
+                    track_model_id = st.get('track_id')
+                    break
+            ghost_row = None
+            if track_model_id is not None:
+                ghost_row = _ghost_cache_lookup(
+                    user.username, int(track_model_id), reconstructed_total)
+            if ghost_row is not None:
+                P_g = ghost_row.penalties_ms or 0
                 stage_entry['splits'] = json.loads(ghost_row.splits_json)
-                if ghost_row.penalties_ms is not None:
-                    stage_entry['penalties_ms'] = ghost_row.penalties_ms
+                stage_entry['penalties_ms'] = P_g
+                stage_entry['time_ms'] = time_ms + stored_penalty - P_g
         vid = vehicle_id if vehicle_id is not None else stage_entry.get('vehicle_id')
         stages[pos] = stage_entry
         # Set-only-provided: a partial submission keeps the stored values.
