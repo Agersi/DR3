@@ -1347,12 +1347,13 @@ def api_game_time_trial_leaderboard_id():
 @game_auth_required
 def api_game_time_trial_leaderboard():
     """The in-game time-trial board for a (vclass, track, conditions) cell:
-    one entry per driver — their fastest best_times row across every car of
-    the class and every tyre compound, ranked ascending. category is part of
-    the board's identity (its id) but not a row filter: it is stored as the
-    best run's flag, not part of the key. An optional physics= filter scopes
-    the board to one LO physics model; without it all models mix (vanilla
-    clients have no physics concept and their rows are all 'orig')."""
+    one entry per driver + car — their fastest best_times row across every
+    tyre compound (and, without a physics filter, every physics model),
+    ranked ascending. category is part of the board's identity (its id) but
+    not a row filter: it is stored as the best run's flag, not part of the
+    key. An optional physics= filter scopes the board to one LO physics
+    model; without it all models mix (vanilla clients have no physics
+    concept and their rows are all 'orig')."""
     vclass = _as_int(request.args.get('vclass'))
     track = _as_int(request.args.get('track'))
     conditions = _as_int(request.args.get('conditions'))
@@ -1369,14 +1370,19 @@ def api_game_time_trial_leaderboard():
     if physics is not None:
         q = q.filter(TimeTrialEntry.physics == physics)
 
-    best_by_user: dict[str, TimeTrialEntry] = {}
+    # One row per driver + car: the game renders each entry's VehicleId, so
+    # a driver's best in every car of the class is shown (the fastest row for
+    # that car across compounds — and across models when unfiltered).
+    best_by_driver_car: dict[tuple[str, int], TimeTrialEntry] = {}
     for e in q.all():
-        cur = best_by_user.get(e.username)
+        key = (e.username, e.vehicle_id)
+        cur = best_by_driver_car.get(key)
         if cur is None or (e.stage_time_ms or 0) < (cur.stage_time_ms or 0):
-            best_by_user[e.username] = e
+            best_by_driver_car[key] = e
 
-    ordered = sorted(best_by_user.values(),
-                     key=lambda e: (e.stage_time_ms or 0, e.username))[:_TT_LB_MAX_ENTRIES]
+    ordered = sorted(best_by_driver_car.values(),
+                     key=lambda e: (e.stage_time_ms or 0, e.username,
+                                    e.vehicle_id))[:_TT_LB_MAX_ENTRIES]
     entries = []
     for i, e in enumerate(ordered):
         entries.append({

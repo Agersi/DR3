@@ -2582,7 +2582,7 @@ def main() -> int:
           _tt_nat == 31, f'nat={_tt_nat}')
     # 8a-A. Tier 2 item A: the in-game TT board routes back to us — stable id
     # from the reserved 14M band (deterministic per 4-tuple) + best_times-backed
-    # entries, one per driver (their fastest row across cars of the class).
+    # entries, one per driver+car (their fastest row for that car).
     r = client.get('/api/game/time-trial-leaderboard-id?vclass=101&track=580&conditions=5&category=1', headers=headers)
     _tt_lb_id1 = (r.get_json() or {}).get('leaderboard_id')
     check('tt leaderboard id in reserved 14M band',
@@ -2599,12 +2599,17 @@ def main() -> int:
           r.status_code == 200 and (r.get_json() or {}).get('entries') == [], str(r.get_json()))
     r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5', headers=headers)
     _tt_lb_entries = (r.get_json() or {}).get('entries') or []
-    check('tt leaderboard: one entry per driver, fastest row across cars of the class',
-          len(_tt_lb_entries) == 1 and _tt_lb_entries[0]['rank'] == 1
+    check('tt leaderboard: one entry per driver+car, fastest row for that car',
+          len(_tt_lb_entries) == 2
+          and _tt_lb_entries[0]['rank'] == 1
           and _tt_lb_entries[0]['username'] == 'smokedriver'
           and _tt_lb_entries[0]['stage_time_ms'] == 160000
            and _tt_lb_entries[0]['vehicle_id'] == 532
-           and _tt_lb_entries[0]['physics'] == 'orig', str(_tt_lb_entries))
+           and _tt_lb_entries[0]['physics'] == 'orig'
+          and _tt_lb_entries[1]['rank'] == 2
+          and _tt_lb_entries[1]['username'] == 'smokedriver'
+          and _tt_lb_entries[1]['stage_time_ms'] == 195000
+           and _tt_lb_entries[1]['vehicle_id'] == 513, str(_tt_lb_entries))
     check('tt leaderboard: game nationality id served for the in-game flag',
           _tt_lb_entries[0].get('nationality_id') == 31, str(_tt_lb_entries))
     r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5&physics=orig', headers=headers)
