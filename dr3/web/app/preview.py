@@ -6,7 +6,7 @@ intentionally non-indexable (not in ``INDEXABLE_ENDPOINTS``). Where a page has
 public data in the database it shows that real content (clubs, events, boards,
 driver stats); on an empty local DB each section falls back to clearly-sample
 fixtures so the preview still renders. See ``docs/notes/redesign_plan.md``."""
-from flask import Blueprint, redirect, render_template, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
 from . import dr2_assets as A
 
@@ -434,6 +434,93 @@ def index():
 def home():
     ctx = _home_context(_now())
     return render_template('dr2_home.html', **ctx)
+
+
+@preview_bp.get('/preview/login')
+def login():
+    return render_template('dr2_login.html', next=request.args.get('next') or url_for('preview.home'))
+
+
+@preview_bp.post('/preview/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('preview.home'))
+
+
+@preview_bp.route('/preview/register', methods=['GET', 'POST'])
+def register():
+    if request.method == 'POST':
+        import re
+
+        from sqlalchemy.exc import IntegrityError
+
+        from ..auth import create_user, send_email
+        from ..clubs import auto_join_club
+        from ..db import db
+        from ..models import User
+        from ..ratelimit import limiter
+        from .pages.views import _USERNAME_RE, _verify_link
+
+        username = (request.form.get('username') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
+        password = request.form.get('password') or ''
+        confirm = request.form.get('confirm') or ''
+        display_name = (request.form.get('display_name') or '').strip() or username
+        country = (request.form.get('country') or '').strip()
+
+        def _again():
+            return render_template(
+                'dr2_register.html',
+                username=username,
+                email=email,
+                display_name=display_name,
+                country=country,
+            )
+
+        if not limiter.hit(
+                f'register:ip:{request.remote_addr or "?"}',
+                current_app.config['RATE_LIMIT_REGISTER_MAX'],
+                current_app.config['RATE_LIMIT_REGISTER_WINDOW_S']):
+            flash('Too many registrations from your connection — please try again later.', 'error')
+            return _again()
+
+        errors = []
+        if not _USERNAME_RE.match(username):
+            errors.append('Username must be 3-32 characters: letters, numbers, underscore.')
+        if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+            errors.append('Enter a valid email address.')
+        if len(password) < 8:
+            errors.append('Password must be at least 8 characters.')
+        if password != confirm:
+            errors.append('Passwords do not match.')
+        if User.query.filter(db.func.lower(User.username) == username.lower()).first():
+            errors.append('That username is taken.')
+
+        if errors:
+            for error in errors:
+                flash(error, 'error')
+            return _again()
+
+        try:
+            user = create_user(username, email, password, display_name=display_name, country=country)
+        except IntegrityError:
+            db.session.rollback()
+            flash('Unable to create an account with that username or email.', 'error')
+            return _again()
+        auto_club = auto_join_club(user)
+        send_email(
+            user.email,
+            'Verify your DR3 account',
+            f"Hi {user.display_name},\n\n"
+            f"Confirm your email to activate your account:\n\n{_verify_link(user)}\n",
+        )
+        if auto_club is not None:
+            flash(f"Account created — you're now a member of {auto_club.name}. "
+                  'Check your inbox to verify your email.', 'info')
+        else:
+            flash('Account created. Check your inbox to verify your email.', 'info')
+        return redirect(url_for('pages.login', next=url_for('preview.home')))
+    return render_template('dr2_register.html')
 
 
 @preview_bp.get('/preview/clubs')

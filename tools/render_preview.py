@@ -15,6 +15,8 @@ import sys
 DEFAULT_PATHS = [
     '/preview',
     '/preview/home',
+    '/preview/login',
+    '/preview/register',
     '/preview/clubs',
     '/preview/club',
     '/preview/event',

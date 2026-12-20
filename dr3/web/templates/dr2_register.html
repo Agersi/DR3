@@ -1,0 +1,45 @@
+{% extends 'dr2_base.html' %}
+{% block title %}Register — DR3 preview{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Account</p>
+<section class="dr3-section dr3-auth">
+  <div class="dr2-subtitle">DR3 account</div>
+  <h1 class="dr2-header">Create account</h1>
+  <p class="dr2-lead">Register once, then set your DR3 token in LegacyOverhaul.</p>
+  <form class="dr3-form" method="post" action="{{ url_for('preview.register') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="dr3-field" for="register-username">
+      <span>Username (3-32 chars, letters/numbers/_)</span>
+      <input id="register-username" name="username" value="{{ username or '' }}" required autofocus>
+    </label>
+    <label class="dr3-field" for="register-email">
+      <span>Email</span>
+      <input id="register-email" name="email" type="email" value="{{ email or '' }}" required>
+    </label>
+    <label class="dr3-field" for="register-display_name">
+      <span>Display name (optional)</span>
+      <input id="register-display_name" name="display_name" value="{{ display_name or '' }}">
+    </label>
+    <label class="dr3-field" for="register-country">
+      <span>Country (optional)</span>
+      <select id="register-country" name="country">
+        <option value=""{% if not country %} selected{% endif %}>—</option>
+        {% for c in countries %}<option value="{{ c }}"{% if c == country %} selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="dr3-field" for="register-password">
+      <span>Password (min 8 chars)</span>
+      <input id="register-password" name="password" type="password" required>
+    </label>
+    <label class="dr3-field" for="register-confirm">
+      <span>Confirm password</span>
+      <input id="register-confirm" name="confirm" type="password" required>
+    </label>
+    <div class="dr3-form__actions">
+      <button class="dr2-btn" type="submit">Register</button>
+    </div>
+  </form>
+  <div class="dr3-auth__alt">Already have an account? <a href="{{ url_for('preview.login') }}">Log in</a></div>
+</section>
+{% endblock %}

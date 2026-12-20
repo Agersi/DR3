@@ -1,0 +1,26 @@
+{% extends 'dr2_base.html' %}
+{% block title %}Log in — DR3 preview{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Account</p>
+<section class="dr3-section dr3-auth">
+  <div class="dr2-subtitle">DR3 account</div>
+  <h1 class="dr2-header">Log in</h1>
+  <p class="dr2-lead">Use the DR3 account linked to your LegacyOverhaul token.</p>
+  <form class="dr3-form" method="post" action="{{ url_for('pages.login', next=next) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="dr3-field" for="login-username">
+      <span>Username</span>
+      <input id="login-username" name="username" required autofocus>
+    </label>
+    <label class="dr3-field" for="login-password">
+      <span>Password</span>
+      <input id="login-password" name="password" type="password" required>
+    </label>
+    <div class="dr3-form__actions">
+      <button class="dr2-btn" type="submit">Log in</button>
+    </div>
+  </form>
+  <div class="dr3-auth__alt">New to DR3? <a href="{{ url_for('preview.register') }}">Register an account</a></div>
+  <p class="dr3-note"><a href="{{ url_for('pages.forgot_password') }}">Forgot password?</a></p>
+</section>
+{% endblock %}

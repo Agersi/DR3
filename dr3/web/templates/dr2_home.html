@@ -11,10 +11,15 @@
     LegacyOverhaul mod. Set your DR3 token in the mod and every stage you run lands
     here — no client to install, nothing to run.
   </p>
-  <div class="dr3-btnrow">
-    <a class="dr2-btn" href="{{ url_for('preview.clubs') }}">Browse clubs</a>
-    <a class="dr2-btn" href="{{ url_for('preview.install') }}">Install the mod</a>
-  </div>
+    <div class="dr3-btnrow">
+      <a class="dr2-btn" href="{{ url_for('preview.clubs') }}">Browse clubs</a>
+      <a class="dr2-btn" href="{{ url_for('preview.install') }}">Install the mod</a>
+      {% if session.get('user_id') %}
+      <a class="dr2-btn" href="{{ url_for('preview.account') }}">Account</a>
+      {% else %}
+      <a class="dr2-btn" href="{{ url_for('preview.register') }}">Register</a>
+      {% endif %}
+    </div>
 </section>
 
 <section class="dr3-section">
