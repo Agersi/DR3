@@ -64,19 +64,13 @@
 </head>
 <body class="dr2 dr2-backdrop">
 <header class="dr2-topbar">
-  <a class="dr2-brand" href="{{ url_for('pages.home') }}">DR<b>3</b></a>
+  <a class="dr2-brand" href="{{ url_for('preview.home') }}">DR<b>3</b></a>
   <nav class="dr2-nav">
-    <a href="{{ url_for('pages.home') }}"{% if request.endpoint == 'pages.home' %} class="is-active"{% endif %}>Home</a>
-    <a href="{{ url_for('clubs.clubs_list') }}"{% if request.endpoint == 'clubs.clubs_list' %} class="is-active"{% endif %}>Clubs</a>
-    <a href="{{ url_for('pages.vehicles_index') }}"{% if request.endpoint == 'pages.vehicles_index' %} class="is-active"{% endif %}>Vehicles</a>
-    <a href="{{ url_for('pages.leaderboard') }}"{% if request.endpoint in ('pages.leaderboard', 'preview.leaderboard') %} class="is-active"{% endif %}>Leaderboard</a>
-    {% if session.get('user_id') %}
-      <a href="{{ url_for('pages.dashboard') }}">Dashboard</a>
-      <a href="{{ url_for('pages.account') }}">Account</a>
-    {% else %}
-      <a href="{{ url_for('pages.login') }}">Log in</a>
-      <a href="{{ url_for('pages.register') }}">Register</a>
-    {% endif %}
+    <a href="{{ url_for('preview.home') }}"{% if request.endpoint == 'preview.home' %} class="is-active"{% endif %}>Home</a>
+    <a href="{{ url_for('preview.clubs') }}"{% if request.endpoint == 'preview.clubs' %} class="is-active"{% endif %}>Clubs</a>
+    <a href="{{ url_for('preview.vehicles') }}"{% if request.endpoint in ('preview.vehicles', 'preview.drivers') %} class="is-active"{% endif %}>Vehicles</a>
+    <a href="{{ url_for('preview.leaderboard') }}"{% if request.endpoint == 'preview.leaderboard' %} class="is-active"{% endif %}>Leaderboard</a>
+    <a href="{{ url_for('preview.account') }}"{% if request.endpoint == 'preview.account' %} class="is-active"{% endif %}>Account</a>
   </nav>
 </header>
 <main class="dr2-main">
@@ -90,8 +84,8 @@
 <footer class="dr2-footer">
   <span>DR3 — a community club server for DiRT Rally 2.0.</span>
   <nav>
-    <a href="{{ url_for('pages.about') }}">About</a> &nbsp;·&nbsp;
-    <a href="{{ url_for('pages.install') }}">Install</a> &nbsp;·&nbsp;
+    <a href="{{ url_for('preview.about') }}">About</a> &nbsp;·&nbsp;
+    <a href="{{ url_for('preview.install') }}">Install</a> &nbsp;·&nbsp;
     <a href="{{ GITHUB_URL }}" target="_blank" rel="noopener">Open source</a>
   </nav>
   <span class="dr2-footer__legal">Preview of the new DR2-style design — not the live site. DiRT Rally 2.0 is a trademark of Codemasters; DR3 is not affiliated with Codemasters or EA.</span>

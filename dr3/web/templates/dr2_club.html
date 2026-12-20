@@ -1,0 +1,96 @@
+{% extends "dr2_base.html" %}
+{% block title %}{{ club.name }} · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Clubs / {{ club.name }}</p>
+<div class="dr2-header">{{ club.name }}</div>
+
+<div class="dr3-btnrow" style="margin-top:calc(24*var(--px))">
+  <a class="dr2-btn" href="#">Request to join</a>
+  <a class="dr2-btn" href="#">Join club</a>
+</div>
+
+<div class="lb-head">
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Members</span><span class="dr2-info__value">{{ club.members }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Owner</span><span class="dr2-info__value">{{ club.owner }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Founded</span><span class="dr2-info__value">Mar 2026</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Join policy</span><span class="dr2-info__value">{{ club.status }}</span></div>
+  </div>
+</div>
+
+<div class="dr3-split">
+  <div class="dr3-split__main">
+    <div class="dr2-tabs" role="tablist" id="clubTabs">
+      <button type="button" class="dr2-tab" role="tab" aria-selected="true" data-pane="events">Events</button>
+      <button type="button" class="dr2-tab" role="tab" aria-selected="false" data-pane="members">Members</button>
+    </div>
+
+    <div class="lb-table dr2-pane" id="pane-events">
+      <h2 class="dr2-heading" style="margin-top:calc(30*var(--px))">Championship standings — {{ event_name }}</h2>
+      <table class="dr2-table">
+        <thead>
+          <tr><th>#</th><th>Driver</th><th>R1 · Pikes Peak</th><th>R2 · Eifel</th><th>R3 · Sardinia</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+          {% for s in standings %}
+          <tr{% if s.you %} class="is-focused"{% endif %}>
+            <td class="is-pos">{% if s.you %}<span class="dr2-posmark">{{ s.pos }}</span>{% else %}{{ s.pos }}{% endif %}</td>
+            <td>{{ s.driver }}</td>
+            <td class="is-num">{{ s.r1 }}</td>
+            <td class="is-num">{{ s.r2 }}</td>
+            <td class="is-num">{{ s.r3 }}</td>
+            <td class="is-num"><strong>{{ s.total }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="lb-table dr2-pane" id="pane-members" hidden>
+      <h2 class="dr2-heading" style="margin-top:calc(30*var(--px))">Members ({{ members|length }})</h2>
+      <table class="dr2-table">
+        <thead><tr><th>Driver</th><th>Role</th><th>Gold</th><th>Silver</th><th>Bronze</th></tr></thead>
+        <tbody>
+          {% for m in members %}
+          <tr{% if m.driver == 'Agersi' %} class="is-focused"{% endif %}>
+            <td>{{ m.driver }}</td>
+            <td><span class="dr2-badge dr2-badge--ghost">{{ m.role }}</span></td>
+            <td class="is-num">{{ m.gold }}</td>
+            <td class="is-num">{{ m.silver }}</td>
+            <td class="is-num">{{ m.bronze }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="dr3-split__side">
+    <div class="dr2-panel">
+      <div class="dr2-panel__title">Current championship</div>
+      <p class="dr2-panel__body">{{ event_name }} — Multi-Location Rally. All rallies are available at once inside one shared window.</p>
+      <div class="dr2-info" style="margin-top:calc(20*var(--px))">
+        {% for r in rounds %}
+        <div class="dr2-info__item"><span class="dr2-info__label">{{ r.label }}</span><span class="dr2-info__value">{{ r.location }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tabs = document.querySelectorAll('#clubTabs .dr2-tab');
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      tabs.forEach(function (x) { x.setAttribute('aria-selected', String(x === t)); });
+      var pane = t.getAttribute('data-pane');
+      document.getElementById('pane-events').hidden = pane !== 'events';
+      document.getElementById('pane-members').hidden = pane !== 'members';
+    });
+  });
+})();
+</script>
+{% endblock %}

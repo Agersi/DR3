@@ -1,0 +1,70 @@
+{% extends "dr2_base.html" %}
+{% block title %}Account · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Account</p>
+<div class="dr2-header">{{ display_name }}</div>
+
+<div class="lb-head">
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Username</span><span class="dr2-info__value">{{ username }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Member since</span><span class="dr2-info__value">Mar 2026</span></div>
+  </div>
+</div>
+
+<div class="dr3-split">
+  <div class="dr3-split__main dr3-stack">
+    <section class="dr3-card">
+      <div class="dr3-card__title">DR3 token</div>
+      <p class="dr3-card__desc">Set this value as your DR3_token inside the LegacyOverhaul mod. It is how the game authenticates you to DR3 — treat it like a password.</p>
+      <div class="dr3-token" style="margin-top:calc(20*var(--px))">
+        <code id="dr3Token">{{ token }}</code>
+        <button type="button" class="dr3-copy" id="dr3Copy">Copy</button>
+      </div>
+    </section>
+
+    <section class="dr3-card">
+      <div class="dr3-card__title">My clubs</div>
+      <p class="dr3-card__desc">Test Club — Owner. You can manage its championship, members and invites from the club page.</p>
+    </section>
+  </div>
+
+  <aside class="dr3-split__side">
+    <div class="dr2-panel">
+      <div class="dr2-panel__title">Your stats</div>
+      <div class="dr3-stats" style="margin-top:calc(20*var(--px))">
+        {% for s in stats %}
+        <div class="dr3-stat">
+          <div class="dr3-stat__value">{{ s.value }}</div>
+          <span class="dr3-stat__label">{{ s.label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var btn = document.getElementById('dr3Copy');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    var code = document.getElementById('dr3Token').textContent.trim();
+    function done() {
+      var old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done, function () {});
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = code; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta); done();
+    }
+  });
+})();
+</script>
+{% endblock %}

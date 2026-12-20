@@ -1,0 +1,31 @@
+{% extends "dr2_base.html" %}
+{% block title %}Clubs · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Clubs</p>
+<div class="dr2-header">Clubs</div>
+
+<div class="lb-head">
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Clubs</span><span class="dr2-info__value">{{ total }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Join policy</span><span class="dr2-info__value">Open &amp; approval</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Mode</span><span class="dr2-info__value">Multi &amp; season</span></div>
+  </div>
+  <a class="dr2-btn" href="#">Create a club</a>
+</div>
+
+<p class="dr3-note">Sample data — a design preview, not the live directory.</p>
+
+<div class="dr3-grid">
+  {% for c in clubs %}
+  <a class="dr3-card" href="{{ url_for('preview.club') }}">
+    <div class="dr3-card__title">{{ c.name }}</div>
+    <p class="dr3-card__desc">{{ c.tagline }}</p>
+    <div class="dr3-card__meta">
+      <span class="dr2-badge dr2-badge--ghost">by {{ c.owner }}</span>
+      <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
+      <span class="dr2-badge dr2-badge--ghost">{{ c.status }}</span>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

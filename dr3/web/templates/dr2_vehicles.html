@@ -1,0 +1,27 @@
+{% extends "dr2_base.html" %}
+{% block title %}Vehicles · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Vehicles</p>
+<div class="dr2-header">Vehicles</div>
+
+<div class="lb-head">
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Cars</span><span class="dr2-info__value">{{ total }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Classes</span><span class="dr2-info__value">PP · RX · R5 · Gr.A</span></div>
+  </div>
+</div>
+
+<p class="dr3-note">Sample data. Car artwork (per-livery cards) lands in Phase 3 — tiles show the kit's dark surface until then.</p>
+
+<div class="dr3-grid" data-dr2-group>
+  {% for c in cars %}
+  <a class="dr2-tile" href="#">
+    <span class="dr2-tile__img"></span>
+    <span class="dr2-tile__text">
+      <span class="dr2-tile__title">{{ c.name }}</span>
+      <span class="dr2-tile__sub"><span class="dr2-badge dr2-badge--ghost">{{ c.class }}</span> &nbsp;{{ c.top }} · {{ c.power }}</span>
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

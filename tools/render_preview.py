@@ -7,10 +7,24 @@ pages are ported (Phase 1+ of the redesign).
 
 Usage:
     python tools/render_preview.py [PATH ...]
-    # default PATH = /preview/leaderboard
+    # default PATH = every /preview/* route below
 """
 import os
 import sys
+
+DEFAULT_PATHS = [
+    '/preview',
+    '/preview/home',
+    '/preview/clubs',
+    '/preview/club',
+    '/preview/event',
+    '/preview/leaderboard',
+    '/preview/vehicles',
+    '/preview/drivers',
+    '/preview/account',
+    '/preview/install',
+    '/preview/about',
+]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.abspath(os.path.join(HERE, '..', 'dr3', 'web'))
@@ -28,7 +42,7 @@ def _env() -> None:
 
 
 def main(argv):
-    paths = argv[1:] or ['/preview/leaderboard']
+    paths = argv[1:] or DEFAULT_PATHS
     _env()
     if DB_PATH.endswith('.db') and os.path.exists(DB_PATH):
         os.unlink(DB_PATH)
@@ -39,7 +53,7 @@ def main(argv):
     client = app.test_client()
     ok = True
     for p in paths:
-        r = client.get(p)
+        r = client.get(p, follow_redirects=True)
         body = r.get_data(as_text=True)
         has_backdrop = 'dr2-backdrop' in body
         has_table = 'dr2-table' in body

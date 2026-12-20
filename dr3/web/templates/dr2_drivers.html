@@ -1,0 +1,33 @@
+{% extends "dr2_base.html" %}
+{% block title %}Drivers · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Drivers</p>
+<div class="dr2-header">Drivers</div>
+
+<div class="lb-head">
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Registered</span><span class="dr2-info__value">{{ total }}</span></div>
+  </div>
+</div>
+
+<p class="dr3-note">Sample data — a design preview, not the live driver list.</p>
+
+<div class="lb-table">
+  <table class="dr2-table">
+    <colgroup><col><col style="width:calc(180*var(--px))"><col style="width:calc(200*var(--px))"><col style="width:calc(160*var(--px))"></colgroup>
+    <thead>
+      <tr><th>Driver</th><th>Stages driven</th><th>Stages completed</th><th>Distance</th></tr>
+    </thead>
+    <tbody data-dr2-group>
+      {% for d in drivers %}
+      <tr{% if d.you %} class="is-focused"{% endif %}>
+        <td>{{ d.driver }}</td>
+        <td class="is-num">{{ d.stages }}</td>
+        <td class="is-num">{{ d.completed }}</td>
+        <td class="is-num">{{ d.distance }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

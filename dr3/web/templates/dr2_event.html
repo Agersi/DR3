@@ -1,0 +1,87 @@
+{% extends "dr2_base.html" %}
+{% block title %}{{ event_name }} · Results · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Clubs / {{ event_name }} / Results</p>
+<div class="dr2-header">{{ event_name }}</div>
+
+<div class="lb-head">
+  <div class="dr2-tabs" role="tablist" id="evTabs">
+    <button type="button" class="dr2-tab" role="tab" aria-selected="true" data-pane="standings">Standings</button>
+    <button type="button" class="dr2-tab" role="tab" aria-selected="false" data-pane="stage">Stage results</button>
+  </div>
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Mode</span><span class="dr2-info__value">{{ mode }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Window</span><span class="dr2-info__value">{{ window }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Rounds</span><span class="dr2-info__value">{{ rounds|length }}</span></div>
+  </div>
+</div>
+
+<div class="lb-table dr2-pane" id="pane-standings">
+  <table class="dr2-table">
+    <thead>
+      <tr><th>#</th><th>Driver</th><th>R1 · Pikes Peak</th><th>R2 · Eifel</th><th>R3 · Sardinia</th><th>Total</th></tr>
+    </thead>
+    <tbody>
+      {% for s in standings %}
+      <tr{% if s.you %} class="is-focused"{% endif %}>
+        <td class="is-pos">{% if s.you %}<span class="dr2-posmark">{{ s.pos }}</span>{% else %}{{ s.pos }}{% endif %}</td>
+        <td>{{ s.driver }}</td>
+        <td class="is-num">{{ s.r1 }}</td>
+        <td class="is-num">{{ s.r2 }}</td>
+        <td class="is-num">{{ s.r3 }}</td>
+        <td class="is-num"><strong>{{ s.total }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="dr3-note">Power-stage bonus: the top five finishers of each round's final state earn +5 / +4 / +3 / +2 / +1, shown in brackets.</p>
+</div>
+
+<div class="lb-table dr2-pane" id="pane-stage" hidden>
+  <table class="dr2-table">
+    <thead>
+      <tr><th>#</th><th>Driver</th><th>Vehicle</th><th>Tyres</th><th>Spares</th><th>Input</th><th>Camera</th><th>Penalty</th><th>Time</th><th>Diff 1st</th></tr>
+    </thead>
+    <tbody>
+      {% for r in stage %}
+      <tr{% if r.you %} class="is-focused"{% endif %}>
+        <td class="is-pos">{% if r.you %}<span class="dr2-posmark">{{ r.pos }}</span>{% else %}{{ r.pos }}{% endif %}</td>
+        <td>{{ r.driver }}</td>
+        <td>{{ r.car }}</td>
+        <td>{{ r.tyres }}</td>
+        <td class="is-num">{{ r.spares }}</td>
+        <td>{{ r.input }}</td>
+        <td>{{ r.camera }}</td>
+        <td class="is-num">{{ r.penalty }}</td>
+        <td class="is-num">{{ r.time }}</td>
+        <td class="is-num">{{ r.diff }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="lb-foot">
+  <div class="dr2-counter">01 <span>/ {{ entries }} on stage</span></div>
+  <div class="dr2-legend">
+    <button type="button" class="dr2-legend__item"><span class="dr2-key">Q</span><span class="dr2-key">E</span> Cycle Tabs</button>
+    <button type="button" class="dr2-legend__item"><span class="dr2-key">Esc</span> Back</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tabs = document.querySelectorAll('#evTabs .dr2-tab');
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      tabs.forEach(function (x) { x.setAttribute('aria-selected', String(x === t)); });
+      var pane = t.getAttribute('data-pane');
+      document.getElementById('pane-standings').hidden = pane !== 'standings';
+      document.getElementById('pane-stage').hidden = pane !== 'stage';
+    });
+  });
+})();
+</script>
+{% endblock %}

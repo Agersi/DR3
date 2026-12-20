@@ -1,0 +1,92 @@
+{% extends "dr2_base.html" %}
+{% block title %}DR3 — DiRT Rally 2.0 community server{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Home</p>
+
+<section class="dr3-section">
+  <div class="dr2-subtitle">DiRT Rally 2.0 · Community club server</div>
+  <div class="dr2-header">DR3</div>
+  <p class="dr3-prose" style="margin-top:calc(20*var(--px))">
+    Clubs, championships and global leaderboards for DiRT Rally 2.0, powered by the
+    LegacyOverhaul mod. Set your DR3 token in the mod and every stage you run lands
+    here — no client to install, nothing to run.
+  </p>
+  <div class="dr3-btnrow">
+    <a class="dr2-btn" href="{{ url_for('preview.clubs') }}">Browse clubs</a>
+    <a class="dr2-btn" href="{{ url_for('preview.install') }}">Install the mod</a>
+  </div>
+</section>
+
+<section class="dr3-section">
+  <h2 class="dr2-heading">DR3 in numbers</h2>
+  <div class="dr3-stats">
+    {% for s in stats %}
+    <div class="dr3-stat">
+      <div class="dr3-stat__value">{{ s.value }}</div>
+      <span class="dr3-stat__label">{{ s.label }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="dr3-section">
+  <h2 class="dr2-heading">Active clubs</h2>
+  <p class="dr3-note">Sample data — a design preview, not the live directory.</p>
+  <div class="dr3-grid">
+    {% for c in clubs %}
+    <a class="dr3-card" href="{{ url_for('preview.club') }}">
+      <div class="dr3-card__title">{{ c.name }}</div>
+      <p class="dr3-card__desc">{{ c.tagline }}</p>
+      <div class="dr3-card__meta">
+        <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
+        <span class="dr2-badge dr2-badge--ghost">{{ c.status }}</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="dr3-section">
+  <h2 class="dr2-heading">Recent times</h2>
+  <div class="lb-table">
+    <table class="dr2-table">
+      <colgroup><col><col style="width:calc(180*var(--px))"><col style="width:calc(260*var(--px))"><col style="width:calc(140*var(--px))"></colgroup>
+      <thead>
+        <tr><th>Driver</th><th>Club</th><th>Vehicle</th><th>Time</th></tr>
+      </thead>
+      <tbody>
+        {% for r in recent %}
+        <tr{% if r.you %} class="is-focused"{% endif %}>
+          <td>{{ r.driver }}</td>
+          <td>Test Club</td>
+          <td>{{ r.car }}</td>
+          <td class="is-num">{{ r.time }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="dr3-section">
+  <h2 class="dr2-heading">Community</h2>
+  <div class="dr3-grid">
+    <a class="dr3-card" href="#">
+      <div class="dr3-card__title">GitHub</div>
+      <p class="dr3-card__desc">Open source — read the code, file issues.</p>
+    </a>
+    <a class="dr3-card" href="#">
+      <div class="dr3-card__title">Ko-fi</div>
+      <p class="dr3-card__desc">Buy the server a coffee if DR3 keeps you rallying.</p>
+    </a>
+    <a class="dr3-card" href="#">
+      <div class="dr3-card__title">Twitch</div>
+      <p class="dr3-card__desc">Watch championship rounds live.</p>
+    </a>
+    <a class="dr3-card" href="#">
+      <div class="dr3-card__title">Discord</div>
+      <p class="dr3-card__desc">Suggest features, report bugs, chat with other rally enthusiasts.</p>
+    </a>
+  </div>
+</section>
+{% endblock %}
