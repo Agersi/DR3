@@ -16,10 +16,19 @@
   </div>
 </div>
 
+<div class="dr3-rounds">
+  {% for r in rounds %}
+  <div class="dr3-round">
+    <span class="dr3-round__img"{% if r.img %} style="background-image:url('{{ r.img }}')"{% endif %}></span>
+    <span class="dr3-round__cap"><strong>{{ r.label }}</strong>&nbsp;{{ r.name }}</span>
+  </div>
+  {% endfor %}
+</div>
+
 <div class="lb-table dr2-pane" id="pane-standings">
   <table class="dr2-table">
     <thead>
-      <tr><th>#</th><th>Driver</th><th>R1 · Pikes Peak</th><th>R2 · Eifel</th><th>R3 · Sardinia</th><th>Total</th></tr>
+      <tr><th>#</th><th>Driver</th>{% for r in rounds %}<th>{{ r.label }} · {{ r.name }}</th>{% endfor %}<th>Total</th></tr>
     </thead>
     <tbody>
       {% for s in standings %}

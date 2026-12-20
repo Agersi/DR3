@@ -1,0 +1,86 @@
+"""Additive DR2 preview asset resolvers (Phase 3).
+
+Maps game int ids (Vehicle / VehicleClass / Location) to staged LegacyOverhaul
+artwork under ``static/dr2/`` via ``assets_manifest.json``. Purely additive —
+the live resolvers (class_thumbs / locations / cars_data) are untouched. Every
+helper returns '' when an id has no staged asset so templates can fall back to
+the kit's default surface instead of 404ing.
+
+The manifest is loaded once per process and cached. Like the other resolvers,
+``url_for``/``current_app`` are imported lazily inside functions (request- or
+app-scoped only).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+_MANIFEST: dict | None = None
+
+
+def _manifest() -> dict:
+    global _MANIFEST
+    if _MANIFEST is None:
+        from flask import current_app
+
+        p = Path(current_app.static_folder) / 'dr2' / 'assets_manifest.json'
+        try:
+            _MANIFEST = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            _MANIFEST = {'cars': {}, 'classes': {}, 'locations': {}}
+    return _MANIFEST
+
+
+def _static_url(relpath: str) -> str:
+    from flask import url_for
+
+    return url_for('static', filename='dr2/' + relpath) if relpath else ''
+
+
+# --- cars (keyed by Vehicle id) -------------------------------------------
+
+def dr2_car_url(vehicle_id) -> str:
+    e = _manifest().get('cars', {}).get(str(vehicle_id))
+    return _static_url(e['file']) if e else ''
+
+
+def dr2_car_name(vehicle_id) -> str:
+    e = _manifest().get('cars', {}).get(str(vehicle_id))
+    return (e or {}).get('name', '')
+
+
+def dr2_car_class_id(vehicle_id):
+    """Vehicle id -> VehicleClass int, or None when unknown."""
+    e = _manifest().get('cars', {}).get(str(vehicle_id))
+    if not e:
+        return None
+    cid = str(e.get('class_id', ''))
+    return int(cid) if cid.isdigit() else None
+
+
+# --- classes (keyed by VehicleClass id) -----------------------------------
+
+def dr2_class_label(class_id) -> str:
+    e = _manifest().get('classes', {}).get(str(class_id))
+    return (e or {}).get('name', '')
+
+
+def dr2_class_icon(class_id, size: str = 'main') -> str:
+    """Class icon URL; ``size`` is 'main' (176x112) or 'small' (80x48)."""
+    e = _manifest().get('classes', {}).get(str(class_id))
+    if not e:
+        return ''
+    key = 'small' if size == 'small' and 'small' in e else 'main'
+    return _static_url(e[key])
+
+
+# --- locations (keyed by Location id) -------------------------------------
+
+def dr2_location_url(location_id) -> str:
+    e = _manifest().get('locations', {}).get(str(location_id))
+    return _static_url(e['file']) if e else ''
+
+
+def dr2_location_name(location_id) -> str:
+    e = _manifest().get('locations', {}).get(str(location_id))
+    return (e or {}).get('name', '')

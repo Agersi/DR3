@@ -6,6 +6,8 @@ intentionally non-indexable (not in ``INDEXABLE_ENDPOINTS``) and use clearly
 sample data. See ``docs/notes/redesign_plan.md``."""
 from flask import Blueprint, redirect, render_template, url_for
 
+from . import dr2_assets as A
+
 preview_bp = Blueprint('preview', __name__)
 
 # Fictional sample rows (names/times are made up), mirroring the style guide's
@@ -42,11 +44,25 @@ _MEMBERS = [
 ]
 
 # Championship results (event display name is the club's name, per convention).
+# Rounds use real DR2/LO rally locations (game_data Location ids) so each round
+# can show its staged location artwork.
 _ROUNDS = [
-    {'label': 'R1', 'location': 'Pikes Peak'},
-    {'label': 'R2', 'location': 'Eifel'},
-    {'label': 'R3', 'location': 'Sardinia'},
+    {'label': 'R1', 'location_id': 13},   # Finland
+    {'label': 'R2', 'location_id': 5},    # Germany
+    {'label': 'R3', 'location_id': 2},    # Greece
 ]
+
+
+def _round_rows():
+    """Round label + real location name + staged location-art URL."""
+    return [
+        {
+            'label': r['label'],
+            'name': A.dr2_location_name(r['location_id']),
+            'img': A.dr2_location_url(r['location_id']),
+        }
+        for r in _ROUNDS
+    ]
 _STANDINGS = [
     {'pos': '01', 'driver': 'R. Lindqvist', 'r1': '25', 'r2': '22', 'r3': '—', 'total': '47'},
     {'pos': '02', 'driver': 'M. Ferreira', 'r1': '22', 'r2': '25', 'r3': '—', 'total': '47'},
@@ -62,14 +78,33 @@ _STAGE = [
     {'pos': '05', 'driver': 'T. Novak', 'car': 'Audi Sport quattro S1 Pikes Peak', 'tyres': 'Hard', 'spares': '0', 'input': 'KB', 'camera': 'Chase', 'penalty': '—', 'time': '03:14.661', 'diff': '+00:06.547'},
 ]
 
-_CARS = [
-    {'name': 'Peugeot 208 T16 Pikes Peak', 'class': 'Pikes Peak', 'top': '300 km/h', 'power': '620 hp'},
-    {'name': 'Audi Sport quattro S1 Pikes Peak', 'class': 'Pikes Peak', 'top': '295 km/h', 'power': '600 hp'},
-    {'name': 'Ford Fiesta RX', 'class': 'Rallycross', 'top': '240 km/h', 'power': '580 hp'},
-    {'name': 'Škoda Fabia R5', 'class': 'R5', 'top': '210 km/h', 'power': '310 hp'},
-    {'name': 'Subaru Impreza 555 S4', 'class': 'Gr.A', 'top': '205 km/h', 'power': '360 hp'},
-    {'name': 'Lancia Delta HF Integrale Evo', 'class': 'Gr.A', 'top': '200 km/h', 'power': '300 hp'},
+# Real LegacyOverhaul vehicles (game_data Vehicle ids) shown on the preview;
+# top speed / power are illustrative sample specs, not sourced data.
+_CAR_SAMPLES = [
+    (480, '210 km/h', '380 hp'),   # Lancia 037 Evo 2 — Group B RWD
+    (479, '240 km/h', '490 hp'),   # Peugeot 205 T16 Evo 2 — Group B 4WD
+    (394, '220 km/h', '400 hp'),   # Ford Sierra Cosworth RS500 — H3 RWD
+    (477, '200 km/h', '300 hp'),   # Lancia Delta HF Integrale — Group A
+    (529, '190 km/h', '180 hp'),   # Ford Fiesta R5 — R5
+    (502, '200 km/h', '460 hp'),   # Peugeot 208 WRX — RX Supercars
 ]
+
+
+def _car_rows():
+    """Vehicle rows for the preview: real name/class + staged card art."""
+    rows = []
+    for vid, top, power in _CAR_SAMPLES:
+        cid = A.dr2_car_class_id(vid)
+        rows.append({
+            'id': vid,
+            'name': A.dr2_car_name(vid),
+            'class': A.dr2_class_label(cid),
+            'class_icon': A.dr2_class_icon(cid, 'small'),
+            'img': A.dr2_car_url(vid),
+            'top': top,
+            'power': power,
+        })
+    return rows
 
 _DRIVERS = [
     {'driver': 'R. Lindqvist', 'stages': 312, 'completed': 289, 'distance': '4120 km'},
@@ -118,7 +153,7 @@ def club():
         club=_CLUBS[0],
         members=_MEMBERS,
         event_name=_CLUBS[0]['name'],
-        rounds=_ROUNDS,
+        rounds=_round_rows(),
         standings=_STANDINGS,
     )
 
@@ -130,7 +165,7 @@ def event():
         event_name='Test Club',
         mode='Multi-Location Rally',
         window='Fri 18:00 → Sun 22:00 UTC',
-        rounds=_ROUNDS,
+        rounds=_round_rows(),
         standings=_STANDINGS,
         stage=_STAGE,
         entries=len(_STAGE),
@@ -144,7 +179,8 @@ def leaderboard():
 
 @preview_bp.get('/preview/vehicles')
 def vehicles():
-    return render_template('dr2_vehicles.html', cars=_CARS, total=len(_CARS))
+    cars = _car_rows()
+    return render_template('dr2_vehicles.html', cars=cars, total=len(cars))
 
 
 @preview_bp.get('/preview/drivers')

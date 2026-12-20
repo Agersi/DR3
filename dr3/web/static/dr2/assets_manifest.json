@@ -1,0 +1,1094 @@
+{
+  "generated_by": "tools/stage_dr2_assets.py",
+  "note": "Staged LegacyOverhaul DR2 web assets. Keys are game int ids (Vehicle/VehicleClass/Location). Values hold static/dr2-relative filenames.",
+  "cars": {
+    "382": {
+      "file": "cars/lg_555_00.png",
+      "livery_id": "2906",
+      "class_id": "72",
+      "vehicle_code": "555",
+      "name": "Subaru Impreza 1995"
+    },
+    "385": {
+      "file": "cars/lg_mcs_00.png",
+      "livery_id": "2928",
+      "class_id": "101",
+      "vehicle_code": "mcs",
+      "name": "Mini Cooper S"
+    },
+    "389": {
+      "file": "cars/lg_ers_00.png",
+      "livery_id": "2907",
+      "class_id": "72",
+      "vehicle_code": "ers",
+      "name": "Ford Escort RS Cosworth"
+    },
+    "393": {
+      "file": "cars/lg_rsb_00.png",
+      "livery_id": "2916",
+      "class_id": "73",
+      "vehicle_code": "rsb",
+      "name": "Ford RS200"
+    },
+    "394": {
+      "file": "cars/lg_srs_00.png",
+      "livery_id": "2924",
+      "class_id": "98",
+      "vehicle_code": "srs",
+      "name": "Ford Sierra Cosworth RS500"
+    },
+    "395": {
+      "file": "cars/lg_for_abrahamsson_motorsport.png",
+      "livery_id": "3511",
+      "class_id": "94",
+      "vehicle_code": "for",
+      "name": "Ford Focus RS Rally 2007"
+    },
+    "396": {
+      "file": "cars/lg_m3r_00.png",
+      "livery_id": "2923",
+      "class_id": "98",
+      "vehicle_code": "m3r",
+      "name": "BMW E30 M3 Evo Rally"
+    },
+    "399": {
+      "file": "cars/lg_kad_00.png",
+      "livery_id": "2921",
+      "class_id": "97",
+      "vehicle_code": "kad",
+      "name": "Opel Kadett C GT/E"
+    },
+    "400": {
+      "file": "cars/lg_mta_00.png",
+      "livery_id": "2918",
+      "class_id": "74",
+      "vehicle_code": "mta",
+      "name": "Opel Manta 400"
+    },
+    "401": {
+      "file": "cars/lg_6rb_00.png",
+      "livery_id": "2912",
+      "class_id": "73",
+      "vehicle_code": "6rb",
+      "name": "MG Metro 6R4"
+    },
+    "468": {
+      "file": "cars/lg_ful_00.png",
+      "livery_id": "2929",
+      "class_id": "101",
+      "vehicle_code": "ful",
+      "name": "Lancia Fulvia HF"
+    },
+    "469": {
+      "file": "cars/lg_alp_00.png",
+      "livery_id": "3473",
+      "class_id": "97",
+      "vehicle_code": "alp",
+      "name": "Alpine A110 1600 S"
+    },
+    "470": {
+      "file": "cars/lg_str_00.png",
+      "livery_id": "2927",
+      "class_id": "98",
+      "vehicle_code": "str",
+      "name": "Lancia Stratos"
+    },
+    "471": {
+      "file": "cars/lg_131_00.png",
+      "livery_id": "2919",
+      "class_id": "97",
+      "vehicle_code": "131",
+      "name": "Fiat 131 Abarth Rally"
+    },
+    "472": {
+      "file": "cars/lg_r5t_00.png",
+      "livery_id": "3052",
+      "class_id": "98",
+      "vehicle_code": "r5t",
+      "name": "Renault 5 Turbo"
+    },
+    "477": {
+      "file": "cars/lg_ldi_00.png",
+      "livery_id": "2908",
+      "class_id": "72",
+      "vehicle_code": "ldi",
+      "name": "Lancia Delta HF Integrale"
+    },
+    "478": {
+      "file": "cars/lg_lds_00.png",
+      "livery_id": "2915",
+      "class_id": "73",
+      "vehicle_code": "lds",
+      "name": "Lancia Delta S4"
+    },
+    "479": {
+      "file": "cars/lg_20b_00.png",
+      "livery_id": "2911",
+      "class_id": "73",
+      "vehicle_code": "20b",
+      "name": "Peugeot 205 T16 Evo 2"
+    },
+    "480": {
+      "file": "cars/lg_037_00.png",
+      "livery_id": "2917",
+      "class_id": "74",
+      "vehicle_code": "037",
+      "name": "Lancia 037 Evo 2"
+    },
+    "482": {
+      "file": "cars/lg_mer_00.png",
+      "livery_id": "3437",
+      "class_id": "96",
+      "vehicle_code": "mer",
+      "name": "Mitsubishi Lancer Evolution X"
+    },
+    "483": {
+      "file": "cars/lg_306_00.png",
+      "livery_id": "2904",
+      "class_id": "86",
+      "vehicle_code": "306",
+      "name": "Peugeot 306 Maxi"
+    },
+    "484": {
+      "file": "cars/lg_sik_00.png",
+      "livery_id": "2905",
+      "class_id": "86",
+      "vehicle_code": "sik",
+      "name": "Seat Ibiza Kit Car"
+    },
+    "485": {
+      "file": "cars/lg_fow_00.png",
+      "livery_id": "2689",
+      "class_id": "94",
+      "vehicle_code": "fow",
+      "name": "Ford Focus RS Rally 2001"
+    },
+    "490": {
+      "file": "cars/lg_imp_00.png",
+      "livery_id": "2705",
+      "class_id": "94",
+      "vehicle_code": "imp",
+      "name": "Subaru Impreza (2001)"
+    },
+    "502": {
+      "file": "cars/lg_20x_00.png",
+      "livery_id": "2820",
+      "class_id": "78",
+      "vehicle_code": "20x",
+      "name": "Peugeot 208 WRX"
+    },
+    "504": {
+      "file": "cars/lg_frx_00.png",
+      "livery_id": "2822",
+      "class_id": "78",
+      "vehicle_code": "frx",
+      "name": "Ford Fiesta Rallycross Mk7"
+    },
+    "511": {
+      "file": "cars/lg_2bx_00.png",
+      "livery_id": "2951",
+      "class_id": "89",
+      "vehicle_code": "2bx",
+      "name": "Peugeot 205 T16 Rallycross"
+    },
+    "513": {
+      "file": "cars/lg_ocx_00.png",
+      "livery_id": "3079",
+      "class_id": "92",
+      "vehicle_code": "ocx",
+      "name": "Opel Corsa Super 1600"
+    },
+    "514": {
+      "file": "cars/lg_clx_12.png",
+      "livery_id": "3389",
+      "class_id": "92",
+      "vehicle_code": "clx",
+      "name": "Renault Sport Clio R.S. S1600"
+    },
+    "527": {
+      "file": "cars/lg_mr5_00.png",
+      "livery_id": "2891",
+      "class_id": "93",
+      "vehicle_code": "mr5",
+      "name": "Mitsubishi Space Star R5"
+    },
+    "529": {
+      "file": "cars/lg_fr5_00.png",
+      "livery_id": "2892",
+      "class_id": "93",
+      "vehicle_code": "fr5",
+      "name": "Ford Fiesta R5"
+    },
+    "530": {
+      "file": "cars/lg_20r_00.png",
+      "livery_id": "2893",
+      "class_id": "93",
+      "vehicle_code": "20r",
+      "name": "Peugeot 208 R5 T16"
+    },
+    "531": {
+      "file": "cars/lg_nr4_00.png",
+      "livery_id": "2894",
+      "class_id": "96",
+      "vehicle_code": "nr4",
+      "name": "Subaru WRX STI NR4"
+    },
+    "532": {
+      "file": "cars/lg_fr2_00.png",
+      "livery_id": "2897",
+      "class_id": "99",
+      "vehicle_code": "fr2",
+      "name": "Ford Fiesta R2"
+    },
+    "533": {
+      "file": "cars/lg_ada_00.png",
+      "livery_id": "2898",
+      "class_id": "99",
+      "vehicle_code": "ada",
+      "name": "Opel Adam R2"
+    },
+    "534": {
+      "file": "cars/lg_205_00.png",
+      "livery_id": "2899",
+      "class_id": "100",
+      "vehicle_code": "205",
+      "name": "Peugeot 205 GTI"
+    },
+    "535": {
+      "file": "cars/lg_crk_10.png",
+      "livery_id": "3050",
+      "class_id": "95",
+      "vehicle_code": "crk",
+      "name": "SpeedCar Xtrem"
+    },
+    "536": {
+      "file": "cars/lg_ev6_00.png",
+      "livery_id": "2910",
+      "class_id": "72",
+      "vehicle_code": "ev6",
+      "name": "Mitsubishi Lancer Evolution VI"
+    },
+    "537": {
+      "file": "cars/lg_aqe_00.png",
+      "livery_id": "2914",
+      "class_id": "73",
+      "vehicle_code": "aqe",
+      "name": "Audi Sport Quattro S1 E2"
+    },
+    "538": {
+      "file": "cars/lg_asc_00.png",
+      "livery_id": "2926",
+      "class_id": "98",
+      "vehicle_code": "asc",
+      "name": "Opel Ascona 400"
+    },
+    "541": {
+      "file": "cars/lg_rxl_00.png",
+      "livery_id": "2938",
+      "class_id": "102",
+      "vehicle_code": "rxl",
+      "name": "Ford Fiesta OMSE Supercar Lites"
+    },
+    "543": {
+      "file": "cars/lg_olx_00.png",
+      "livery_id": "2944",
+      "class_id": "92",
+      "vehicle_code": "olx",
+      "name": "Volkswagen Polo S1600"
+    },
+    "547": {
+      "file": "cars/lg_6r4_00.png",
+      "livery_id": "2949",
+      "class_id": "89",
+      "vehicle_code": "6r4",
+      "name": "MG Metro 6R4 Rallycross"
+    },
+    "548": {
+      "file": "cars/lg_ldx_00.png",
+      "livery_id": "2950",
+      "class_id": "89",
+      "vehicle_code": "ldx",
+      "name": "Lancia Delta S4 Rallycross"
+    },
+    "550": {
+      "file": "cars/lg_rs2_00.png",
+      "livery_id": "2953",
+      "class_id": "89",
+      "vehicle_code": "rs2",
+      "name": "Ford RS200 Evolution"
+    },
+    "554": {
+      "file": "cars/lg_amr_00.png",
+      "livery_id": "3358",
+      "class_id": "107",
+      "vehicle_code": "amr",
+      "name": "Aston Martin V8 Vantage GT4"
+    },
+    "555": {
+      "file": "cars/lg_es2_00.png",
+      "livery_id": "3359",
+      "class_id": "97",
+      "vehicle_code": "es2",
+      "name": "Ford Escort Mk II"
+    },
+    "556": {
+      "file": "cars/lg_gt4_00.png",
+      "livery_id": "3360",
+      "class_id": "107",
+      "vehicle_code": "gt4",
+      "name": "Ford Mustang GT4"
+    },
+    "557": {
+      "file": "cars/lg_202_00.png",
+      "livery_id": "3361",
+      "class_id": "99",
+      "vehicle_code": "202",
+      "name": "Peugeot 208 R2"
+    },
+    "558": {
+      "file": "cars/lg_gti_00.png",
+      "livery_id": "3362",
+      "class_id": "100",
+      "vehicle_code": "gti",
+      "name": "Volkswagen Golf GTI 16V"
+    },
+    "559": {
+      "file": "cars/lg_24z_00.png",
+      "livery_id": "3363",
+      "class_id": "98",
+      "vehicle_code": "24z",
+      "name": "Datsun 240Z"
+    },
+    "560": {
+      "file": "cars/lg_sr5_00.png",
+      "livery_id": "3364",
+      "class_id": "93",
+      "vehicle_code": "sr5",
+      "name": "Skoda Fabia R5"
+    },
+    "561": {
+      "file": "cars/lg_c3r_00.png",
+      "livery_id": "3365",
+      "class_id": "93",
+      "vehicle_code": "c3r",
+      "name": "Citroen C3 R5"
+    },
+    "562": {
+      "file": "cars/lg_pr5_00.png",
+      "livery_id": "3366",
+      "class_id": "93",
+      "vehicle_code": "pr5",
+      "name": "Volkswagen Polo GTI R5"
+    },
+    "563": {
+      "file": "cars/lg_m2r_00.png",
+      "livery_id": "3367",
+      "class_id": "107",
+      "vehicle_code": "m2r",
+      "name": "BMW M2 Competition"
+    },
+    "564": {
+      "file": "cars/lg_car_14.png",
+      "livery_id": "3368",
+      "class_id": "107",
+      "vehicle_code": "car",
+      "name": "Chevrolet Camaro GT4.R"
+    },
+    "565": {
+      "file": "cars/lg_99r_00.png",
+      "livery_id": "3369",
+      "class_id": "107",
+      "vehicle_code": "99r",
+      "name": "Porsche 911 RGT Rally Spec"
+    },
+    "566": {
+      "file": "cars/lg_s1x_00.png",
+      "livery_id": "3370",
+      "class_id": "78",
+      "vehicle_code": "s1x",
+      "name": "Audi S1 EKS RX Quattro"
+    },
+    "567": {
+      "file": "cars/lg_f8x_00.png",
+      "livery_id": "3371",
+      "class_id": "78",
+      "vehicle_code": "f8x",
+      "name": "Ford Fiesta Rallycross Mk8"
+    },
+    "569": {
+      "file": "cars/lg_rmx_00.png",
+      "livery_id": "3373",
+      "class_id": "78",
+      "vehicle_code": "rmx",
+      "name": "Renault Megane RS RX"
+    },
+    "570": {
+      "file": "cars/lg_vwx_00.png",
+      "livery_id": "3374",
+      "class_id": "78",
+      "vehicle_code": "vwx",
+      "name": "Volkswagen Polo R Supercar"
+    },
+    "571": {
+      "file": "cars/lg_stx_00.png",
+      "livery_id": "3461",
+      "class_id": "78",
+      "vehicle_code": "stx",
+      "name": "Subaru WRX STI Rallycross"
+    },
+    "572": {
+      "file": "cars/lg_cds_00.png",
+      "livery_id": "3475",
+      "class_id": "101",
+      "vehicle_code": "cds",
+      "name": "DS Automobiles DS 21"
+    },
+    "573": {
+      "file": "cars/lg_c4r_00.png",
+      "livery_id": "3484",
+      "class_id": "94",
+      "vehicle_code": "c4r",
+      "name": "Citroen C4 Rally"
+    },
+    "574": {
+      "file": "cars/lg_fab_00.png",
+      "livery_id": "3485",
+      "class_id": "94",
+      "vehicle_code": "fab",
+      "name": "Skoda Fabia Rally"
+    },
+    "575": {
+      "file": "cars/lg_m1p_00.png",
+      "livery_id": "3494",
+      "class_id": "74",
+      "vehicle_code": "m1p",
+      "name": "BMW M1 Procar Rally"
+    },
+    "576": {
+      "file": "cars/lg_swr_00.png",
+      "livery_id": "3513",
+      "class_id": "94",
+      "vehicle_code": "swr",
+      "name": "Subaru Impreza"
+    },
+    "577": {
+      "file": "cars/lg_scr_00.png",
+      "livery_id": "3654",
+      "class_id": "74",
+      "vehicle_code": "scr",
+      "name": "Porsche 911 SC RS"
+    },
+    "578": {
+      "file": "cars/lg_206_00.png",
+      "livery_id": "3690",
+      "class_id": "94",
+      "vehicle_code": "206",
+      "name": "Peugeot 206 Rally"
+    },
+    "579": {
+      "file": "cars/lg_r9x_03.png",
+      "livery_id": "3719",
+      "class_id": "108",
+      "vehicle_code": "r9x",
+      "name": "Renault Megane R.S. RX"
+    },
+    "580": {
+      "file": "cars/lg_29x_esports_00.png",
+      "livery_id": "3822",
+      "class_id": "108",
+      "vehicle_code": "29x",
+      "name": "Peugeot 208 WRX"
+    },
+    "581": {
+      "file": "cars/lg_a9x_03.png",
+      "livery_id": "3713",
+      "class_id": "108",
+      "vehicle_code": "a9x",
+      "name": "Audi S1 EKS RX Quattro"
+    },
+    "582": {
+      "file": "cars/lg_vwk_00.png",
+      "livery_id": "3722",
+      "class_id": "86",
+      "vehicle_code": "vwk",
+      "name": "Volkswagen Golf KitCar"
+    },
+    "585": {
+      "file": "cars/lg_rcx_00.png",
+      "livery_id": "3765",
+      "class_id": "108",
+      "vehicle_code": "rcx",
+      "name": "Renault Clio R.S. RX"
+    },
+    "586": {
+      "file": "cars/lg_rxs_00.png",
+      "livery_id": "3767",
+      "class_id": "108",
+      "vehicle_code": "rxs",
+      "name": "Ford Fiesta RXS Evo 5"
+    },
+    "587": {
+      "file": "cars/lg_f9x_02.png",
+      "livery_id": "3770",
+      "class_id": "108",
+      "vehicle_code": "f9x",
+      "name": "Ford Fiesta RX (Mk8)"
+    },
+    "588": {
+      "file": "cars/lg_msx_00.png",
+      "livery_id": "3763",
+      "class_id": "108",
+      "vehicle_code": "msx",
+      "name": "Mini Cooper SX1"
+    },
+    "589": {
+      "file": "cars/lg_f7x_06.png",
+      "livery_id": "3772",
+      "class_id": "108",
+      "vehicle_code": "f7x",
+      "name": "Ford Fiesta Rallycross (Stard)"
+    },
+    "590": {
+      "file": "cars/lg_s9x_00.png",
+      "livery_id": "3764",
+      "class_id": "108",
+      "vehicle_code": "s9x",
+      "name": "Seat Ibiza RX"
+    },
+    "593": {
+      "file": "cars/lg_22b_00.png",
+      "livery_id": "3774",
+      "class_id": "94",
+      "vehicle_code": "22b",
+      "name": "Subaru Impreza S4 Rally"
+    },
+    "597": {
+      "file": "cars/lg_leg_00.png",
+      "livery_id": "3779",
+      "class_id": "72",
+      "vehicle_code": "leg",
+      "name": "Subaru Legacy RS"
+    },
+    "600": {
+      "file": "cars/lg_f85_00.png",
+      "livery_id": "3874",
+      "class_id": "93",
+      "vehicle_code": "f85",
+      "name": "Ford Fiesta R5 MkII"
+    },
+    "601": {
+      "file": "cars/lg_20p_00.png",
+      "livery_id": "3893",
+      "class_id": "109",
+      "vehicle_code": "20p",
+      "name": "Peugeot 205 T16 Pikes Peak"
+    },
+    "602": {
+      "file": "cars/lg_aqp_00.png",
+      "livery_id": "3894",
+      "class_id": "109",
+      "vehicle_code": "aqp",
+      "name": "Audi Sport Quattro S1 Pikes Peak"
+    },
+    "603": {
+      "file": "cars/lg_405_00.png",
+      "livery_id": "3895",
+      "class_id": "109",
+      "vehicle_code": "405",
+      "name": "Peugeot 405 T16 Pikes Peak"
+    },
+    "604": {
+      "file": "cars/lg_208_00.png",
+      "livery_id": "3896",
+      "class_id": "110",
+      "vehicle_code": "208",
+      "name": "Peugeot 208 T16 Pikes Peak"
+    },
+    "605": {
+      "file": "cars/lg_i20_00.png",
+      "livery_id": "3897",
+      "class_id": "111",
+      "vehicle_code": "i20",
+      "name": "Hyundai i20 WRC MK 1"
+    },
+    "606": {
+      "file": "cars/lg_pol_00.png",
+      "livery_id": "3898",
+      "class_id": "111",
+      "vehicle_code": "pol",
+      "name": "Volkswagen Polo R WRC"
+    },
+    "607": {
+      "file": "cars/lg_ffr_00.png",
+      "livery_id": "3899",
+      "class_id": "111",
+      "vehicle_code": "ffr",
+      "name": "Ford Fiesta RS WRC"
+    },
+    "608": {
+      "file": "cars/lg_mcr_00.png",
+      "livery_id": "3900",
+      "class_id": "111",
+      "vehicle_code": "mcr",
+      "name": "MINI Countryman Rally Edition"
+    },
+    "609": {
+      "file": "cars/lg_aqb_00.png",
+      "livery_id": "3931",
+      "class_id": "73",
+      "vehicle_code": "aqb",
+      "name": "Audi Sport quattro Rallye"
+    },
+    "610": {
+      "file": "cars/lg_sti_00.png",
+      "livery_id": "3932",
+      "class_id": "96",
+      "vehicle_code": "sti",
+      "name": "Subaru Impreza WRX STI"
+    },
+    "621": {
+      "file": "cars/lg_cgt_00.png",
+      "livery_id": "4001",
+      "class_id": "72",
+      "vehicle_code": "cgt",
+      "name": "Toyota Celica GT-Four"
+    },
+    "622": {
+      "file": "cars/lg_sx4_00.png",
+      "livery_id": "4006",
+      "class_id": "110",
+      "vehicle_code": "sx4",
+      "name": "Monster Sport SX4 Hillclimb Special"
+    },
+    "623": {
+      "file": "cars/lg_fpp_00.png",
+      "livery_id": "4012",
+      "class_id": "110",
+      "vehicle_code": "fpp",
+      "name": "Ford Fiesta OMSE Hillclimb Special"
+    },
+    "624": {
+      "file": "cars/lg_rmt_00.png",
+      "livery_id": "4017",
+      "class_id": "110",
+      "vehicle_code": "rmt",
+      "name": "Rhys Millen Racing PM580"
+    },
+    "625": {
+      "file": "cars/lg_tac_00.png",
+      "livery_id": "4023",
+      "class_id": "109",
+      "vehicle_code": "tac",
+      "name": "Toyota Tacoma"
+    },
+    "626": {
+      "file": "cars/lg_n12_00.png",
+      "livery_id": "4029",
+      "class_id": "96",
+      "vehicle_code": "n12",
+      "name": "Subaru Impreza WRX STI N12"
+    },
+    "627": {
+      "file": "cars/lg_207_00.png",
+      "livery_id": "4035",
+      "class_id": "121",
+      "vehicle_code": "207",
+      "name": "Peugeot 207 S2000"
+    },
+    "628": {
+      "file": "cars/lg_pun_00.png",
+      "livery_id": "4040",
+      "class_id": "121",
+      "vehicle_code": "pun",
+      "name": "Abarth Grande Punto S2000"
+    },
+    "651": {
+      "file": "cars/lg_307_00.png",
+      "livery_id": "4301",
+      "class_id": "94",
+      "vehicle_code": "307",
+      "name": "Peugeot 307 WRC"
+    },
+    "652": {
+      "file": "cars/lg_fto_00.png",
+      "livery_id": "4304",
+      "class_id": "109",
+      "vehicle_code": "fto",
+      "name": "Mitsubishi FTO"
+    },
+    "653": {
+      "file": "cars/lg_cel_00.png",
+      "livery_id": "4307",
+      "class_id": "109",
+      "vehicle_code": "cel",
+      "name": "Toyota Celica GT Pikes Peak"
+    },
+    "654": {
+      "file": "cars/lg_esc_00.png",
+      "livery_id": "4310",
+      "class_id": "109",
+      "vehicle_code": "esc",
+      "name": "Suzuki Escudo Pikes Peak"
+    },
+    "655": {
+      "file": "cars/lg_frl_00.png",
+      "livery_id": "4313",
+      "class_id": "122",
+      "vehicle_code": "frl",
+      "name": "Freightliner Century Class S/T"
+    },
+    "656": {
+      "file": "cars/lg_k2k_00.png",
+      "livery_id": "4316",
+      "class_id": "122",
+      "vehicle_code": "k2k",
+      "name": "Kenworth T2000"
+    },
+    "657": {
+      "file": "cars/lg_cc2_00.png",
+      "livery_id": "4319",
+      "class_id": "123",
+      "vehicle_code": "cc2",
+      "name": "Citroën C2 Super 1600"
+    },
+    "658": {
+      "file": "cars/lg_cli_00.png",
+      "livery_id": "4322",
+      "class_id": "123",
+      "vehicle_code": "cli",
+      "name": "Renault Clio R.S. S1600"
+    },
+    "659": {
+      "file": "cars/lg_cor_00.png",
+      "livery_id": "4328",
+      "class_id": "123",
+      "vehicle_code": "cor",
+      "name": "Opel Corsa Super 1600"
+    },
+    "660": {
+      "file": "cars/lg_sst_00.png",
+      "livery_id": "4333",
+      "class_id": "123",
+      "vehicle_code": "sst",
+      "name": "Suzuki Swift Super 1600"
+    },
+    "711": {
+      "file": "cars/lg_dal_00.png",
+      "livery_id": "4901",
+      "class_id": "110",
+      "vehicle_code": "dal",
+      "name": "Dallenbach Special"
+    },
+    "712": {
+      "file": "cars/lg_e9r_00.png",
+      "livery_id": "4911",
+      "class_id": "96",
+      "vehicle_code": "e9r",
+      "name": "Mitsubishi Lancer Evolution IX"
+    }
+  },
+  "classes": {
+    "72": {
+      "code": "rally_grp_a",
+      "name": "Group A",
+      "main": "classes/logo_rally_grp_a.png",
+      "small": "classes/logo_rally_grp_a_s.png"
+    },
+    "73": {
+      "code": "rally_grp_b_4wd",
+      "name": "Group B 4WD",
+      "main": "classes/logo_rally_grp_b_4wd.png",
+      "small": "classes/logo_rally_grp_b_4wd_s.png"
+    },
+    "74": {
+      "code": "rally_grp_b_rwd",
+      "name": "Group B RWD",
+      "main": "classes/logo_rally_grp_b_rwd.png",
+      "small": "classes/logo_rally_grp_b_rwd_s.png"
+    },
+    "78": {
+      "code": "rallyx_supercars",
+      "name": "RX Supercars",
+      "main": "classes/logo_rallyx_supercars.png",
+      "small": "classes/logo_rallyx_supercars_s.png"
+    },
+    "86": {
+      "code": "rally_kitcar",
+      "name": "F2 Kit Car",
+      "main": "classes/logo_rally_kitcar.png",
+      "small": "classes/logo_rally_kitcar_s.png"
+    },
+    "89": {
+      "code": "rallyx_group_b_rallycross",
+      "name": "Group B Rallycross",
+      "main": "classes/logo_rallyx_group_b_rallycross.png",
+      "small": "classes/logo_rallyx_group_b_rallycross_s.png"
+    },
+    "92": {
+      "code": "rallyx_1600s",
+      "name": "RX Super 1600",
+      "main": "classes/logo_rallyx_1600s.png",
+      "small": "classes/logo_rallyx_1600s_s.png"
+    },
+    "93": {
+      "code": "rally_r5",
+      "name": "R5",
+      "main": "classes/logo_rally_r5.png",
+      "small": "classes/logo_rally_r5_s.png"
+    },
+    "94": {
+      "code": "rally_up_to_2000_4wd",
+      "name": "2000cc 4WD",
+      "main": "classes/logo_rally_up_to_2000_4wd.png",
+      "small": "classes/logo_rally_up_to_2000_4wd_s.png"
+    },
+    "95": {
+      "code": "multi_crosskart",
+      "name": "Cross Kart",
+      "main": "classes/logo_multi_crosskart.png",
+      "small": "classes/logo_multi_crosskart_s.png"
+    },
+    "96": {
+      "code": "rally_nr4_r4",
+      "name": "NR4/R4",
+      "main": "classes/logo_rally_nr4_r4.png",
+      "small": "classes/logo_rally_nr4_r4_s.png"
+    },
+    "97": {
+      "code": "rally_h2_rwd",
+      "name": "H2 RWD",
+      "main": "classes/logo_rally_h2_rwd.png",
+      "small": "classes/logo_rally_h2_rwd_s.png"
+    },
+    "98": {
+      "code": "rally_h3_rwd",
+      "name": "H3 RWD",
+      "main": "classes/logo_rally_h3_rwd.png",
+      "small": "classes/logo_rally_h3_rwd_s.png"
+    },
+    "99": {
+      "code": "rally_r2",
+      "name": "R2",
+      "main": "classes/logo_rally_r2.png",
+      "small": "classes/logo_rally_r2_s.png"
+    },
+    "100": {
+      "code": "rally_h2_fwd",
+      "name": "H2 FWD",
+      "main": "classes/logo_rally_h2_fwd.png",
+      "small": "classes/logo_rally_h2_fwd_s.png"
+    },
+    "101": {
+      "code": "rally_h1_fwd",
+      "name": "H1 FWD",
+      "main": "classes/logo_rally_h1_fwd.png",
+      "small": "classes/logo_rally_h1_fwd_s.png"
+    },
+    "102": {
+      "code": "rallyx_lites",
+      "name": "RX2",
+      "main": "classes/logo_rallyx_lites.png",
+      "small": "classes/logo_rallyx_lites_s.png"
+    },
+    "107": {
+      "code": "rally_r_gt",
+      "name": "Rally GT",
+      "main": "classes/logo_rally_r_gt.png",
+      "small": "classes/logo_rally_r_gt_s.png"
+    },
+    "108": {
+      "code": "rallyx_supercars_2019",
+      "name": "RX Supercars 2019",
+      "main": "classes/logo_rallyx_supercars_2019.png",
+      "small": "classes/logo_rallyx_supercars_2019_s.png"
+    },
+    "109": {
+      "code": "hillclimb_historic",
+      "name": "Hillclimb Legends",
+      "main": "classes/logo_hillclimb_historic.png",
+      "small": "classes/logo_hillclimb_historic_s.png"
+    },
+    "110": {
+      "code": "hillclimb_modern",
+      "name": "Hillclimb Unlimited",
+      "main": "classes/logo_hillclimb_modern.png",
+      "small": "classes/logo_hillclimb_modern_s.png"
+    },
+    "111": {
+      "code": "rally_wrc_2010s",
+      "name": "2010s",
+      "main": "classes/logo_rally_wrc_2010s.png",
+      "small": "classes/logo_rally_wrc_2010s_s.png"
+    },
+    "121": {
+      "code": "rally_s2000",
+      "name": "S2000",
+      "main": "classes/logo_rally_s2000.png",
+      "small": "classes/logo_rally_s2000_s.png"
+    },
+    "122": {
+      "code": "hillclimb_big_rig",
+      "name": "Hillclimb Big Rig",
+      "main": "classes/logo_hillclimb_big_rig.png",
+      "small": "classes/logo_hillclimb_big_rig_s.png"
+    },
+    "123": {
+      "code": "rally_s1600",
+      "name": "Super 1600",
+      "main": "classes/logo_rally_s1600.png",
+      "small": "classes/logo_rally_s1600_s.png"
+    }
+  },
+  "locations": {
+    "2": {
+      "file": "locations/s_greece.png",
+      "key": "greece",
+      "name": "Greece"
+    },
+    "3": {
+      "file": "locations/s_wales.png",
+      "key": "wales",
+      "name": "Wales"
+    },
+    "4": {
+      "file": "locations/s_france.png",
+      "key": "france",
+      "name": "Monte Carlo"
+    },
+    "5": {
+      "file": "locations/s_germany.png",
+      "key": "germany",
+      "name": "Germany"
+    },
+    "9": {
+      "file": "locations/s_lydden_hill.png",
+      "key": "lydden_hill",
+      "name": "Lydden Hill"
+    },
+    "10": {
+      "file": "locations/s_hell.png",
+      "key": "hell",
+      "name": "Hell"
+    },
+    "11": {
+      "file": "locations/s_holjes.png",
+      "key": "holjes",
+      "name": "Höljes"
+    },
+    "13": {
+      "file": "locations/s_finland.png",
+      "key": "finland",
+      "name": "Finland"
+    },
+    "14": {
+      "file": "locations/s_sweden.png",
+      "key": "sweden",
+      "name": "Sweden"
+    },
+    "16": {
+      "file": "locations/s_australia.png",
+      "key": "australia",
+      "name": "Australia"
+    },
+    "17": {
+      "file": "locations/s_argentina.png",
+      "key": "argentina",
+      "name": "Argentina"
+    },
+    "18": {
+      "file": "locations/s_loheac.png",
+      "key": "loheac",
+      "name": "Loheac"
+    },
+    "19": {
+      "file": "locations/s_montalegre.png",
+      "key": "montalegre",
+      "name": "Montalegre"
+    },
+    "20": {
+      "file": "locations/s_barcelona.png",
+      "key": "barcelona",
+      "name": "Barcelona"
+    },
+    "22": {
+      "file": "locations/s_twin_peaks.png",
+      "key": "twin_peaks",
+      "name": "Twin Peaks"
+    },
+    "30": {
+      "file": "locations/s_trois_rivieres.png",
+      "key": "trois_rivieres",
+      "name": "Trois-Rivières"
+    },
+    "31": {
+      "file": "locations/s_spain.png",
+      "key": "spain",
+      "name": "Spain"
+    },
+    "34": {
+      "file": "locations/s_new_zealand.png",
+      "key": "new_zealand",
+      "name": "New Zealand"
+    },
+    "36": {
+      "file": "locations/s_poland.png",
+      "key": "poland",
+      "name": "Poland"
+    },
+    "37": {
+      "file": "locations/s_michigan.png",
+      "key": "michigan",
+      "name": "New England"
+    },
+    "38": {
+      "file": "locations/s_silverstone.png",
+      "key": "silverstone",
+      "name": "Silverstone"
+    },
+    "39": {
+      "file": "locations/s_mettet.png",
+      "key": "mettet",
+      "name": "Mettet"
+    },
+    "40": {
+      "file": "locations/s_estering.png",
+      "key": "estering",
+      "name": "Estering"
+    },
+    "41": {
+      "file": "locations/s_riga.png",
+      "key": "riga",
+      "name": "Bikernieki"
+    },
+    "42": {
+      "file": "locations/s_killarney.png",
+      "key": "killarney",
+      "name": "Killarney"
+    },
+    "43": {
+      "file": "locations/s_yas_marina.png",
+      "key": "yas_marina",
+      "name": "Yas Marina"
+    },
+    "46": {
+      "file": "locations/s_scotland_gravel.png",
+      "key": "scotland_gravel",
+      "name": "Scotland"
+    },
+    "47": {
+      "file": "locations/s_pikes_peak.png",
+      "key": "pikes_peak",
+      "name": "Pikes Peak"
+    },
+    "48": {
+      "file": "locations/s_pikes_peak_historic.png",
+      "key": "pikes_peak_historic",
+      "name": "Pikes Peak (Mixed Surface)"
+    },
+    "49": {
+      "file": "locations/s_pikes_peak_historic_02.png",
+      "key": "pikes_peak_historic_02",
+      "name": "Pikes Peak (Gravel)"
+    }
+  }
+}

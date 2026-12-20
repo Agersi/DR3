@@ -29,7 +29,7 @@
       <h2 class="dr2-heading" style="margin-top:calc(30*var(--px))">Championship standings — {{ event_name }}</h2>
       <table class="dr2-table">
         <thead>
-          <tr><th>#</th><th>Driver</th><th>R1 · Pikes Peak</th><th>R2 · Eifel</th><th>R3 · Sardinia</th><th>Total</th></tr>
+          <tr><th>#</th><th>Driver</th>{% for r in rounds %}<th>{{ r.label }} · {{ r.name }}</th>{% endfor %}<th>Total</th></tr>
         </thead>
         <tbody>
           {% for s in standings %}
@@ -69,9 +69,12 @@
     <div class="dr2-panel">
       <div class="dr2-panel__title">Current championship</div>
       <p class="dr2-panel__body">{{ event_name }} — Multi-Location Rally. All rallies are available at once inside one shared window.</p>
-      <div class="dr2-info" style="margin-top:calc(20*var(--px))">
+      <div class="dr3-rounds" style="margin-top:calc(20*var(--px))">
         {% for r in rounds %}
-        <div class="dr2-info__item"><span class="dr2-info__label">{{ r.label }}</span><span class="dr2-info__value">{{ r.location }}</span></div>
+        <div class="dr3-round">
+          <span class="dr3-round__img"{% if r.img %} style="background-image:url('{{ r.img }}')"{% endif %}></span>
+          <span class="dr3-round__cap"><strong>{{ r.label }}</strong>&nbsp;{{ r.name }}</span>
+        </div>
         {% endfor %}
       </div>
     </div>

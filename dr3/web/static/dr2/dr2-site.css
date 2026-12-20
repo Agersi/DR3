@@ -137,6 +137,16 @@ a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 /* small caption line under a section heading */
 .dr3-note { margin-top: calc(16 * var(--px)); font: 400 var(--fs-small)/1.4 var(--font-body); color: var(--w-50); }
 
+/* class icon in a vehicle tile sub-line (additive; kit .dr2-tile untouched) */
+.dr3-clsicon { height: calc(20 * var(--px)); width: auto; vertical-align: middle; margin-right: calc(6 * var(--px)); opacity: .95; }
+
+/* championship rounds with staged location artwork (additive .dr3-* layout) */
+.dr3-rounds { display: flex; flex-wrap: wrap; gap: calc(18 * var(--px)); margin-top: calc(24 * var(--px)); }
+.dr3-round { box-sizing: border-box; flex: 1 1 calc(200 * var(--px)); max-width: calc(260 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-round__img { display: block; width: 100%; height: calc(120 * var(--px)); background-size: cover; background-position: center; opacity: .92; border-bottom: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-round__cap { display: block; padding: calc(10 * var(--px)) calc(14 * var(--px)); font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-80); text-transform: uppercase; letter-spacing: .04em; }
+.dr3-round__cap strong { font: italic var(--fw-display) calc(22 * var(--px))/1 var(--font-display); color: var(--w-100); margin-right: calc(6 * var(--px)); }
+
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {
   .dr2-topbar, .dr2-main, .dr2-footer { padding-left: calc(24 * var(--px)); padding-right: calc(24 * var(--px)); }
