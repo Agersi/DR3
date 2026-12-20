@@ -1,0 +1,82 @@
+{% extends "dr2_base.html" %}
+{% block title %}Leaderboards · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Leaderboards</p>
+<div class="dr2-header">Pikes Peak — Sector 1</div>
+
+<div class="lb-head">
+  <div class="dr2-tabs" role="tablist" id="lbTabs">
+    <button type="button" class="dr2-tab" role="tab" aria-selected="true" data-pane="times">Best Times</button>
+    <button type="button" class="dr2-tab" role="tab" aria-selected="false" data-pane="distance">Distance Driven</button>
+  </div>
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Location</span><span class="dr2-info__value">Pikes Peak</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Length</span><span class="dr2-info__value">6.33 km</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Car</span><span class="dr2-info__value">All cars</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Entries</span><span class="dr2-info__value">{{ entries }}</span></div>
+  </div>
+</div>
+
+<div class="lb-table dr2-pane" id="pane-times" data-dr2-group>
+  <table class="dr2-table">
+    <colgroup>
+      <col style="width:calc(90*var(--px))"><col><col style="width:calc(170*var(--px))"><col style="width:calc(180*var(--px))"><col style="width:calc(160*var(--px))">
+    </colgroup>
+    <thead>
+      <tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Diff 1st</th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr{% if r.you %} class="is-focused"{% endif %}>
+        <td class="is-pos">{% if r.you %}<span class="dr2-posmark">{{ r.pos }}</span>{% else %}{{ r.pos }}{% endif %}</td>
+        <td>{{ r.driver }}</td>
+        <td>{{ r.car }}</td>
+        <td class="is-num">{{ r.time }}</td>
+        <td class="is-num">{{ r.diff }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="lb-table dr2-pane" id="pane-distance" hidden>
+  <table class="dr2-table">
+    <colgroup><col style="width:calc(90*var(--px))"><col><col></colgroup>
+    <thead><tr><th>Pos</th><th>Driver</th><th>Distance</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr{% if r.you %} class="is-focused"{% endif %}>
+        <td class="is-pos">{{ r.pos }}</td>
+        <td>{{ r.driver }}</td>
+        <td class="is-num">— km</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="lb-foot">
+  <div class="dr2-counter">01 <span>/ {{ entries }}</span></div>
+  <div class="dr2-legend">
+    <button type="button" class="dr2-legend__item"><span class="dr2-key">Q</span><span class="dr2-key">E</span> Cycle Tabs</button>
+    <button type="button" class="dr2-legend__item"><span class="dr2-key">F</span> Filters</button>
+    <button type="button" class="dr2-legend__item"><span class="dr2-key">Esc</span> Back</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tabs = document.querySelectorAll('#lbTabs .dr2-tab');
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      tabs.forEach(function (x) { x.setAttribute('aria-selected', String(x === t)); });
+      var pane = t.getAttribute('data-pane');
+      document.getElementById('pane-times').hidden = pane !== 'times';
+      document.getElementById('pane-distance').hidden = pane !== 'distance';
+    });
+  });
+})();
+</script>
+{% endblock %}

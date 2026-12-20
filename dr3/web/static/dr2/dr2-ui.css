@@ -1,0 +1,443 @@
+/* ==========================================================================
+   dr2-ui.css — a DiRT Rally 2.0-style UI kit for the web (DR3 / byagersi.com)
+   Measured from the game's UI database (frontend/databases/persistentDB.pssg),
+   screenshots at 1920x1200 and a 30 fps screen recording. See the style guide
+   (DR2_UI_style_guide.html) for the reasoning behind each value.
+
+   No game assets are used here: no textures, no logos, no game fonts.
+   Fonts: Barlow Condensed + Roboto Condensed (Google Fonts, SIL OFL).
+     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,600;1,700&family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
+
+   SIZES: every size below is written in "game px" (the game is authored for
+   1920x1080 and scales uniformly) and multiplied by --s.
+     --s: 1    -> exactly the game's sizes (TV distance, 1080p)
+     --s: .75  -> recommended for a desktop website (26 px body -> 19.5 px)
+   ========================================================================== */
+
+:root {
+  /* ---- scale (see the size tokens further down) ---------------------- */
+  --s: .75;
+
+  /* ---- colour: accent -------------------------------------------------- */
+  --dr2-red: #FF0039;            /* THE accent: breadcrumb, arrows, fills, subtitles */
+  --dr2-red-line: #FF003F;       /* active-tab underline */
+  --dr2-red-soft: rgb(255 0 57 / .40); /* unavailable arrow on a focused row */
+
+  /* ---- colour: white tiers (text and lines are white at fixed opacities) */
+  --w-100: #FFFFFF;
+  --w-80: rgb(255 255 255 / .80); /* heading rules, secondary text */
+  --w-60: rgb(255 255 255 / .60); /* labels */
+  --w-50: rgb(255 255 255 / .50); /* table headers, sidebar divider */
+  --w-40: rgb(255 255 255 / .40); /* inactive tabs, disabled, unavailable arrow */
+  --w-30: rgb(255 255 255 / .30); /* button stroke */
+  --w-20: rgb(255 255 255 / .20); /* scrollbar track, legend separators */
+  --w-10: rgb(255 255 255 / .10); /* table row dividers */
+  --w-05: rgb(255 255 255 / .05); /* option-row dividers */
+
+  /* ---- colour: black tiers (surfaces over the blurred background) ------ */
+  --k-15: rgb(0 0 0 / .15);
+  --k-20: rgb(0 0 0 / .20);       /* row pill (optional) */
+  --k-40: rgb(0 0 0 / .40);       /* panels, tiles, unfocused buttons */
+  --k-60: rgb(0 0 0 / .60);       /* popup dim */
+  --dr2-tile: rgb(0 0 10 / .40);  /* menu tile background (#00000A @ 40%) */
+  --dr2-bg: #050508;              /* page base under the photo */
+
+  /* ---- colour: text on the white focus bar ------------------------------ */
+  --dr2-ink: #292931;
+
+  /* ---- colour: status ----------------------------------------------------- */
+  --dr2-green: #00FFB1;           /* positive: times gained, completed, progress */
+  --dr2-green-deep: #26B874;      /* completed holders, points panels */
+  --dr2-yellow: #DDEB00;          /* "NEW" / "USED" style badges (dark text) */
+  --dr2-yellow-ink: #351A00;
+  --dr2-grey: #747474;            /* inactive icons */
+
+  /* ---- type ---------------------------------------------------------------- */
+  /* Game: DIN Condensed Bold Italic (display) + Roboto Condensed Regular (body). */
+  --font-display: "Barlow Condensed", "DIN Condensed", "D-DIN Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Roboto Condensed", "Arial Narrow", sans-serif;
+  --fw-display: 600;              /* Barlow 600 italic is the closest weight to DIN Cnd Bold */
+
+  /* ---- motion --------------------------------------------------------------- */
+  --t-focus: 0ms;                       /* focus moves instantly */
+  --t-wipe: 90ms;                       /* tab underline wipe */
+  --t-out: 100ms;                       /* content leaving */
+  --t-in: 140ms;                        /* content arriving */
+  --t-popup: 180ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+
+  /* ---- the "dirt" texture of the focus bar (CSS approximation) ------------- */
+  --dr2-dirt: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='150'><filter id='a' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.35' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .45  0 0 0 0 .45  0 0 0 0 .47  0 0 0 7 -4.6'/></filter><filter id='b' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.025 .08' numOctaves='3' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .6  0 0 0 0 .6  0 0 0 0 .62  0 0 0 1.8 -.95'/></filter><rect width='100%' height='100%' filter='url(%23b)'/><rect width='100%' height='100%' filter='url(%23a)'/></svg>");
+}
+
+/* Size tokens. Declared on :root AND on .dr2, so setting --s on any .dr2 element
+   (style="--s:.6") rescales that whole block. */
+:root, .dr2 {
+  --px: calc(1px * var(--s));
+  --fs-hero: calc(120 * var(--px));     /* giant numbers (event slots, positions) */
+  --fs-header: calc(70 * var(--px));    /* screen header, popup title */
+  --fs-tile: calc(60 * var(--px));      /* tile title */
+  --fs-panel-title: calc(44 * var(--px));
+  --fs-button: calc(40 * var(--px));
+  --fs-tab: calc(34 * var(--px));
+  --fs-heading: calc(32 * var(--px));   /* section heading inside a list */
+  --fs-pos: calc(32 * var(--px));       /* position numbers in tables */
+  --fs-breadcrumb: calc(30 * var(--px));
+  --fs-name: calc(26 * var(--px));      /* player name (display) */
+  --fs-subtitle: calc(24 * var(--px));  /* tracked caps */
+  --fs-popup-msg: calc(30 * var(--px));
+  --fs-row: calc(26 * var(--px));       /* option rows, table cells, headers */
+  --fs-body: calc(22 * var(--px));      /* contextual panel text */
+  --fs-small: calc(20 * var(--px));
+  --track-wide: .3em;                   /* "tr_300" styles */
+
+  /* ---- grid (1920 reference) ----------------------------------------------- */
+  --col: calc(62 * var(--px));
+  --gutter: calc(8 * var(--px));
+  --margin: calc(124 * var(--px));
+  --content: calc(1672 * var(--px));    /* 24 columns */
+  --cols-8: calc(552 * var(--px));
+  --cols-15: calc(1042 * var(--px));
+  --cols-16: calc(1112 * var(--px));
+  --row-h: calc(47 * var(--px));        /* option row */
+  --row-pitch: calc(48 * var(--px));
+  --lead-h: calc(50 * var(--px));       /* leaderboard row */
+  --line: max(1px, calc(2 * var(--px)));
+
+  --slide: calc(160 * var(--px));
+}
+
+/* ==========================================================================
+   Base / background
+   ========================================================================== */
+.dr2 {
+  font: 400 var(--fs-row)/1.25 var(--font-body);
+  color: var(--w-100);
+  background: var(--dr2-bg);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+/* Full-screen photo, heavily blurred and darkened. Set --dr2-photo on the element. */
+.dr2-backdrop { position: relative; isolation: isolate; overflow: hidden; }
+.dr2-backdrop::before {
+  content: ""; position: absolute; inset: -60px; z-index: -2;
+  background: var(--dr2-photo, linear-gradient(160deg, #3b4652, #1b1f24 55%, #2d2620));
+  background-size: cover; background-position: center;
+  filter: blur(24px) saturate(.9);
+}
+.dr2-backdrop::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(180deg, rgb(0 0 0 / .45), rgb(0 0 0 / .30) 40%, rgb(0 0 0 / .55));
+}
+/* On <body> the photo stays fixed while the page scrolls. */
+body.dr2-backdrop { overflow: visible; min-height: 100vh; }
+body.dr2-backdrop::before, body.dr2-backdrop::after { position: fixed; }
+
+.dr2-display {           /* the motorsport face: condensed, bold, italic */
+  font-family: var(--font-display);
+  font-weight: var(--fw-display);
+  font-style: italic;
+  letter-spacing: 0;
+}
+
+/* ==========================================================================
+   Screen title (breadcrumb) and header
+   ========================================================================== */
+.dr2-breadcrumb {
+  font: italic var(--fw-display) var(--fs-breadcrumb)/1 var(--font-display);
+  color: var(--dr2-red);
+  text-transform: uppercase;
+  margin: 0;
+}
+.dr2-breadcrumb::before { content: "/ "; }
+
+.dr2-header {
+  font: italic var(--fw-display) var(--fs-header)/1.05 var(--font-display);
+  color: var(--w-100);
+  margin: calc(10 * var(--px)) 0 0;
+}
+
+/* ==========================================================================
+   Tabs (LB / RB) — inactive 40 % white, active 100 % + red underline wipe
+   ========================================================================== */
+.dr2-tabs {
+  display: flex; align-items: center; gap: calc(14 * var(--px));
+}
+.dr2-tab {
+  position: relative; background: none; border: 0; padding: 0 0 calc(10 * var(--px));
+  font: italic var(--fw-display) var(--fs-tab)/1 var(--font-display);
+  color: var(--w-40); cursor: pointer;
+}
+.dr2-tab:hover { color: var(--w-60); }
+.dr2-tab[aria-selected="true"] { color: var(--w-100); }
+.dr2-tab::after {
+  content: ""; position: absolute; left: calc(-8 * var(--px)); right: calc(-8 * var(--px)); bottom: 0;
+  height: calc(4 * var(--px)); background: var(--dr2-red-line);
+  transform: scaleX(0); transform-origin: left center;
+}
+.dr2-tab[aria-selected="true"]::after { transform: scaleX(1); transition: transform var(--t-wipe) linear; }
+
+/* Button prompts (key caps). In the game these are controller / keyboard icons. */
+.dr2-key {
+  display: inline-grid; place-items: center;
+  min-width: calc(28 * var(--px)); height: calc(28 * var(--px)); padding: 0 calc(4 * var(--px));
+  border: var(--line) solid var(--w-100); border-radius: calc(5 * var(--px));
+  font: 700 calc(14 * var(--px))/1 var(--font-body); color: var(--w-100);
+  box-sizing: border-box; vertical-align: middle;
+}
+
+/* ==========================================================================
+   Option list (15 columns) — rows, headings, values with ‹ › arrows
+   ========================================================================== */
+.dr2-list { width: var(--cols-15); max-width: 100%; }
+
+.dr2-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(368 * var(--px)) calc(34 * var(--px)) 1fr;
+  column-gap: 0;
+  align-items: center;
+  height: var(--row-h); margin-bottom: calc(var(--row-pitch) - var(--row-h));
+  padding-left: calc(10 * var(--px));
+  font: 400 var(--fs-row)/1 var(--font-body);
+  color: var(--w-100);
+  outline: none; cursor: default; user-select: none;
+}
+.dr2-row::after {            /* 2 px divider at the bottom, 5 % white */
+  content: ""; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--line) / 2);
+  height: var(--line); background: var(--w-05);
+}
+.dr2-row__name { white-space: nowrap; overflow: hidden; }
+.dr2-row__arrows { display: flex; gap: calc(2 * var(--px)); }
+.dr2-row__value { padding-left: calc(16 * var(--px)); white-space: nowrap; }
+
+.dr2-arrow { width: calc(16 * var(--px)); height: calc(24 * var(--px)); display: block; color: var(--w-100); }
+.dr2-arrow svg { width: 100%; height: 100%; display: block; }
+.dr2-arrow[data-off] { color: var(--w-40); }            /* first / last value: no wrap */
+
+/* Focus = solid "dirt" white bar, dark text, red arrows.
+   Mouse hover is NOT a second style: move the focus on pointerenter (one lit item per screen). */
+.dr2-row:focus-visible, .dr2-row.is-focused{
+  color: var(--dr2-ink);
+}
+.dr2-row:focus-visible::before, .dr2-row.is-focused::before{
+  content: ""; position: absolute; z-index: -1;
+  left: 0; right: 0; top: calc(-2 * var(--px)); bottom: calc(-2 * var(--px));
+  background: var(--dr2-dirt), #F6F6F6;
+  background-size: 300px 150px, auto;
+}
+.dr2-row { z-index: 0; }
+.dr2-row:focus-visible .dr2-arrow, .dr2-row.is-focused .dr2-arrow{ color: var(--dr2-red); }
+.dr2-row:focus-visible .dr2-arrow[data-off], .dr2-row.is-focused .dr2-arrow[data-off]{ color: var(--dr2-red-soft); }
+
+/* Disabled */
+.dr2-row[aria-disabled="true"] { color: var(--w-40); }
+.dr2-row[aria-disabled="true"] .dr2-row__arrows { visibility: hidden; }
+
+/* "Changed, not applied yet" dot — 12 px white dot hanging left of the row */
+.dr2-row[data-changed] .dr2-row__name::before {
+  content: ""; position: absolute; left: calc(-16 * var(--px)); top: 50%;
+  width: calc(12 * var(--px)); height: calc(12 * var(--px)); margin-top: calc(-6 * var(--px));
+  border-radius: 50%; background: var(--w-100);
+}
+
+/* Section heading inside the list */
+.dr2-heading {
+  position: relative; height: var(--row-h); margin-bottom: calc(var(--row-pitch) - var(--row-h));
+  display: flex; align-items: center; padding-left: calc(10 * var(--px));
+  font: italic var(--fw-display) var(--fs-heading)/1 var(--font-display);
+}
+.dr2-heading::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: var(--line); background: var(--w-80);
+}
+
+/* Slider row: value text | 202 x 10 track with a 4 x 24 nub | secondary text */
+.dr2-slider {
+  display: grid; align-items: center;
+  grid-template-columns: calc(120 * var(--px)) calc(202 * var(--px)) 1fr;
+  column-gap: calc(16 * var(--px));
+}
+.dr2-slider__track { position: relative; height: calc(10 * var(--px)); background: var(--w-30); }
+.dr2-slider__fill { position: absolute; inset: 0 auto 0 0; background: var(--w-80); }
+.dr2-slider__nub {
+  position: absolute; top: 50%; width: calc(4 * var(--px)); height: calc(24 * var(--px));
+  margin: calc(-12 * var(--px)) 0 0 calc(-2 * var(--px)); background: var(--w-100);
+}
+.dr2-row.is-focused .dr2-slider__track, .dr2-row:focus-visible .dr2-slider__track{ background: rgb(41 41 49 / .25); }
+.dr2-row.is-focused .dr2-slider__fill, .dr2-row:focus-visible .dr2-slider__fill{ background: var(--dr2-ink); }
+.dr2-row.is-focused .dr2-slider__nub, .dr2-row:focus-visible .dr2-slider__nub{ background: var(--dr2-red); }
+
+/* Thin scrollbar: 4 px, track 20 % white, thumb white */
+.dr2-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--w-100) var(--w-20); }
+.dr2-scroll::-webkit-scrollbar { width: calc(4 * var(--px)); }
+.dr2-scroll::-webkit-scrollbar-track { background: var(--w-20); }
+.dr2-scroll::-webkit-scrollbar-thumb { background: var(--w-100); }
+
+/* ==========================================================================
+   Buttons (358 x 76) — outlined; focused = dirt-white fill + ink text
+   (dr2.js moves the focus on pointer enter, so hover and focus are one state)
+   ========================================================================== */
+.dr2-btn {
+  display: inline-grid; place-items: center;
+  width: calc(358 * var(--px)); height: calc(76 * var(--px)); box-sizing: border-box;
+  border: var(--line) solid var(--w-30); background: var(--k-40);
+  font: italic var(--fw-display) var(--fs-button)/1 var(--font-display);
+  color: var(--w-100); text-transform: uppercase; cursor: pointer; outline: none;
+}
+.dr2-btn:focus-visible, .dr2-btn.is-focused {
+  border-color: transparent; color: var(--dr2-ink);
+  background: var(--dr2-dirt), #F2F2F2;
+  background-size: 300px 150px, auto;
+}
+.dr2-btn[disabled] { color: var(--w-40); border-color: var(--w-10); cursor: default; }
+
+/* ==========================================================================
+   Contextual info panel (8 columns, right side) and sidebar
+   ========================================================================== */
+.dr2-panel { width: var(--cols-8); max-width: 100%; }
+.dr2-panel__title {
+  font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display);
+  margin: 0 0 calc(16 * var(--px));
+}
+.dr2-panel__body { font: 400 var(--fs-body)/1.35 var(--font-body); color: var(--w-100); margin: 0; max-width: calc(550 * var(--px)); }
+
+.dr2-subtitle {
+  font: italic var(--fw-display) var(--fs-subtitle)/1 var(--font-display);
+  letter-spacing: var(--track-wide); text-transform: uppercase; color: var(--dr2-red);
+}
+.dr2-divider { height: var(--line); background: var(--w-50); border: 0; margin: calc(14 * var(--px)) 0; }
+
+/* ==========================================================================
+   Information strip (label / value pairs) and counters
+   ========================================================================== */
+.dr2-info { display: flex; flex-wrap: wrap; }
+.dr2-info__item { padding: 0 calc(24 * var(--px)); border-left: var(--line) solid var(--w-20); }
+.dr2-info__item:first-child { padding-left: 0; border-left: 0; }
+.dr2-info__label { display: block; font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-60); text-transform: uppercase; }
+.dr2-info__value { display: block; font: italic var(--fw-display) calc(36 * var(--px))/1.1 var(--font-display); color: var(--w-100); }
+
+.dr2-counter { font: italic var(--fw-display) var(--fs-tab)/1 var(--font-display); }
+.dr2-counter span { color: var(--w-40); }
+
+/* ==========================================================================
+   Results / leaderboard table (24 columns = 1672 px, rows 50 px)
+   ========================================================================== */
+.dr2-table { width: var(--content); max-width: 100%; border-collapse: collapse; font: 400 var(--fs-row)/1 var(--font-body); }
+.dr2-table th {
+  text-align: left; font-weight: 400; text-transform: uppercase; color: var(--w-50);
+  height: calc(44 * var(--px)); padding: 0 calc(10 * var(--px)); vertical-align: middle;
+  border-bottom: var(--line) solid var(--w-60); white-space: nowrap;
+}
+.dr2-table td {
+  height: var(--lead-h); padding: 0 calc(10 * var(--px)); vertical-align: middle;
+  border-bottom: var(--line) solid var(--w-10); white-space: nowrap;
+}
+.dr2-table .is-num { font-variant-numeric: tabular-nums; }
+.dr2-table .is-pos { font: italic var(--fw-display) var(--fs-pos)/1 var(--font-display); width: calc(70 * var(--px)); }
+.dr2-table tbody tr.is-focused{
+  color: var(--dr2-ink);
+  background: var(--dr2-dirt), #F6F6F6;
+  background-size: 300px 150px, auto;
+}
+.dr2-table tbody tr.is-focused .dr2-gain{ color: #00935F; }
+/* The player's own row: red chevron badge with the position in white */
+.dr2-posmark {
+  display: inline-grid; place-items: center start; box-sizing: border-box;
+  height: calc(46 * var(--px)); min-width: calc(78 * var(--px)); padding-left: calc(12 * var(--px));
+  margin-left: calc(-10 * var(--px));
+  background: var(--dr2-red); color: var(--w-100);
+  clip-path: polygon(0 0, 80% 0, 100% 50%, 80% 100%, 0 100%);
+}
+.dr2-gain { color: var(--dr2-green); }
+.dr2-loss { color: var(--w-100); }
+
+/* ==========================================================================
+   Badges
+   ========================================================================== */
+.dr2-badge {
+  display: inline-block; padding: calc(4 * var(--px)) calc(10 * var(--px)) calc(2 * var(--px));
+  font: italic var(--fw-display) calc(22 * var(--px))/1 var(--font-display); text-transform: uppercase;
+  background: var(--dr2-yellow); color: var(--dr2-ink);
+}
+.dr2-badge--red { background: var(--dr2-red); color: var(--w-100); }
+.dr2-badge--green { background: var(--dr2-green-deep); color: var(--w-100); }
+.dr2-badge--ghost { background: none; color: var(--w-100); box-shadow: inset 0 0 0 var(--line) var(--w-30); }
+
+/* ==========================================================================
+   Tiles / cards (552 x 260, 552 x 528, 1112 x 528 ...)
+   ========================================================================== */
+.dr2-tile {
+  position: relative; overflow: visible; display: block;
+  width: var(--cols-8); height: calc(260 * var(--px));
+  background: var(--dr2-tile); color: var(--w-100); text-decoration: none; outline: none;
+}
+.dr2-tile__img { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .9; transition: transform 160ms var(--ease-out); }
+.dr2-tile__text { position: absolute; left: calc(24 * var(--px)); bottom: calc(20 * var(--px)); }
+.dr2-tile__title { display: block; font: italic var(--fw-display) var(--fs-tile)/1 var(--font-display); color: var(--w-50); transition: color 120ms linear; }
+.dr2-tile__sub { display: block; margin-top: calc(6 * var(--px)); }
+.dr2-tile::after {            /* 4 px stroke outside the tile, rough white */
+  content: ""; position: absolute; inset: calc(-6 * var(--px));
+  border: calc(4 * var(--px)) solid #F4F4F4; opacity: 0; transition: opacity 120ms linear;
+  box-shadow: 0 0 calc(30 * var(--px)) rgb(255 255 255 / .25);
+  pointer-events: none;
+}
+.dr2-tile:focus-visible::after, .dr2-tile.is-focused::after { opacity: 1; }
+.dr2-tile:focus-visible .dr2-tile__title, .dr2-tile.is-focused .dr2-tile__title { color: var(--w-100); }
+.dr2-tile:focus-visible .dr2-tile__img, .dr2-tile.is-focused .dr2-tile__img { transform: scale(1.03); }
+
+/* ==========================================================================
+   Legend (bottom-right action prompts)
+   ========================================================================== */
+.dr2-legend { display: flex; justify-content: flex-end; align-items: center; gap: calc(20 * var(--px)); }
+.dr2-legend__item {
+  display: inline-flex; align-items: center; gap: calc(8 * var(--px));
+  padding: calc(4 * var(--px)) calc(10 * var(--px));
+  font: 400 calc(24 * var(--px))/1 var(--font-body); color: var(--w-100);
+  border-left: var(--line) solid var(--w-20); border-right: var(--line) solid var(--w-20);
+  background: none; cursor: pointer;
+}
+.dr2-legend__item:hover { color: var(--dr2-ink); background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; }
+.dr2-legend__item:hover .dr2-key { border-color: var(--dr2-ink); color: var(--dr2-ink); }
+
+/* ==========================================================================
+   Popup
+   ========================================================================== */
+.dr2-popup {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  background: rgb(4 4 4 / .55);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  animation: dr2-fade var(--t-popup) linear both;
+}
+.dr2-popup[hidden] { display: none; }
+.dr2-popup__box { display: grid; justify-items: center; gap: calc(10 * var(--px)); text-align: center; animation: dr2-pop var(--t-popup) var(--ease-out) both; }
+.dr2-popup__title { font: italic var(--fw-display) var(--fs-header)/1 var(--font-display); text-transform: uppercase; margin: 0; }
+.dr2-popup__msg { font: 400 var(--fs-popup-msg)/1.3 var(--font-body); max-width: calc(1100 * var(--px)); margin: calc(20 * var(--px)) 0 calc(36 * var(--px)); }
+
+/* ==========================================================================
+   Motion
+   ========================================================================== */
+@keyframes dr2-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dr2-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes dr2-out-left { to { opacity: 0; transform: translateX(calc(-1 * var(--slide))); } }
+@keyframes dr2-out-right { to { opacity: 0; transform: translateX(var(--slide)); } }
+@keyframes dr2-in-right { from { opacity: 0; transform: translateX(var(--slide)); } }
+@keyframes dr2-in-left { from { opacity: 0; transform: translateX(calc(-1 * var(--slide))); } }
+.dr2-leave-left { animation: dr2-out-left var(--t-out) ease-in both; }
+.dr2-leave-right { animation: dr2-out-right var(--t-out) ease-in both; }
+.dr2-enter-right { animation: dr2-in-right var(--t-in) var(--ease-out) both; }
+.dr2-enter-left { animation: dr2-in-left var(--t-in) var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dr2 *, .dr2 *::before, .dr2 *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
+
+/* ==========================================================================
+   Narrow screens: collapse the 24-column layout
+   ========================================================================== */
+@media (max-width: 900px) {
+  :root { --s: .62; }
+  .dr2-list, .dr2-panel, .dr2-tile { width: 100%; }
+  .dr2-row { grid-template-columns: 44% calc(34 * var(--px)) 1fr; }
+}
