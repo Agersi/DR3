@@ -24,7 +24,7 @@ from .models import (
     Challenge, Club, CompDamage, EntryWindow, Event, LeaderboardEntry,
     Reward, Stage, StageBeginRequest, StageCompleteRequest, TierReward, _val,
 )
-from .stage_limits import split_count_for_limit, stage_limit_ms
+from .stage_limits import split_count_for_limit, split_count_for_track, stage_limit_ms
 from .telemetry import PENALTY_JUMP_S, StageRun, scale_segments_to_total
 
 
@@ -2525,7 +2525,7 @@ class RpcDispatcher:
                 measured = run.total_distance() or run.track_length_m
                 if measured > 0:
                     tt_distance = int(round(measured))
-                n_tt = split_count_for_limit(stage_limit_ms(track))
+                n_tt = split_count_for_track(track) or split_count_for_limit(stage_limit_ms(track))
                 if n_tt:
                     segs = run.segment_times(n_tt)
                     if segs:
@@ -4335,7 +4335,7 @@ class RpcDispatcher:
             # lap). The rally max-time -> count map doesn't cover RX limits.
             n = laps if laps else None
         else:
-            n = split_count_for_limit(limit)
+            n = split_count_for_track(tid) or split_count_for_limit(limit)
         if not n:
             return None
         return legs, limit, n

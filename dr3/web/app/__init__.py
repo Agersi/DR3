@@ -260,6 +260,7 @@ def _create_schema(db) -> None:
     _ensure_user_token_columns(db)
     _ensure_tt_splits_column(db)
     _ensure_tt_ghost_column(db)
+    _ensure_tt_penalties_column(db)
     _ensure_tt_vehicle_key(db)
     # Must precede every ORM full-SELECT on best_times (the key dedupe and the
     # compound backfill both query TimeTrialEntry rows, which now carry run_id,
@@ -449,6 +450,23 @@ def _ensure_tt_ghost_column(db) -> None:
         conn.execute(text('SET SESSION lock_wait_timeout = 30'))
         conn.execute(text(
             'ALTER TABLE best_times MODIFY ghost_data_b64 MEDIUMTEXT NULL'))
+
+
+def _ensure_tt_penalties_column(db) -> None:
+    """Additive migration for databases created before TimeTrialEntry.penalties_ms."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    cols = {c['name'] for c in db.inspect(db.engine).get_columns('best_times')}
+    if 'penalties_ms' in cols:
+        return
+    try:
+        with db.engine.begin() as conn:
+            conn.execute(text(
+                'ALTER TABLE best_times ADD COLUMN penalties_ms BIGINT NULL'))
+    except OperationalError as e:
+        if '1060' not in str(e) and 'duplicate column' not in str(e):
+            raise
 
 
 def _ensure_club_stage_states(db) -> None:

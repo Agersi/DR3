@@ -272,6 +272,9 @@ class TimeTrialEntry(db.Model):
     ghost_data_b64: str | None = db.Column(
         db.Text().with_variant(mysql.MEDIUMTEXT, 'mysql'))
     splits_json: str | None = db.Column(db.Text)
+    # Ghost-decoded penalty (ms) — informational; display paths keep reading
+    # club entries / stage_runs. Set at ingest from the decoded ghost blob.
+    penalties_ms: int | None = db.Column(db.BigInteger)
     # The StageRun that produced this best (NULL for pre-run_id rows and for
     # time-trial submits without a snapshot). Join target for leaderboard
     # run-metadata filters (source, input, camera, degradation, event slot).
@@ -397,3 +400,22 @@ class Notification(db.Model):
     created_at: datetime = db.Column(db.DateTime, default=utcnow)
 
     user = db.relationship('User', back_populates='notifications')
+
+
+class GhostDecode(db.Model):
+    """Cross-worker handoff for decoded ghost data (G5). Written on every
+    decodable PostTime; consulted by stage-detail + stage-complete within a
+    short recency window. Pruned (>24 h) on write."""
+    __tablename__ = 'ghost_decodes'
+
+    id: int = db.Column(db.Integer, primary_key=True)
+    username: str = db.Column(db.String(64), nullable=False)
+    track_model_id: int = db.Column(db.Integer, nullable=False)
+    time_ms: int = db.Column(db.BigInteger, nullable=False)
+    splits_json: str | None = db.Column(db.Text)
+    penalties_ms: int | None = db.Column(db.BigInteger)
+    created_at: datetime = db.Column(db.DateTime, default=utcnow)
+
+    __table_args__ = (
+        db.Index('ix_ghost_decodes_lookup', 'username', 'track_model_id', 'created_at'),
+    )

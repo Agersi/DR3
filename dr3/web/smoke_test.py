@@ -1078,6 +1078,82 @@ def main() -> int:
     check('bests: stale placeholder (crashed run) not taken as vessel (unit)',
           _u_comps == [0, 6], f'comps={_u_comps}')
 
+    # ── Ghost decode at ingest (G1/G4/G5/G6/G7/G8) ─────────────
+    import struct as _struct
+    import zlib as _zlib
+    from app.ghost import decode_meta as _decode_meta
+    from app.models import GhostDecode as _GD
+
+    def _make_ghost_b64(sectors_ms, total_ms, penalty_ms=0):
+        """Build a minimal valid GHST v7 blob (meta TLV only, no samples)."""
+        # TLV: tag 0x03 (sector_times), tag 0x04 (total), tag 0x10 (penalty)
+        sector_bytes = _struct.pack('<%dI' % len(sectors_ms), *sectors_ms)
+        tlv = b''
+        tlv += bytes([0x03, len(sector_bytes)]) + sector_bytes
+        tlv += bytes([0x04, 4]) + _struct.pack('<I', total_ms)
+        if penalty_ms:
+            tlv += bytes([0x10, 4]) + _struct.pack('<I', penalty_ms)
+        meta_size = len(tlv)
+        # GHST: magic(4) + u32 body_size(4) + version(1) + track_mask varint(1=0) + meta_size(2) + tlv
+        body = bytes([7]) + bytes([0]) + _struct.pack('<H', meta_size) + tlv
+        ghst = b'GHST' + _struct.pack('<I', len(body)) + body
+        # Wrapper: u64 LE size + zlib compressed
+        comp = _zlib.compress(ghst)
+        return base64.b64encode(_struct.pack('<Q', len(ghst)) + comp).decode()
+
+    # decode_meta round-trip
+    _gb = _make_ghost_b64([10000, 20000], 30000, penalty_ms=5000)
+    _gm = _decode_meta(_gb)
+    check('ghost: decode_meta round-trip (unit)',
+          _gm is not None and _gm['sector_times_ms'] == [10000, 20000]
+          and _gm['total_time_ms'] == 30000 and _gm['penalty_ms'] == 5000,
+          f'meta={_gm}')
+
+    # decode_meta returns None for garbage
+    check('ghost: decode_meta rejects garbage (unit)',
+          _decode_meta('bm90IGEgZ2hvc3Q=') is None)
+
+    # _upsert_best with splits_authoritative + penalties_ms
+    from app.game_api import _upsert_best as _ub2, _ghost_cache_store, _ghost_cache_lookup
+    with app.app_context():
+        _ub2('smokedriver', 50, '41', '9', 300000, category=1, vclass=97,
+             ghost_b64=_gb, splits=[10.0, 20.0], penalties_ms=5000,
+             splits_authoritative=True)
+        _g1 = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=50, track='41', conditions='9').first()
+        _g1_sj = json.loads(_g1.splits_json) if _g1 and _g1.splits_json else None
+        _g1_pm = _g1.penalties_ms if _g1 else None
+        db.session.commit()
+    check('bests: authoritative ghost splits + penalty stored (unit)',
+          _g1_sj == [10.0, 20.0] and _g1_pm == 5000,
+          f'splits={_g1_sj} pm={_g1_pm}')
+
+    # non-authoritative same-run absorb: fills missing fields but does NOT
+    # overwrite existing splits or penalty
+    with app.app_context():
+        _ub2('smokedriver', 50, '41', '9', 300000, category=1, vclass=97,
+             ghost_b64='bmV3', splits=[99.0], penalties_ms=999)
+        _g2 = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=50, track='41', conditions='9').first()
+        _g2_sj = json.loads(_g2.splits_json) if _g2 and _g2.splits_json else None
+        _g2_pm = _g2.penalties_ms if _g2 else None
+        db.session.commit()
+    check('bests: non-authoritative same-run keeps existing splits+penalty (unit)',
+          _g2_sj == [10.0, 20.0] and _g2_pm == 5000,
+          f'splits={_g2_sj} pm={_g2_pm}')
+
+    # ghost cache store + lookup
+    with app.app_context():
+        _ghost_cache_store('smokedriver', 41, 300000, '[1.0, 2.0]', 500)
+        hit = _ghost_cache_lookup('smokedriver', 41, 300500)  # within 1000 ms tol
+        miss = _ghost_cache_lookup('smokedriver', 41, 999000)  # too far
+        _hit_sj = json.loads(hit.splits_json) if hit else None
+        _hit_pm = hit.penalties_ms if hit else None
+        db.session.commit()
+    check('ghost: cache store + lookup (unit)',
+          _hit_sj == [1.0, 2.0] and _hit_pm == 500 and miss is None,
+          f'hit_sj={_hit_sj} hit_pm={_hit_pm}')
+
     # stats-record retired (#56): the endpoint is a no-op (proxied runs now land
     # in stage_runs via /api/game/stage-detail); snapshot the baseline first so
     # the deltas are deterministic regardless of earlier submissions.

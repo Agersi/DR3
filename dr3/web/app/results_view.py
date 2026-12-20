@@ -41,7 +41,7 @@ from .tables import (
 )
 
 from dr2server.game_data import rallycross_stage_plan  # noqa: E402
-from dr2server.stage_limits import split_count_for_limit, stage_limit_ms  # noqa: E402
+from dr2server.stage_limits import split_count_for_limit, split_count_for_track, stage_limit_ms  # noqa: E402
 from dr2server.tuning import TuningBlob  # noqa: E402
 
 SCORING_LABELS = {'wrc': 'WRC', 'groupb': 'Group B', 'codemasters': 'Codemasters'}
@@ -624,7 +624,8 @@ def event_board(event: dict, round_index: int, mode: str,
         else:
             tid = st_meta.get('track_id')
             limit = stage_limit_ms(tid) if tid else 0
-            split_count = split_count_for_limit(limit) if limit else None
+            split_count = (split_count_for_track(tid) if tid else None) \
+                or (split_count_for_limit(limit) if limit else None)
 
     if info is not None and is_rx and split_count:
         info['laps'] = split_count

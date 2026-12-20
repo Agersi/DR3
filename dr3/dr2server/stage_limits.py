@@ -21,29 +21,37 @@ from .game_data import Track
 _CSV_PATH = Path(__file__).resolve().parent / "stage_time_limits.csv"
 
 _TABLE: Optional[Dict[int, int]] = None
+_SPLITS_TABLE: Optional[Dict[int, int]] = None
 
 
 def _load() -> Dict[int, int]:
-    global _TABLE
+    global _TABLE, _SPLITS_TABLE
     if _TABLE is None:
         table: Dict[int, int] = {}
+        splits_table: Dict[int, int] = {}
         try:
             with open(_CSV_PATH, encoding="utf-8") as fh:
                 for row in csv.DictReader(fh):
                     try:
                         tid = int((row.get("track_id") or "").strip())
-                        val = (row.get("max_time_ms") or "").strip()
                     except (TypeError, ValueError):
                         continue
-                    if not val:
-                        continue
-                    try:
-                        table[tid] = int(float(val))
-                    except (TypeError, ValueError):
-                        continue
+                    val = (row.get("max_time_ms") or "").strip()
+                    if val:
+                        try:
+                            table[tid] = int(float(val))
+                        except (TypeError, ValueError):
+                            pass
+                    splits_val = (row.get("splits") or "").strip()
+                    if splits_val:
+                        try:
+                            splits_table[tid] = int(splits_val)
+                        except (TypeError, ValueError):
+                            pass
         except OSError:
             pass
         _TABLE = table
+        _SPLITS_TABLE = splits_table
     return _TABLE
 
 
@@ -56,8 +64,21 @@ def _load() -> Dict[int, int]:
 SPLIT_COUNT_BY_LIMIT: Dict[int, int] = {900000: 4, 1800000: 8}
 
 
+def split_count_for_track(track_id: int) -> Optional[int]:
+    """Split points for this track from the CSV ``splits`` column; None if
+    the track has no explicit value.  This is the primary lookup — the CSV
+    is the single source of truth for split count."""
+    try:
+        tid = int(track_id)
+    except (TypeError, ValueError):
+        return None
+    _load()
+    return (_SPLITS_TABLE or {}).get(tid)
+
+
 def split_count_for_limit(limit_ms: int) -> Optional[int]:
-    """Split points for a stage with this max-time limit; None if unknown."""
+    """Legacy fallback: split points derived from max-time limit.
+    Prefer :func:`split_count_for_track` which reads the CSV directly."""
     try:
         return SPLIT_COUNT_BY_LIMIT.get(int(limit_ms))
     except (TypeError, ValueError):

@@ -35,7 +35,7 @@ from .scoring import (
 )
 from .tables import CHAMP_MODE_SEASON, RX_LOCATIONS
 from dr2server.game_data import STAGE_CONDITIONS_LABELS, Location, Track
-from dr2server.stage_limits import split_count_for_limit, stage_limit_ms
+from dr2server.stage_limits import split_count_for_limit, split_count_for_track, stage_limit_ms
 
 # Tyre compound id -> static image slug (mirrors the club board's TYRE_FILE).
 TYRE_FILES: dict[int, str] = {
@@ -432,7 +432,8 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
         split_count = 0
     else:
         limit = stage_limit_ms(int(track))
-        split_count = split_count_for_limit(limit) if limit else None
+        split_count = (split_count_for_track(int(track))
+                       or (split_count_for_limit(limit) if limit else None))
         if not split_count:
             split_count = max((len(r['splits']) for r in raw if r.get('splits')),
                               default=4)

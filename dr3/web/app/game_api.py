@@ -35,8 +35,9 @@ from .events import (
     upsert_stage_state,
     validate_id,
 )
-from .models import (Club, ClubMember, GameToken, StageRun, TTLeaderboardId,  # noqa: E501
-                     TimeTrialEntry, User, utcnow)
+from .ghost import decode_meta
+from .models import (Club, ClubMember, GameToken, GhostDecode, StageRun,  # noqa: E501
+                      TTLeaderboardId, TimeTrialEntry, User, utcnow)
 from .scoring import (car_label, championship_points, entries_filtered_by_physics,  # noqa: E501
                       overall_rank_key, vehicle_meta)
 from .tables import RX_LOCATIONS, normalize_championship
@@ -538,7 +539,8 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                  nationality_id=None,
                  using_wheel=None, using_assists=None,
                  ghost_b64=None, splits=None, tyre_compound=None,
-                 run_id=None, physics=None) -> None:
+                 run_id=None, physics=None,
+                 penalties_ms=None, splits_authoritative=False) -> None:
     """Update the driver's personal best (best_times) for car + track +
     conditions + tyre compound + physics model. Every run type posts here —
     club/official/TT PostTimes (with the run's ghost, no compound) and clean
@@ -656,6 +658,7 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
             tyre_compound=compound, physics=physics,
             using_wheel=using_wheel, using_assists=using_assists,
             ghost_data_b64=ghost_b64 or None, splits_json=splits_json,
+            penalties_ms=int(penalties_ms) if penalties_ms is not None else None,
             run_id=run_id))
         return
 
@@ -678,6 +681,8 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
         # channel can still fill them in).
         entry.ghost_data_b64 = ghost_b64 or None
         entry.splits_json = splits_json
+        if penalties_ms is not None:
+            entry.penalties_ms = int(penalties_ms)
         # The stored payload is now THIS run's — point the run pointer at it
         # when we know it (the equal-ms follow-up settles it otherwise).
         if run_id is not None:
@@ -705,12 +710,19 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
             <= _SAME_RUN_WINDOW_S)
         if same_run:
             # Same run, second channel: absorb only what the stored row lacks.
+            # When splits_authoritative is set (decoded ghost), force-overwrite
+            # the splits and penalties — the decoded values are the ground truth.
             changed = False
             if ghost_b64 and not entry.ghost_data_b64:
                 entry.ghost_data_b64 = ghost_b64
                 changed = True
-            if splits_json is not None and entry.splits_json is None:
-                entry.splits_json = splits_json
+            if splits_json is not None:
+                if splits_authoritative or entry.splits_json is None:
+                    entry.splits_json = splits_json
+                    changed = True
+            if penalties_ms is not None and (
+                    splits_authoritative or entry.penalties_ms is None):
+                entry.penalties_ms = int(penalties_ms)
                 changed = True
             if category and not entry.category:
                 entry.category = int(category)
@@ -932,6 +944,20 @@ def api_game_stage_complete():
         stage_entry['submitted_at'] = utcnow().isoformat()
         stage_entry.setdefault('penalties_ms', 0)
         stage_entry.setdefault('race_status', 0)
+        # Ghost cache consultation (G9): the PostTime handler may have decoded
+        # this run's ghost in another worker. The stage-complete carries net
+        # time (T - P_t); match against the cached total T within tolerance.
+        if time_ms > 0:
+            cutoff = utcnow() - timedelta(seconds=_GHOST_CACHE_TTL_S)
+            ghost_row = db.session.query(GhostDecode).filter(
+                GhostDecode.username == user.username,
+                GhostDecode.created_at >= cutoff,
+            ).order_by(GhostDecode.created_at.desc()).first()
+            if ghost_row is not None and \
+                    abs(ghost_row.time_ms - time_ms) <= _BEST_TOL_MS:
+                stage_entry['splits'] = json.loads(ghost_row.splits_json)
+                if ghost_row.penalties_ms is not None:
+                    stage_entry['penalties_ms'] = ghost_row.penalties_ms
         vid = vehicle_id if vehicle_id is not None else stage_entry.get('vehicle_id')
         stages[pos] = stage_entry
         # Set-only-provided: a partial submission keeps the stored values.
@@ -1140,6 +1166,19 @@ def api_game_stage_detail():
         'penalties_ms': _int('penalties_ms'),
     }
 
+    # Ghost cache consultation: if a decoded ghost for this run exists (filed
+    # by the PostTime handler in possibly another worker), its sector times are
+    # authoritative — override the telemetry splits and penalties.
+    _ghost_hit = False
+    if fields['track_model_id'] is not None and time_ms > 0:
+        cached = _ghost_cache_lookup(
+            user.username, int(fields['track_model_id']), time_ms)
+        if cached is not None:
+            fields['splits_json'] = cached.splits_json
+            if cached.penalties_ms is not None:
+                fields['penalties_ms'] = cached.penalties_ms
+            _ghost_hit = True
+
     # Normalized once at ingest so leaderboard filters never re-derive them:
     # input method from the raw library id, camera position from whichever
     # camera accumulated metres this stage (the active one).
@@ -1234,6 +1273,8 @@ def api_game_stage_detail():
             # from the raw payload — vanilla clients send none -> 'orig'.
             physics=data.get('physics'),
             splits=json.loads(fields['splits_json']) if fields['splits_json'] else None,
+            penalties_ms=fields['penalties_ms'],
+            splits_authoritative=_ghost_hit,
             run_id=run_row.id)
         # Rallycross: the best row is a single lap with no stage-run of its own —
         # point it at this run when one of this run's laps set the record.
@@ -1250,6 +1291,42 @@ def api_game_stage_detail():
     db.session.commit()
 
     return jsonify({'ok': True})
+
+
+# ── Ghost decode cache ───────────────────────────────────
+
+_GHOST_CACHE_TTL_S = 86_400  # 24 h
+
+
+def _ghost_cache_prune() -> None:
+    """Drop ghost_decodes rows older than the TTL."""
+    cutoff = utcnow() - timedelta(seconds=_GHOST_CACHE_TTL_S)
+    db.session.query(GhostDecode).filter(
+        GhostDecode.created_at < cutoff).delete(synchronize_session=False)
+
+
+def _ghost_cache_store(username: str, track_model_id: int, time_ms: int,
+                       splits_json: str, penalties_ms: int | None) -> None:
+    """Record a successful ghost decode so sibling channels (stage-detail /
+    stage-complete) in other gunicorn workers can pick it up."""
+    _ghost_cache_prune()
+    db.session.add(GhostDecode(
+        username=username, track_model_id=track_model_id, time_ms=time_ms,
+        splits_json=splits_json, penalties_ms=penalties_ms,
+        created_at=utcnow()))
+
+
+def _ghost_cache_lookup(username: str, track_model_id: int,
+                        time_ms: int) -> GhostDecode | None:
+    """Find a recent ghost decode for this user+track within tolerance."""
+    cutoff = utcnow() - timedelta(seconds=_GHOST_CACHE_TTL_S)
+    return db.session.query(GhostDecode).filter(
+        GhostDecode.username == username,
+        GhostDecode.track_model_id == track_model_id,
+        GhostDecode.created_at >= cutoff,
+        GhostDecode.time_ms >= time_ms - _BEST_TOL_MS,
+        GhostDecode.time_ms <= time_ms + _BEST_TOL_MS,
+    ).order_by(GhostDecode.created_at.desc()).first()
 
 
 @game_api_bp.route('/api/game/time-trial-submit', methods=['POST'])
@@ -1284,6 +1361,28 @@ def api_game_time_trial_submit():
     if not vehicle_id:
         return _api_error('missing car id')
 
+    # Ghost decode: the decoded sector times are the authoritative splits for
+    # this run. Non-fatal — an undecodable blob simply falls through to the
+    # telemetry splits (or none).
+    ghost_b64 = data.get('ghost_data_b64')
+    splits = data.get('splits')
+    penalties_ms: int | None = None
+    splits_authoritative = False
+    if ghost_b64:
+        meta = decode_meta(ghost_b64)
+        if meta is not None and meta.get('sector_times_ms'):
+            # Convert ms → seconds to match the telemetry split format.
+            ghost_splits = [ms / 1000.0 for ms in meta['sector_times_ms']]
+            splits = ghost_splits
+            penalties_ms = meta.get('penalty_ms') or None
+            splits_authoritative = True
+            try:
+                _ghost_cache_store(
+                    user.username, int(track), time_ms,
+                    json.dumps(ghost_splits), penalties_ms)
+            except Exception:
+                pass  # cache is best-effort; never block the submit
+
     _upsert_best(
         user.username, vehicle_id, track, conditions, time_ms,
         category=category, vclass=data.get('vehicle_class_id'),
@@ -1291,9 +1390,31 @@ def api_game_time_trial_submit():
         nationality_id=int(data.get('nationality_id') or 0),
         using_wheel=bool(data.get('using_wheel')),
         using_assists=bool(data.get('using_assists')),
-        ghost_b64=data.get('ghost_data_b64'), splits=data.get('splits'),
+        ghost_b64=ghost_b64, splits=splits,
         tyre_compound=data.get('tyre_compound'),
-        physics=data.get('physics'))
+        physics=data.get('physics'),
+        penalties_ms=penalties_ms,
+        splits_authoritative=splits_authoritative)
+
+    # Retroactive stage_runs update: if the stage-detail half landed first
+    # (channel inversion), patch its splits/penalties from the decoded ghost.
+    try:
+        track_int = int(track)
+        window_start = utcnow() - timedelta(seconds=_SAME_RUN_WINDOW_S)
+        run_rows = db.session.query(StageRun).filter(
+            StageRun.username == user.username,
+            StageRun.track_model_id == track_int,
+            StageRun.received_at >= window_start,
+        ).all()
+        for row in run_rows:
+            if abs((row.time_ms or 0) - time_ms) <= _BEST_TOL_MS:
+                if splits_authoritative and isinstance(splits, list):
+                    row.splits_json = json.dumps(splits)
+                if penalties_ms is not None:
+                    row.penalties_ms = penalties_ms
+    except Exception:
+        pass  # best-effort; never block the submit
+
     db.session.commit()
     return jsonify({'ok': True})
 
