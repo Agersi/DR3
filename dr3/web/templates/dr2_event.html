@@ -35,9 +35,7 @@
       <tr{% if s.you %} class="is-focused"{% endif %}>
         <td class="is-pos">{% if s.you %}<span class="dr2-posmark">{{ s.pos }}</span>{% else %}{{ s.pos }}{% endif %}</td>
         <td>{{ s.driver }}</td>
-        <td class="is-num">{{ s.r1 }}</td>
-        <td class="is-num">{{ s.r2 }}</td>
-        <td class="is-num">{{ s.r3 }}</td>
+        {% for cell in s.cells %}<td class="is-num">{{ cell }}</td>{% endfor %}
         <td class="is-num"><strong>{{ s.total }}</strong></td>
       </tr>
       {% endfor %}

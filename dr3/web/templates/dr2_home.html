@@ -31,7 +31,6 @@
 
 <section class="dr3-section">
   <h2 class="dr2-heading">Active clubs</h2>
-  <p class="dr3-note">Sample data — a design preview, not the live directory.</p>
   <div class="dr3-grid">
     {% for c in clubs %}
     <a class="dr3-card" href="{{ url_for('preview.club') }}">
@@ -58,7 +57,7 @@
         {% for r in recent %}
         <tr{% if r.you %} class="is-focused"{% endif %}>
           <td>{{ r.driver }}</td>
-          <td>Test Club</td>
+          <td>{{ r.club or '—' }}</td>
           <td>{{ r.car }}</td>
           <td class="is-num">{{ r.time }}</td>
         </tr>

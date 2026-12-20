@@ -84,3 +84,42 @@ def dr2_location_url(location_id) -> str:
 def dr2_location_name(location_id) -> str:
     e = _manifest().get('locations', {}).get(str(location_id))
     return (e or {}).get('name', '')
+
+
+def dr2_location_url_by_name(name) -> str:
+    """Location art URL from a display name (championship rounds carry names,
+    not ids). Case-insensitive first match; '' when no staged art."""
+    if not name:
+        return ''
+    want = str(name).strip().lower()
+    for e in _manifest().get('locations', {}).values():
+        if str(e.get('name', '')).strip().lower() == want and e.get('file'):
+            return _static_url(e['file'])
+    return ''
+
+
+def dr2_all_cars() -> list[dict]:
+    """Every staged car as {vehicle_id, name, class_id, class_label, img,
+    class_icon}, ordered by class label then car name. Purely additive and
+    safe on an empty manifest."""
+    cars = []
+    for vid, e in _manifest().get('cars', {}).items():
+        cid = str(e.get('class_id', ''))
+        cid_i = int(cid) if cid.isdigit() else None
+        cars.append({
+            'vehicle_id': vid,
+            'name': e.get('name', ''),
+            'class_id': cid_i,
+            'class_label': dr2_class_label(cid_i),
+            'img': _static_url(e['file']) if e.get('file') else '',
+            'class_icon': dr2_class_icon(cid_i, 'small'),
+        })
+    cars.sort(key=lambda c: (c['class_label'] or '~', c['name']))
+    return cars
+
+
+def dr2_class_count() -> int:
+    """Distinct VehicleClass ids referenced by staged cars."""
+    return len({str(e.get('class_id'))
+                for e in _manifest().get('cars', {}).values()
+                if e.get('class_id') is not None})

@@ -13,7 +13,7 @@
   <div class="dr2-info">
     <div class="dr2-info__item"><span class="dr2-info__label">Members</span><span class="dr2-info__value">{{ club.members }}</span></div>
     <div class="dr2-info__item"><span class="dr2-info__label">Owner</span><span class="dr2-info__value">{{ club.owner }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Founded</span><span class="dr2-info__value">Mar 2026</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Founded</span><span class="dr2-info__value">{{ club.founded }}</span></div>
     <div class="dr2-info__item"><span class="dr2-info__label">Join policy</span><span class="dr2-info__value">{{ club.status }}</span></div>
   </div>
 </div>
@@ -36,9 +36,7 @@
           <tr{% if s.you %} class="is-focused"{% endif %}>
             <td class="is-pos">{% if s.you %}<span class="dr2-posmark">{{ s.pos }}</span>{% else %}{{ s.pos }}{% endif %}</td>
             <td>{{ s.driver }}</td>
-            <td class="is-num">{{ s.r1 }}</td>
-            <td class="is-num">{{ s.r2 }}</td>
-            <td class="is-num">{{ s.r3 }}</td>
+            {% for cell in s.cells %}<td class="is-num">{{ cell }}</td>{% endfor %}
             <td class="is-num"><strong>{{ s.total }}</strong></td>
           </tr>
           {% endfor %}
@@ -52,7 +50,7 @@
         <thead><tr><th>Driver</th><th>Role</th><th>Gold</th><th>Silver</th><th>Bronze</th></tr></thead>
         <tbody>
           {% for m in members %}
-          <tr{% if m.driver == 'Agersi' %} class="is-focused"{% endif %}>
+          <tr{% if m.you %} class="is-focused"{% endif %}>
             <td>{{ m.driver }}</td>
             <td><span class="dr2-badge dr2-badge--ghost">{{ m.role }}</span></td>
             <td class="is-num">{{ m.gold }}</td>
@@ -68,7 +66,7 @@
   <aside class="dr3-split__side">
     <div class="dr2-panel">
       <div class="dr2-panel__title">Current championship</div>
-      <p class="dr2-panel__body">{{ event_name }} — Multi-Location Rally. All rallies are available at once inside one shared window.</p>
+      <p class="dr2-panel__body">{{ event_name }} — {{ mode_label }}.</p>
       <div class="dr3-rounds" style="margin-top:calc(20*var(--px))">
         {% for r in rounds %}
         <div class="dr3-round">

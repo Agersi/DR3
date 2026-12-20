@@ -2,16 +2,25 @@
 
 These routes render on the separate ``dr2_base.html`` template so the new DiRT
 Rally 2.0 UI kit can be developed without touching the live site. They are
-intentionally non-indexable (not in ``INDEXABLE_ENDPOINTS``) and use clearly
-sample data. See ``docs/notes/redesign_plan.md``."""
+intentionally non-indexable (not in ``INDEXABLE_ENDPOINTS``). Where a page has
+public data in the database it shows that real content (clubs, events, boards,
+driver stats); on an empty local DB each section falls back to clearly-sample
+fixtures so the preview still renders. See ``docs/notes/redesign_plan.md``."""
 from flask import Blueprint, redirect, render_template, url_for
 
 from . import dr2_assets as A
 
 preview_bp = Blueprint('preview', __name__)
 
-# Fictional sample rows (names/times are made up), mirroring the style guide's
-# DR3 leaderboard example so the page reads like the real thing.
+
+def _now():
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# ── Sample fallbacks (only shown when the local DB has no public data yet) ──
+
 _ROWS = [
     {'pos': '01', 'driver': 'R. Lindqvist', 'car': 'Peugeot 208 T16 Pikes Peak', 'time': '03:08.114', 'diff': '—'},
     {'pos': '02', 'driver': 'M. Ferreira', 'car': 'Peugeot 208 T16 Pikes Peak', 'time': '03:09.540', 'diff': '+00:01.426'},
@@ -43,33 +52,14 @@ _MEMBERS = [
     {'driver': 'K. Haraldsen', 'role': 'Member', 'gold': 3, 'silver': 8, 'bronze': 6},
 ]
 
-# Championship results (event display name is the club's name, per convention).
-# Rounds use real DR2/LO rally locations (game_data Location ids) so each round
-# can show its staged location artwork.
-_ROUNDS = [
-    {'label': 'R1', 'location_id': 13},   # Finland
-    {'label': 'R2', 'location_id': 5},    # Germany
-    {'label': 'R3', 'location_id': 2},    # Greece
-]
-
-
-def _round_rows():
-    """Round label + real location name + staged location-art URL."""
-    return [
-        {
-            'label': r['label'],
-            'name': A.dr2_location_name(r['location_id']),
-            'img': A.dr2_location_url(r['location_id']),
-        }
-        for r in _ROUNDS
-    ]
 _STANDINGS = [
-    {'pos': '01', 'driver': 'R. Lindqvist', 'r1': '25', 'r2': '22', 'r3': '—', 'total': '47'},
-    {'pos': '02', 'driver': 'M. Ferreira', 'r1': '22', 'r2': '25', 'r3': '—', 'total': '47'},
-    {'pos': '03', 'driver': 'J. Okafor', 'r1': '18', 'r2': '19', 'r3': '—', 'total': '37'},
-    {'pos': '04', 'driver': 'Agersi', 'r1': '19', 'r2': '15', 'r3': '—', 'total': '34', 'you': True},
-    {'pos': '05', 'driver': 'T. Novak', 'r1': '15', 'r2': '16', 'r3': '—', 'total': '31'},
+    {'pos': '01', 'driver': 'R. Lindqvist', 'cells': ['25', '22', '—'], 'total': 47},
+    {'pos': '02', 'driver': 'M. Ferreira', 'cells': ['22', '25', '—'], 'total': 47},
+    {'pos': '03', 'driver': 'J. Okafor', 'cells': ['18', '19', '—'], 'total': 37},
+    {'pos': '04', 'driver': 'Agersi', 'cells': ['19', '15', '—'], 'total': 34, 'you': True},
+    {'pos': '05', 'driver': 'T. Novak', 'cells': ['15', '16', '—'], 'total': 31},
 ]
+
 _STAGE = [
     {'pos': '01', 'driver': 'R. Lindqvist', 'car': 'Peugeot 208 T16 Pikes Peak', 'tyres': 'Soft', 'spares': '0', 'input': 'Wheel', 'camera': 'Hood', 'penalty': '—', 'time': '03:08.114', 'diff': '—'},
     {'pos': '02', 'driver': 'M. Ferreira', 'car': 'Peugeot 208 T16 Pikes Peak', 'tyres': 'Soft', 'spares': '1', 'input': 'Wheel', 'camera': 'Hood', 'penalty': '—', 'time': '03:09.540', 'diff': '+00:01.426'},
@@ -77,34 +67,6 @@ _STAGE = [
     {'pos': '04', 'driver': 'Agersi', 'car': 'Peugeot 208 T16 Pikes Peak', 'tyres': 'Soft', 'spares': '2', 'input': 'Wheel', 'camera': 'Hood', 'penalty': '—', 'time': '03:13.090', 'diff': '+00:04.976', 'you': True},
     {'pos': '05', 'driver': 'T. Novak', 'car': 'Audi Sport quattro S1 Pikes Peak', 'tyres': 'Hard', 'spares': '0', 'input': 'KB', 'camera': 'Chase', 'penalty': '—', 'time': '03:14.661', 'diff': '+00:06.547'},
 ]
-
-# Real LegacyOverhaul vehicles (game_data Vehicle ids) shown on the preview;
-# top speed / power are illustrative sample specs, not sourced data.
-_CAR_SAMPLES = [
-    (480, '210 km/h', '380 hp'),   # Lancia 037 Evo 2 — Group B RWD
-    (479, '240 km/h', '490 hp'),   # Peugeot 205 T16 Evo 2 — Group B 4WD
-    (394, '220 km/h', '400 hp'),   # Ford Sierra Cosworth RS500 — H3 RWD
-    (477, '200 km/h', '300 hp'),   # Lancia Delta HF Integrale — Group A
-    (529, '190 km/h', '180 hp'),   # Ford Fiesta R5 — R5
-    (502, '200 km/h', '460 hp'),   # Peugeot 208 WRX — RX Supercars
-]
-
-
-def _car_rows():
-    """Vehicle rows for the preview: real name/class + staged card art."""
-    rows = []
-    for vid, top, power in _CAR_SAMPLES:
-        cid = A.dr2_car_class_id(vid)
-        rows.append({
-            'id': vid,
-            'name': A.dr2_car_name(vid),
-            'class': A.dr2_class_label(cid),
-            'class_icon': A.dr2_class_icon(cid, 'small'),
-            'img': A.dr2_car_url(vid),
-            'top': top,
-            'power': power,
-        })
-    return rows
 
 _DRIVERS = [
     {'driver': 'R. Lindqvist', 'stages': 312, 'completed': 289, 'distance': '4120 km'},
@@ -115,9 +77,353 @@ _DRIVERS = [
     {'driver': 'K. Haraldsen', 'stages': 142, 'completed': 121, 'distance': '1780 km'},
 ]
 
+_HOME_STATS = [
+    {'value': '1,284', 'label': 'Drivers'},
+    {'value': '36', 'label': 'Clubs'},
+    {'value': '512,904', 'label': 'Kilometres driven'},
+    {'value': '978,730', 'label': 'Miles driven'},
+    {'value': '18,442', 'label': 'Stages driven'},
+    {'value': '94.2%', 'label': 'Survival rate'},
+]
+
 # Clearly-sample token (not a live credential).
 _TOKEN = 'dr3_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d'
 
+
+def _round_rows():
+    """Fallback round label + real location name + staged location-art URL."""
+    return [
+        {'label': 'R1', 'name': A.dr2_location_name(13), 'img': A.dr2_location_url(13)},
+        {'label': 'R2', 'name': A.dr2_location_name(5), 'img': A.dr2_location_url(5)},
+        {'label': 'R3', 'name': A.dr2_location_name(2), 'img': A.dr2_location_url(2)},
+    ]
+
+
+# ── Real-data builders (each returns None when there is nothing public) ────
+
+def _public_clubs(now):
+    """Public clubs (visible to a logged-out visitor), live-first then newest."""
+    try:
+        from .models import Club
+        from .clubs import club_is_visible_to, club_join_policy
+        from .events import get_all_events, event_is_active
+    except Exception:
+        return None
+    try:
+        active_ids = {e.get('club_id') for e in get_all_events()
+                      if e.get('club_id') and event_is_active(e, now)}
+        clubs = [c for c in Club.query.all() if club_is_visible_to(c, None)]
+
+        def sort_key(c):
+            live = 0 if c.id in active_ids else 1
+            created = c.created_at.timestamp() if c.created_at else 0
+            return (live, -created)
+        clubs.sort(key=sort_key)
+        out = []
+        for c in clubs:
+            desc = ' '.join((c.description or '').split())
+            tagline = desc[:90] + ('…' if len(desc) > 90 else '') \
+                or 'Community rally club.'
+            owner = (c.owner.display_name if c.owner and c.owner.display_name
+                     else (c.owner.username if c.owner else '—'))
+            out.append({
+                'name': c.name,
+                'tagline': tagline,
+                'owner': owner,
+                'members': sum(1 for m in c.members if m.user is not None),
+                'status': club_join_policy(c),
+            })
+        return out or None
+    except Exception:
+        return None
+
+
+def _home_context(now):
+    stats, recent = _HOME_STATS, None
+    clubs = _public_clubs(now)
+    try:
+        from .pages.views import _home_stats, _recent_stage_times
+        hs = _home_stats(now)
+        stats = [
+            {'value': f"{hs['drivers']:,}", 'label': 'Drivers'},
+            {'value': f"{hs['clubs']:,}", 'label': 'Clubs'},
+            {'value': f"{hs['active_clubs']:,}", 'label': 'Active clubs'},
+            {'value': f"{hs['total_distance_km']:,.0f}", 'label': 'Kilometres driven'},
+            {'value': f"{hs['stages_driven']:,}", 'label': 'Stages driven'},
+            {'value': hs['survival_rate'], 'label': 'Survival rate'},
+        ]
+        rr = _recent_stage_times(0, 8)
+        if rr:
+            recent = [{'driver': r['driver'], 'club': r.get('club') or '',
+                       'car': r['car'], 'time': r['time_text']} for r in rr]
+    except Exception:
+        pass
+    return {
+        'stats': stats,
+        'clubs': (clubs or _CLUBS)[:6],
+        'recent': recent or [{'driver': r['driver'], 'club': 'Test Club',
+                              'car': r['car'], 'time': r['time']} for r in _ROWS[:5]],
+    }
+
+
+def _pick_club_event(now):
+    """Most active public club (live event, else most recent finished) + its
+    default championship (live, else the first sorted)."""
+    try:
+        from .models import Club
+        from .clubs import club_is_visible_to
+        from .events import get_all_events, sort_events, event_is_active
+        from .results_view import effective_end
+    except Exception:
+        return None, None
+    try:
+        by_club = {}
+        for e in get_all_events():
+            if e.get('club_id'):
+                by_club.setdefault(e['club_id'], []).append(e)
+        best, best_key = None, None
+        for c in Club.query.all():
+            if not club_is_visible_to(c, None):
+                continue
+            clist = sort_events(by_club.get(c.id, []))
+            live = next((e for e in clist if event_is_active(e)), None)
+            ref = live or (clist[0] if clist else None)
+            ee = effective_end(ref, now) if ref else None
+            key = (
+                0 if live else 1,
+                -(ee.timestamp() if ee else 0),
+                -(c.created_at.timestamp() if c.created_at else 0),
+            )
+            if best_key is None or key < best_key:
+                best_key, best = key, (c, clist, live)
+        if not best:
+            return None, None
+        club, clist, live = best
+        return club, (live or (clist[0] if clist else None))
+    except Exception:
+        return None, None
+
+
+def _month_year(dt):
+    return dt.strftime('%b %Y') if dt else '—'
+
+
+def _points_standings(pt):
+    rows = []
+    for r in pt.get('rows', []):
+        cells = []
+        for c in r.get('cells', []):
+            p = int(c.get('points', 0) or 0)
+            b = int(c.get('bonus', 0) or 0)
+            cells.append(f'{p} (+{b})' if b else str(p))
+        rows.append({'pos': f"{r['pos']:02d}", 'driver': r.get('username') or '',
+                     'cells': cells, 'total': int(r.get('total', 0) or 0)})
+    return rows
+
+
+def _rounds_from_points(pt):
+    out = []
+    for i, rd in enumerate(pt.get('rounds', [])):
+        loc = rd.get('location') or ''
+        out.append({'label': f"R{i + 1}", 'name': loc,
+                    'img': A.dr2_location_url_by_name(loc)})
+    return out
+
+
+def _tyres_text(compounds):
+    try:
+        from .leaderboard import TYRE_FILES, _tyre_name
+    except Exception:
+        return '—'
+    names = [_tyre_name(TYRE_FILES[c]) for c in (compounds or []) if c in TYRE_FILES]
+    return ', '.join(names) or '—'
+
+
+def _club_context(now):
+    club, event = _pick_club_event(now)
+    if club is None or event is None:
+        return None
+    try:
+        from .clubs import club_join_policy, club_role
+        from .events import get_all_events, sort_events, entries_for_event
+        from .results_view import (mode_label, championship_points_table,
+                                   club_podium_counts)
+    except Exception:
+        return None
+    try:
+        clist = sort_events([e for e in get_all_events()
+                             if e.get('club_id') == club.id])
+        podium_items = [(e, entries_for_event(e['id'])) for e in clist]
+        podiums = club_podium_counts(podium_items)
+
+        member_rows = []
+        for m in club.members:
+            if m.user is None:
+                continue
+            u = m.user
+            p = podiums.get(u.username, {})
+            member_rows.append({
+                'driver': u.display_name or u.username,
+                'role': (club_role(club, u.username) or 'member').capitalize(),
+                'gold': p.get('gold', 0),
+                'silver': p.get('silver', 0),
+                'bronze': p.get('bronze', 0),
+            })
+        member_rows.sort(key=lambda x: (-x['gold'], -x['silver'], -x['bronze']))
+
+        entries = entries_for_event(event['id'])
+        pt = championship_points_table(event, entries)
+        owner = (club.owner.display_name if club.owner and club.owner.display_name
+                 else (club.owner.username if club.owner else '—'))
+        return {
+            'club': {
+                'name': club.name,
+                'owner': owner,
+                'members': len(member_rows),
+                'status': club_join_policy(club),
+                'founded': _month_year(club.created_at),
+            },
+            'event_name': club.name,
+            'mode_label': mode_label(event),
+            'rounds': _rounds_from_points(pt) or _round_rows(),
+            'standings': _points_standings(pt) or _STANDINGS,
+            'members': member_rows or _MEMBERS,
+        }
+    except Exception:
+        return None
+
+
+def _event_context(now):
+    club, event = _pick_club_event(now)
+    if club is None or event is None:
+        return None
+    try:
+        from .events import entries_for_event
+        from .results_view import (mode_label, window_text, leg_windows,
+                                   effective_end, championship_points_table,
+                                   event_board, format_ms)
+    except Exception:
+        return None
+    try:
+        entries = entries_for_event(event['id'])
+        pt = championship_points_table(event, entries)
+        windows = leg_windows(event)
+        start = windows[0][0] if windows else None
+        win = window_text(start, effective_end(event, now))
+
+        board = event_board(event, 0, 'stage', 0, now)
+        stage_rows = []
+        for r in (board.get('rows') or [])[:12]:
+            pm = r.get('penalty_ms') or 0
+            stage_rows.append({
+                'pos': f"{r['pos']:02d}",
+                'driver': r.get('username') or '',
+                'car': r.get('vehicle') or '',
+                'tyres': _tyres_text(r.get('tyres')),
+                'spares': r.get('spares'),
+                'input': (r.get('input') or '').title() or '—',
+                'camera': (r.get('camera') or '').title() or '—',
+                'penalty': ('+' + format_ms(pm) if pm else '—'),
+                'time': r.get('time_text') or '',
+                'diff': r.get('diff_str') or '',
+            })
+        return {
+            'event_name': club.name,
+            'mode': mode_label(event),
+            'window': win or '—',
+            'rounds': _rounds_from_points(pt) or _round_rows(),
+            'standings': _points_standings(pt) or _STANDINGS,
+            'stage': stage_rows or _STAGE,
+            'entries': len(board.get('rows') or []) or len(_STAGE),
+        }
+    except Exception:
+        return None
+
+
+def _leaderboard_context(now):
+    try:
+        from .db import db
+        from .models import TimeTrialEntry
+        from sqlalchemy import func
+        row = (db.session.query(TimeTrialEntry.track, func.count(TimeTrialEntry.id))
+               .group_by(TimeTrialEntry.track)
+               .order_by(func.count(TimeTrialEntry.id).desc()).first())
+    except Exception:
+        return None
+    if not row or not row[0]:
+        return None
+    track = row[0]
+    try:
+        from .leaderboard import best_times_board, distance_board, stage_info
+        board = best_times_board(track, None)
+        info = stage_info(track) or {}
+        drows_raw = distance_board(None).get('rows') or []
+    except Exception:
+        return None
+    rows = [{'pos': f"{r['pos']:02d}",
+             'driver': r.get('display_name') or r.get('username') or '',
+             'car': r.get('car_name') or '',
+             'time': r.get('time_text') or '',
+             'diff': r.get('diff_str') or ''}
+            for r in (board.get('rows') or [])[:12]]
+    drows = [{'pos': f"{r['pos']:02d}", 'driver': r.get('display_name') or '',
+              'distance': f"{r.get('km_text', '')} km"}
+             for r in drows_raw[:12]]
+    if not rows:
+        return None
+    length = info.get('length_km')
+    return {
+        'stage_title': f"{info.get('name') or track} — Sector 1",
+        'location': info.get('location') or '',
+        'length_km': (f"{length:.2f} km" if length else '—'),
+        'car_label': 'All cars',
+        'rows': rows,
+        'distance_rows': drows,
+        'entries': board.get('count') or len(rows),
+    }
+
+
+def _drivers_context():
+    try:
+        from .db import db
+        from .models import StageRun, User
+        from sqlalchemy import func
+        agg = (db.session.query(StageRun.username, func.count(StageRun.id),
+                                func.sum(StageRun.distance_m))
+               .group_by(StageRun.username).all())
+        finished = dict(db.session.query(StageRun.username, func.count(StageRun.id))
+                        .filter(StageRun.player_finished.is_(True))
+                        .group_by(StageRun.username).all())
+    except Exception:
+        return None
+    if not agg:
+        return None
+    users = {u.username: u for u in User.query.all()}
+    data = []
+    for username, stages, dist_m in agg:
+        u = users.get(username)
+        data.append({
+            'driver': (u.display_name or username) if u else username,
+            'stages': int(stages),
+            'completed': int(finished.get(username, 0)),
+            '_m': int(dist_m or 0),
+        })
+    data.sort(key=lambda r: (-r['_m'], r['driver']))
+    for r in data:
+        r['distance'] = f"{r.pop('_m') / 1000:,.0f} km"
+    return {'drivers': data[:25], 'total': len(data)}
+
+
+def _vehicles_context():
+    cars = A.dr2_all_cars()
+    if not cars:
+        return None
+    rows = [{'img': c['img'], 'class_icon': c['class_icon'],
+             'name': c['name'], 'class': c['class_label'] or '—'} for c in cars]
+    return {'cars': rows, 'total': len(rows), 'class_count': A.dr2_class_count()}
+
+
+# ── Routes ───────────────────────────────────────────────
 
 @preview_bp.get('/preview')
 def index():
@@ -126,70 +432,70 @@ def index():
 
 @preview_bp.get('/preview/home')
 def home():
-    return render_template(
-        'dr2_home.html',
-        clubs=_CLUBS,
-        recent=_ROWS[:5],
-        stats=[
-            {'value': '1,284', 'label': 'Drivers'},
-            {'value': '36', 'label': 'Clubs'},
-            {'value': '512,904', 'label': 'Kilometres driven'},
-            {'value': '978,730', 'label': 'Miles driven'},
-            {'value': '18,442', 'label': 'Stages driven'},
-            {'value': '94.2%', 'label': 'Survival rate'},
-        ],
-    )
+    ctx = _home_context(_now())
+    return render_template('dr2_home.html', **ctx)
 
 
 @preview_bp.get('/preview/clubs')
 def clubs():
-    return render_template('dr2_clubs.html', clubs=_CLUBS, total=len(_CLUBS))
+    real = _public_clubs(_now()) or _CLUBS
+    return render_template('dr2_clubs.html', clubs=real, total=len(real))
 
 
 @preview_bp.get('/preview/club')
 def club():
-    return render_template(
-        'dr2_club.html',
-        club=_CLUBS[0],
-        members=_MEMBERS,
-        event_name=_CLUBS[0]['name'],
-        rounds=_round_rows(),
-        standings=_STANDINGS,
-    )
+    ctx = _club_context(_now())
+    if ctx is None:
+        ctx = {'club': dict(_CLUBS[0], founded='Mar 2026'), 'members': _MEMBERS,
+               'event_name': _CLUBS[0]['name'], 'mode_label': 'Multi-Location Rally',
+               'rounds': _round_rows(), 'standings': _STANDINGS}
+    return render_template('dr2_club.html', **ctx)
 
 
 @preview_bp.get('/preview/event')
 def event():
-    return render_template(
-        'dr2_event.html',
-        event_name='Test Club',
-        mode='Multi-Location Rally',
-        window='Fri 18:00 → Sun 22:00 UTC',
-        rounds=_round_rows(),
-        standings=_STANDINGS,
-        stage=_STAGE,
-        entries=len(_STAGE),
-    )
+    ctx = _event_context(_now())
+    if ctx is None:
+        ctx = {'event_name': 'Test Club', 'mode': 'Multi-Location Rally',
+               'window': 'Fri 18:00 → Sun 22:00 UTC', 'rounds': _round_rows(),
+               'standings': _STANDINGS, 'stage': _STAGE, 'entries': len(_STAGE)}
+    return render_template('dr2_event.html', **ctx)
 
 
 @preview_bp.get('/preview/leaderboard')
 def leaderboard():
-    return render_template('dr2_leaderboard.html', rows=_ROWS, entries=len(_ROWS))
+    ctx = _leaderboard_context(_now())
+    if ctx is None:
+        ctx = {'stage_title': 'Pikes Peak — Sector 1', 'location': 'Pikes Peak',
+               'length_km': '6.33 km', 'car_label': 'All cars', 'rows': _ROWS,
+               'distance_rows': [{'pos': r['pos'], 'driver': r['driver'],
+                                  'distance': '— km'} for r in _ROWS],
+               'entries': len(_ROWS)}
+    return render_template('dr2_leaderboard.html', **ctx)
 
 
 @preview_bp.get('/preview/vehicles')
 def vehicles():
-    cars = _car_rows()
-    return render_template('dr2_vehicles.html', cars=cars, total=len(cars))
+    ctx = _vehicles_context()
+    if ctx is None:
+        ctx = {'cars': [{'img': A.dr2_car_url(v), 'class_icon': A.dr2_class_icon(A.dr2_car_class_id(v), 'small'),
+                         'name': A.dr2_car_name(v), 'class': A.dr2_class_label(A.dr2_car_class_id(v))}
+                        for v in (480, 479, 394, 477, 529, 502)],
+               'total': 6, 'class_count': 25}
+    return render_template('dr2_vehicles.html', **ctx)
 
 
 @preview_bp.get('/preview/drivers')
 def drivers():
-    return render_template('dr2_drivers.html', drivers=_DRIVERS, total=len(_DRIVERS))
+    ctx = _drivers_context()
+    if ctx is None:
+        ctx = {'drivers': _DRIVERS, 'total': len(_DRIVERS)}
+    return render_template('dr2_drivers.html', **ctx)
 
 
 @preview_bp.get('/preview/account')
 def account():
+    # Account page is inherently private — keep it fully sample/synthetic.
     return render_template(
         'dr2_account.html',
         username='Agersi',

@@ -7,11 +7,9 @@
 <div class="lb-head">
   <div class="dr2-info">
     <div class="dr2-info__item"><span class="dr2-info__label">Cars</span><span class="dr2-info__value">{{ total }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Classes</span><span class="dr2-info__value">{{ cars | map(attribute='class') | unique | join(' · ') }}</span></div>
+    <div class="dr2-info__item"><span class="dr2-info__label">Classes</span><span class="dr2-info__value">{{ class_count }}</span></div>
   </div>
 </div>
-
-<p class="dr3-note">Sample data. Car cards and class icons are real LegacyOverhaul assets; top speed / power are illustrative.</p>
 
 <div class="dr3-grid" data-dr2-group>
   {% for c in cars %}
@@ -19,7 +17,7 @@
     <span class="dr2-tile__img"{% if c.img %} style="background-image:url('{{ c.img }}')"{% endif %}></span>
     <span class="dr2-tile__text">
       <span class="dr2-tile__title">{{ c.name }}</span>
-      <span class="dr2-tile__sub">{% if c.class_icon %}<img class="dr3-clsicon" src="{{ c.class_icon }}" alt="">{% endif %}<span class="dr2-badge dr2-badge--ghost">{{ c.class }}</span> &nbsp;{{ c.top }} · {{ c.power }}</span>
+      <span class="dr2-tile__sub">{% if c.class_icon %}<img class="dr3-clsicon" src="{{ c.class_icon }}" alt="">{% endif %}<span class="dr2-badge dr2-badge--ghost">{{ c.class }}</span></span>
     </span>
   </a>
   {% endfor %}
