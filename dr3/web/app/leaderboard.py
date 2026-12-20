@@ -189,15 +189,17 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
                      hardcore=None, country=None) -> dict:
     """Best time per driver on one stage, across all run types.
 
-    With a car selected: one row per driver (their fastest row for that car).
-    With vehicle_ids (a class selection): every catalog car of that class —
-    rendered like the no-car board (one row per driver + car).  Without any
-    car filter: every car on the stage.  Without a conditions/compound filter
-    each group's fastest row across conditions and compounds wins; with them
-    the board is scoped to that cell.  A physics filter scopes the board to
-    one LO model (untagged legacy rows are 'orig'); without it each group's
-    fastest row across models wins and the Physics column appears only when
-    the displayed rows span more than one model.  Run-based filters only see
+    With a car selected: one row per driver + physics model (their fastest
+    row for that car in that model).  With vehicle_ids (a class selection):
+    every catalog car of that class — rendered like the no-car board (one row
+    per driver + car + model).  Without any car filter: every car on the
+    stage.  Without a conditions/compound filter each group's fastest row
+    across conditions and compounds wins; with them the board is scoped to
+    that cell.  A physics filter scopes the board to one LO model (untagged
+    legacy rows are 'orig'); without it each driver + car keeps one row per
+    model (legacy untagged rows file under 'orig') and the Physics column
+    appears only when the displayed rows span more than one model.  Run-based
+    filters only see
     rows whose best still points at a stored run — legacy rows without a
     run_id are dropped whenever any such filter is on.
     """
@@ -250,7 +252,8 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
 
     need_run = _any_run_filter(degrad_level=degrad_level, input_method=input_method,
                                camera=camera, vr=vr, assists=assists, hardcore=hardcore)
-    # One row per driver + car (a single-car board collapses to per-driver).
+    # One row per driver + car + physics model (legacy untagged rows file
+    # under 'orig'; a single-car board collapses to per-driver per-model).
     by_group: dict[tuple, TimeTrialEntry] = {}
     for e in entries:
         run = runs.get(e.run_id) if e.run_id else None
@@ -262,7 +265,7 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
             u = users.get(e.username)
             if (u.country or '' if u else '') != country:
                 continue
-        key = (e.username, e.vehicle_id)
+        key = (e.username, e.vehicle_id, e.physics or 'orig')
         cur = by_group.get(key)
         if cur is None or (e.stage_time_ms or 0) < (cur.stage_time_ms or 0):
             by_group[key] = e
@@ -308,7 +311,7 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
 
     raw = []
     for key, e in by_group.items():
-        name, vid = key
+        name, vid, _phy = key
         run = runs.get(e.run_id) if e.run_id else None
         se = None
         slot = slots.get(key)

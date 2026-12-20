@@ -2653,17 +2653,17 @@ def main() -> int:
           f'orig={len(_tt_orig)} epm={len(_tt_epm)}')
 
     # 8a-D. Tier 2 item D: site-board physics column + ?physics= filter on
-    # /leaderboard (times mode). The board groups per driver+car and shows the
-    # fastest row across models, so an unfiltered board mixes models; the
-    # Physics column appears only when the displayed rows span more than one.
+    # /leaderboard (times mode). The board keeps one row per driver+car+model,
+    # so an unfiltered board shows every model's best; the Physics column
+    # appears only when the displayed rows span more than one.
     lb_phy = client.get('/leaderboard?stage=580').get_data(as_text=True)
-    check('site lb physics: unfiltered board mixes models + shows the column',
+    check('site lb physics: unfiltered board keeps every model row + shows the column',
           '<th class="phy-col">Physics</th>' in lb_phy
-          and lb_phy.count('<td class="phy-col">') == 2
+          and lb_phy.count('<td class="phy-col">') == 3
           and '<td class="phy-col">Extended</td>' in lb_phy
           and '<td class="phy-col">Original</td>' in lb_phy, '')
-    check('site lb physics: unfiltered row is the fastest across models (2:30.000)',
-          '2:30.000' in lb_phy and '2:40.000' not in lb_phy, '')
+    check('site lb physics: unfiltered board shows each model best (2:30.000 epm + 2:40.000 orig)',
+          '2:30.000' in lb_phy and '2:40.000' in lb_phy, '')
     lb_phy_o = client.get('/leaderboard?stage=580&physics=orig').get_data(as_text=True)
     check('site lb physics: orig filter scopes the board (column hidden when uniform)',
           '<th class="phy-col">' not in lb_phy_o
