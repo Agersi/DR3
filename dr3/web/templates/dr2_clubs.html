@@ -13,6 +13,11 @@
   <a class="dr2-btn" href="#">Create a club</a>
 </div>
 
+<div class="dr3-filterbar">
+  <a class="dr3-toggle{% if not active %} is-active{% endif %}" href="{{ url_for('preview.clubs') }}">All clubs</a>
+  <a class="dr3-toggle{% if active %} is-active{% endif %}" href="{{ url_for('preview.clubs', active='1') }}">Active only</a>
+</div>
+
 <div class="dr3-grid">
   {% for c in clubs %}
   <a class="dr3-card" href="{{ url_for('preview.club') }}">

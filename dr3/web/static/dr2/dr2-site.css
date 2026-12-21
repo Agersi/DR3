@@ -187,6 +187,28 @@ a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 .dr3-auth__alt a, .dr3-note a { color: var(--w-100); text-decoration: none; }
 .dr3-auth__alt a:hover, .dr3-note a:hover { color: var(--dr2-red); }
 
+/* linked stat tiles + terminal subtext */
+a.dr3-stat { display: block; text-decoration: none; color: inherit; }
+a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
+.dr3-stat__sub { display: block; margin-top: calc(6 * var(--px)); font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-40); }
+
+/* recent-times forever-scroll box */
+.dr3-times { max-height: calc(560 * var(--px)); overflow-y: auto; }
+
+/* club active filter toggle */
+.dr3-filterbar { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); margin-top: calc(24 * var(--px)); }
+.dr3-toggle {
+  box-sizing: border-box; padding: calc(8 * var(--px)) calc(16 * var(--px));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  font: italic var(--fw-display) calc(22 * var(--px))/1 var(--font-display);
+  color: var(--w-60); text-decoration: none; letter-spacing: .05em;
+}
+.dr3-toggle:hover { color: var(--w-100); }
+.dr3-toggle.is-active {
+  color: var(--dr2-ink); background: var(--dr2-dirt), #F2F2F2;
+  background-size: 300px 150px, auto; border-color: transparent;
+}
+
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {
   .dr2-topbar, .dr2-main, .dr2-footer { padding-left: calc(24 * var(--px)); padding-right: calc(24 * var(--px)); }

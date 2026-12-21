@@ -6,7 +6,10 @@ intentionally non-indexable (not in ``INDEXABLE_ENDPOINTS``). Where a page has
 public data in the database it shows that real content (clubs, events, boards,
 driver stats); on an empty local DB each section falls back to clearly-sample
 fixtures so the preview still renders. See ``docs/notes/redesign_plan.md``."""
-from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint, current_app, flash, jsonify, redirect, render_template,
+    request, session, url_for,
+)
 
 from . import dr2_assets as A
 
@@ -101,17 +104,17 @@ def _round_rows():
 
 # ── Real-data builders (each returns None when there is nothing public) ────
 
-def _public_clubs(now):
+def _public_clubs(now, active_only=False):
     """Public clubs (visible to a logged-out visitor), live-first then newest."""
     try:
         from .models import Club
         from .clubs import club_is_visible_to, club_join_policy
-        from .events import get_all_events, event_is_active
+        from .events import get_all_events, event_is_active, event_is_upcoming
     except Exception:
         return None
     try:
         active_ids = {e.get('club_id') for e in get_all_events()
-                      if e.get('club_id') and event_is_active(e, now)}
+                      if e.get('club_id') and (event_is_active(e, now) or event_is_upcoming(e, now))}
         clubs = [c for c in Club.query.all() if club_is_visible_to(c, None)]
 
         def sort_key(c):
@@ -119,6 +122,8 @@ def _public_clubs(now):
             created = c.created_at.timestamp() if c.created_at else 0
             return (live, -created)
         clubs.sort(key=sort_key)
+        if active_only:
+            clubs = [c for c in clubs if c.id in active_ids]
         out = []
         for c in clubs:
             desc = ' '.join((c.description or '').split())
@@ -138,31 +143,44 @@ def _public_clubs(now):
         return None
 
 
+def _fallback_stats():
+    return [
+        {'value': '1,284', 'label': 'Drivers', 'url': url_for('preview.drivers')},
+        {'value': '96', 'label': 'Clubs', 'url': url_for('preview.clubs')},
+        {'value': '12', 'label': 'Active clubs', 'url': url_for('preview.clubs', active='1')},
+        {'value': '512,904', 'label': 'Kilometres driven'},
+        {'value': '978,730', 'label': 'Miles driven'},
+        {'value': '18,442', 'label': 'Stages driven'},
+        {'value': '94.2%', 'label': 'Survival rate'},
+        {'value': '—', 'label': 'Days without a Terminal Damage', 'sub': 'none recorded yet'},
+    ]
+
+
 def _home_context(now):
-    stats, recent = _HOME_STATS, None
-    clubs = _public_clubs(now)
     try:
-        from .pages.views import _home_stats, _recent_stage_times
+        from .pages.views import _home_stats
         hs = _home_stats(now)
+        terminal = hs.get('last_terminal')
         stats = [
-            {'value': f"{hs['drivers']:,}", 'label': 'Drivers'},
-            {'value': f"{hs['clubs']:,}", 'label': 'Clubs'},
-            {'value': f"{hs['active_clubs']:,}", 'label': 'Active clubs'},
+            {'value': f"{hs['drivers']:,}", 'label': 'Drivers', 'url': url_for('preview.drivers')},
+            {'value': f"{hs['clubs']:,}", 'label': 'Clubs', 'url': url_for('preview.clubs')},
+            {'value': f"{hs['active_clubs']:,}", 'label': 'Active clubs', 'url': url_for('preview.clubs', active='1')},
             {'value': f"{hs['total_distance_km']:,.0f}", 'label': 'Kilometres driven'},
+            {'value': f"{hs['total_distance_miles']:,.0f}", 'label': 'Miles driven'},
             {'value': f"{hs['stages_driven']:,}", 'label': 'Stages driven'},
             {'value': hs['survival_rate'], 'label': 'Survival rate'},
+            {'value': terminal['days'] if terminal else '—', 'label': 'Days without a Terminal Damage',
+             'sub': f"last: {terminal['driver']}" if terminal and terminal.get('driver') else 'none recorded yet'},
         ]
-        rr = _recent_stage_times(0, 8)
-        if rr:
-            recent = [{'driver': r['driver'], 'club': r.get('club') or '',
-                       'car': r['car'], 'time': r['time_text']} for r in rr]
     except Exception:
-        pass
+        stats = _fallback_stats()
+
+    recent = _preview_recent_times(0, 10)
     return {
         'stats': stats,
-        'clubs': (clubs or _CLUBS)[:6],
-        'recent': recent or [{'driver': r['driver'], 'club': 'Test Club',
-                              'car': r['car'], 'time': r['time']} for r in _ROWS[:5]],
+        'recent': recent or _sample_recent(),
+        'recent_live': bool(recent),
+        'recent_url': url_for('preview.recent_times'),
     }
 
 
@@ -237,6 +255,119 @@ def _tyres_text(compounds):
         return '—'
     names = [_tyre_name(TYRE_FILES[c]) for c in (compounds or []) if c in TYRE_FILES]
     return ', '.join(names) or '—'
+
+
+def _input_text(input_method, vr=False, assists=False):
+    parts = []
+    if input_method:
+        parts.append(str(input_method).replace('_', ' ').title())
+    if vr:
+        parts.append('VR')
+    if assists:
+        parts.append('Assists')
+    return ' · '.join(parts) or '—'
+
+
+def _camera_text(camera):
+    return str(camera or '').replace('_', ' ').title() or '—'
+
+
+def _preview_recent_times(offset=0, limit=None):
+    try:
+        from .models import StageRun, User
+        from .countries import flag_url
+        from .results_view import _run_attrs, format_ms
+        from .scoring import car_label
+        from .pages.views import _recent_stage_times
+
+        club_rows = list(_recent_stage_times())
+        source_labels = {'timetrial': 'Timetrial', 'official': 'Official', 'lobby': 'Lobby'}
+        runs = StageRun.query.filter(StageRun.source_type != 'club', StageRun.time_ms > 0).all()
+        usernames = {row.get('driver_username') for row in club_rows if row.get('driver_username')}
+        usernames.update(run.username for run in runs if run.username)
+        users = {}
+        if usernames:
+            users = {u.username: u for u in User.query.filter(User.username.in_(list(usernames))).all()}
+
+        rows = []
+        for row in club_rows:
+            r = dict(row)
+            r['event_label'] = row.get('club') or 'Club'
+            r['tyres_text'] = _tyres_text(row.get('tyres'))
+            r['input_text'] = _input_text(row.get('input'), bool(row.get('vr')), bool(row.get('assists')))
+            r['camera_text'] = _camera_text(row.get('camera'))
+            rows.append(r)
+
+        for run in runs:
+            label = source_labels.get(run.source_type or '')
+            if not label or not run.received_at:
+                continue
+            user = users.get(run.username)
+            attrs = _run_attrs(run)
+            tyre = attrs.get('tyre')
+            tyres = [tyre] if tyre else []
+            rows.append({
+                'driver': (user.display_name or run.username) if user else run.username,
+                'driver_username': run.username,
+                'driver_flag': flag_url((user.country or '') if user else ''),
+                'club': '',
+                'club_id': '',
+                'event_label': label,
+                'car': car_label({'vehicle_id': run.vehicle_id, 'car': ''}),
+                'vehicle_id': run.vehicle_id,
+                'time_text': format_ms(run.time_ms),
+                'at': run.received_at.isoformat(sep=' '),
+                'tyres': tyres,
+                'tyres_text': _tyres_text(tyres),
+                'spares': None,
+                'input': attrs.get('input'),
+                'vr': bool(attrs.get('vr')),
+                'camera': attrs.get('camera'),
+                'assists': bool(attrs.get('assists')),
+                'input_text': _input_text(attrs.get('input'), bool(attrs.get('vr')), bool(attrs.get('assists'))),
+                'camera_text': _camera_text(attrs.get('camera')),
+            })
+
+        from . import _parse_dt
+
+        def _sort_key(row):
+            dt = _parse_dt(row.get('at'))
+            return (dt.timestamp() if dt else 0, row.get('driver_username') or '')
+
+        rows.sort(key=_sort_key, reverse=True)
+    except Exception:
+        return []
+    if limit is None:
+        return rows[offset:]
+    return rows[offset:offset + limit]
+
+
+def _sample_recent():
+    rows = []
+    for row in _STAGE[:5]:
+        spares = int(row['spares']) if str(row.get('spares') or '').isdigit() else None
+        rows.append({
+            'driver': row['driver'],
+            'driver_username': '',
+            'driver_flag': '',
+            'club': 'Test Club',
+            'club_id': '',
+            'event_label': 'Test Club',
+            'car': row['car'],
+            'vehicle_id': 0,
+            'time_text': row['time'],
+            'at': '2026-12-21 12:00:00',
+            'tyres': [],
+            'tyres_text': row.get('tyres') or '—',
+            'spares': spares,
+            'input': '',
+            'vr': False,
+            'camera': '',
+            'assists': False,
+            'input_text': row.get('input') or '—',
+            'camera_text': row.get('camera') or '—',
+        })
+    return rows
 
 
 def _club_context(now):
@@ -436,6 +567,34 @@ def home():
     return render_template('dr2_home.html', **ctx)
 
 
+@preview_bp.get('/preview/api/recent-times')
+def recent_times():
+    try:
+        offset = max(0, int(request.args.get('offset', 0)))
+        limit = min(100, max(1, int(request.args.get('limit', 25))))
+    except ValueError:
+        return jsonify({'ok': False, 'error': 'bad query'}), 400
+    from . import _parse_dt, _timeago
+
+    rows = []
+    for row in _preview_recent_times(offset, limit):
+        dt = _parse_dt(row.get('at'))
+        rows.append({
+            'driver': row.get('driver') or '',
+            'driver_flag': row.get('driver_flag') or '',
+            'event_label': row.get('event_label') or row.get('club') or '',
+            'car': row.get('car') or '',
+            'tyres_text': row.get('tyres_text') or '—',
+            'spares': row.get('spares'),
+            'input_text': row.get('input_text') or '—',
+            'camera_text': row.get('camera_text') or '—',
+            'time_text': row.get('time_text') or '',
+            'at': row.get('at') or '',
+            'at_text': _timeago(dt) if dt else '',
+        })
+    return jsonify({'ok': True, 'rows': rows})
+
+
 @preview_bp.get('/preview/login')
 def login():
     return render_template('dr2_login.html', next=request.args.get('next') or url_for('preview.home'))
@@ -525,8 +684,14 @@ def register():
 
 @preview_bp.get('/preview/clubs')
 def clubs():
-    real = _public_clubs(_now()) or _CLUBS
-    return render_template('dr2_clubs.html', clubs=real, total=len(real))
+    now = _now()
+    active_only = request.args.get('active') == '1'
+    real = _public_clubs(now, active_only)
+    if real is None and not active_only:
+        real = _CLUBS
+    elif real is None:
+        real = []
+    return render_template('dr2_clubs.html', clubs=real, total=len(real), active=active_only)
 
 
 @preview_bp.get('/preview/club')

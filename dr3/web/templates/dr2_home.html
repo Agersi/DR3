@@ -26,45 +26,40 @@
   <h2 class="dr2-heading">DR3 in numbers</h2>
   <div class="dr3-stats">
     {% for s in stats %}
-    <div class="dr3-stat">
+    {%- if s.url -%}<a class="dr3-stat" href="{{ s.url }}">{%- else -%}<div class="dr3-stat">{%- endif -%}
       <div class="dr3-stat__value">{{ s.value }}</div>
       <span class="dr3-stat__label">{{ s.label }}</span>
-    </div>
-    {% endfor %}
-  </div>
-</section>
-
-<section class="dr3-section">
-  <h2 class="dr2-heading">Active clubs</h2>
-  <div class="dr3-grid">
-    {% for c in clubs %}
-    <a class="dr3-card" href="{{ url_for('preview.club') }}">
-      <div class="dr3-card__title">{{ c.name }}</div>
-      <p class="dr3-card__desc">{{ c.tagline }}</p>
-      <div class="dr3-card__meta">
-        <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
-        <span class="dr2-badge dr2-badge--ghost">{{ c.status }}</span>
-      </div>
-    </a>
+      {%- if s.sub %}<span class="dr3-stat__sub">{{ s.sub }}</span>{% endif %}
+    {%- if s.url -%}</a>{%- else -%}</div>{%- endif -%}
     {% endfor %}
   </div>
 </section>
 
 <section class="dr3-section">
   <h2 class="dr2-heading">Recent times</h2>
-  <div class="lb-table">
+  <div class="lb-table dr3-times" id="recent-times-box">
     <table class="dr2-table">
-      <colgroup><col><col style="width:calc(180*var(--px))"><col style="width:calc(260*var(--px))"><col style="width:calc(140*var(--px))"></colgroup>
+      <colgroup>
+        <col style="width:calc(240*var(--px))"><col><col style="width:calc(280*var(--px))">
+        <col style="width:calc(160*var(--px))"><col style="width:calc(90*var(--px))">
+        <col style="width:calc(200*var(--px))"><col style="width:calc(140*var(--px))">
+        <col style="width:calc(120*var(--px))"><col style="width:calc(130*var(--px))">
+      </colgroup>
       <thead>
-        <tr><th>Driver</th><th>Club</th><th>Vehicle</th><th>Time</th></tr>
+        <tr><th>Driver</th><th>Event</th><th>Vehicle</th><th>Tyres</th><th>Spares</th><th>Input</th><th>Camera</th><th>Time</th><th>Posted</th></tr>
       </thead>
-      <tbody>
+      <tbody id="recent-times-body" data-url="{{ recent_url }}" data-offset="10" data-limit="25"{% if not recent_live %} data-done="1"{% endif %}>
         {% for r in recent %}
-        <tr{% if r.you %} class="is-focused"{% endif %}>
-          <td>{{ r.driver }}</td>
-          <td>{{ r.club or '—' }}</td>
-          <td>{{ r.car }}</td>
-          <td class="is-num">{{ r.time }}</td>
+        <tr>
+          <td>{{ flag_img(r.driver_flag) }}{{ r.driver }}</td>
+          <td>{{ r.event_label or r.club or '—' }}</td>
+          <td>{{ r.car or '—' }}</td>
+          <td>{{ r.tyres_text or '—' }}</td>
+          <td class="is-num">{{ '—' if r.spares is none else r.spares }}</td>
+          <td>{{ r.input_text or '—' }}</td>
+          <td>{{ r.camera_text or '—' }}</td>
+          <td class="is-num">{{ r.time_text }}</td>
+          <td class="is-num">{{ r.at|timeago }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -75,22 +70,83 @@
 <section class="dr3-section">
   <h2 class="dr2-heading">Community</h2>
   <div class="dr3-grid">
-    <a class="dr3-card" href="#">
-      <div class="dr3-card__title">GitHub</div>
-      <p class="dr3-card__desc">Open source — read the code, file issues.</p>
+    <a class="dr3-card" href="{{ KO_FI_URL }}" target="_blank" rel="noopener">
+      <div class="dr3-card__title">Donate</div>
+      <p class="dr3-card__desc">Support DR3 over on Ko-fi — buy the server a coffee if it keeps you rallying.</p>
     </a>
-    <a class="dr3-card" href="#">
-      <div class="dr3-card__title">Ko-fi</div>
-      <p class="dr3-card__desc">Buy the server a coffee if DR3 keeps you rallying.</p>
-    </a>
-    <a class="dr3-card" href="#">
+    <a class="dr3-card" href="{{ TWITCH_URL }}" target="_blank" rel="noopener">
       <div class="dr3-card__title">Twitch</div>
-      <p class="dr3-card__desc">Watch championship rounds live.</p>
+      <p class="dr3-card__desc">Watch setup sessions and rally content on Twitch.</p>
     </a>
-    <a class="dr3-card" href="#">
+    <a class="dr3-card" href="{{ DISCORD_URL }}" target="_blank" rel="noopener">
       <div class="dr3-card__title">Discord</div>
-      <p class="dr3-card__desc">Suggest features, report bugs, chat with other rally enthusiasts.</p>
+      <p class="dr3-card__desc">Join the community server for club chat and mod support.</p>
     </a>
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var box = document.getElementById('recent-times-box');
+  var tbody = document.getElementById('recent-times-body');
+  if (!box || !tbody) return;
+  var url = tbody.getAttribute('data-url');
+  var offset = parseInt(tbody.getAttribute('data-offset') || '0', 10);
+  var limit = parseInt(tbody.getAttribute('data-limit') || '25', 10);
+  var loading = false;
+  var done = tbody.hasAttribute('data-done');
+
+  function text(value) {
+    return value === null || value === undefined || value === '' ? '—' : String(value);
+  }
+  function makeCell(value, className) {
+    var cell = document.createElement('td');
+    if (className) cell.className = className;
+    cell.textContent = text(value);
+    return cell;
+  }
+  function appendRow(row) {
+    var tr = document.createElement('tr');
+    var driver = document.createElement('td');
+    if (row.driver_flag) {
+      var img = document.createElement('img');
+      img.src = row.driver_flag;
+      img.alt = '';
+      img.className = 'flag';
+      img.loading = 'lazy';
+      driver.appendChild(img);
+    }
+    driver.appendChild(document.createTextNode(text(row.driver)));
+    tr.appendChild(driver);
+    tr.appendChild(makeCell(row.event_label || row.club));
+    tr.appendChild(makeCell(row.car));
+    tr.appendChild(makeCell(row.tyres_text));
+    tr.appendChild(makeCell(row.spares, 'is-num'));
+    tr.appendChild(makeCell(row.input_text));
+    tr.appendChild(makeCell(row.camera_text));
+    tr.appendChild(makeCell(row.time_text, 'is-num'));
+    tr.appendChild(makeCell(row.at_text, 'is-num'));
+    tbody.appendChild(tr);
+  }
+  function loadMore() {
+    if (loading || done) return;
+    loading = true;
+    fetch(url + '?offset=' + offset + '&limit=' + limit)
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error('bad response');
+        (data.rows || []).forEach(appendRow);
+        offset += data.rows.length;
+        if (data.rows.length < limit) done = true;
+      })
+      .catch(function () { done = true; })
+      .then(function () { loading = false; });
+  }
+  box.addEventListener('scroll', function () {
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 40) loadMore();
+  });
+})();
+</script>
 {% endblock %}
