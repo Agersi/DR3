@@ -527,6 +527,28 @@
   var tbody = document.getElementById('lb-board-body');
   if (!box || !tbody) return;
   var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr.board-row'));
+  if (rows.length <= 16) return;
+
+  function fit() {
+    box.scrollTop = 0;
+    var boxTop = box.getBoundingClientRect().top;
+    var r16 = rows[15].getBoundingClientRect();
+    if (!r16.bottom) return;
+    box.style.maxHeight = (r16.bottom - boxTop) + 'px';
+  }
+  fit();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(fit);
+  }
+  window.addEventListener('resize', fit);
+})();
+</script>
+<script>
+(function () {
+  var box = document.getElementById('lb-board-box');
+  var tbody = document.getElementById('lb-board-body');
+  if (!box || !tbody) return;
+  var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr.board-row'));
   if (rows.length <= 50) return;
   var PAGE = 50;
   var pages = Math.ceil(rows.length / PAGE);
