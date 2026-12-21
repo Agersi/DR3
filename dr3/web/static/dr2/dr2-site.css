@@ -32,10 +32,13 @@
 .dr2-nav a:hover { color: var(--w-100); }
 .dr2-nav a.is-active { color: var(--dr2-red); }
 
-/* ---- main content column (the 24-col grid, centred) ------------------- */
+/* ---- main content column (the 24-col grid, centred) -------------------
+        Capped at the full 1920 game-px frame (= 1440 css px at --s:.75,
+        matching the live site's --page-max). Inner area then equals
+        --content exactly, so kit tables fit without compression. */
 .dr2-main {
   box-sizing: border-box;
-  width: 100%; max-width: var(--content);
+  width: 100%; max-width: calc(1920 * var(--px));
   margin: 0 auto;
   padding: calc(52 * var(--px)) var(--margin) calc(72 * var(--px));
 }
