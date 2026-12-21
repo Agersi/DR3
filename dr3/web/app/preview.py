@@ -7,7 +7,7 @@ public data in the database it shows that real content (clubs, events, boards,
 driver stats); on an empty local DB each section falls back to clearly-sample
 fixtures so the preview still renders. See ``docs/notes/redesign_plan.md``."""
 from flask import (
-    Blueprint, current_app, flash, jsonify, redirect, render_template,
+    Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
     request, session, url_for,
 )
 
@@ -502,58 +502,473 @@ def _sample_recent():
     return rows
 
 
-def _club_context(now):
-    club, event = _pick_club_event(now)
-    if club is None or event is None:
-        return None
+def _preview_board_assets(board):
+    if not board:
+        return board
+    for row in board.get('rows') or []:
+        row['driver_url'] = '/preview/drivers'
+        car = row.get('car_url') or ''
+        if car.startswith('/vehicles?'):
+            row['car_url'] = '/preview' + car
+        elif car and not car.startswith('/preview'):
+            row['car_url'] = '/preview' + car
+    label_to_class = {}
+    for car in A.dr2_all_cars():
+        if car.get('class_label') and car.get('class_id') is not None:
+            label_to_class.setdefault(car['class_label'], car['class_id'])
+    for rnd in board.get('rounds') or []:
+        loc = rnd.get('location') or ''
+        if loc:
+            u = A.dr2_location_url_by_name(loc)
+            if u:
+                rnd['thumb_url'] = u
+        cid = label_to_class.get((rnd.get('car_class') or '').strip())
+        if cid is not None:
+            u = A.dr2_class_icon(cid, 'small')
+            if u:
+                rnd['class_thumb_url'] = u
+    return board
+
+
+def _preview_standings_assets(table):
+    for row in (table or {}).get('rows') or []:
+        row['driver_url'] = '/preview/drivers'
+    return table
+
+
+def _sample_club_context(club_id):
+    from types import SimpleNamespace
+
     try:
-        from .clubs import club_join_policy, club_role
-        from .events import get_all_events, sort_events, entries_for_event
-        from .results_view import (mode_label, championship_points_table,
-                                   club_podium_counts)
+        from .countries import flag_url
     except Exception:
-        return None
+        def flag_url(country):
+            return ''
+
+    s = str(club_id or '')
+    idx = 0
+    if s.startswith('sample-') and s[7:].isdigit():
+        idx = int(s[7:]) % len(_CLUBS)
+    elif s.isdigit():
+        idx = int(s) % len(_CLUBS)
+
+    src = _CLUBS[idx]
+    cid = f'sample-{idx}'
+    join_policy = 'approval' if src.get('status') == 'Approval to join' else 'open'
+    club = SimpleNamespace(
+        id=cid,
+        name=src['name'],
+        description=src.get('tagline') or '',
+        visibility='public',
+        join_policy=join_policy,
+    )
+
+    members = []
+    podiums = {}
+    for i, m in enumerate(_MEMBERS):
+        user = SimpleNamespace(
+            username=m['driver'],
+            display_name=m['driver'],
+            country='',
+        )
+        role = {'owner': 'owner', 'admin': 'admin'}.get(m['role'].lower(), 'member')
+        members.append(SimpleNamespace(user=user, role=role, member_id=i + 1))
+        podiums[m['driver']] = {
+            'gold': m.get('gold', 0),
+            'silver': m.get('silver', 0),
+            'bronze': m.get('bronze', 0),
+        }
+
+    tyre_map = {'Soft': [6], 'Med': [7], 'Hard': [8]}
+    input_map = {'Wheel': 'wheel', 'KB': 'keyboard'}
+    camera_map = {'Hood': 'hood', 'Chase': 'chase'}
+    rows = []
+    for i, r in enumerate(_STAGE):
+        dnf = (r.get('time') == 'DNF')
+        pen = 0
+        p = str(r.get('penalty') or '')
+        if p.startswith('+'):
+            try:
+                pen = int(float(p[1:].rstrip('s'))) * 1000
+            except ValueError:
+                pen = 0
+        rows.append({
+            'pos': i + 1,
+            'username': r['driver'],
+            'driver_url': '/preview/drivers',
+            'flag_url': flag_url(''),
+            'vehicle': r.get('car') or '',
+            'car_url': '',
+            'tyres': tyre_map.get(r.get('tyres'), []),
+            'tyre_damage': [],
+            'spares': int(r['spares']) if str(r.get('spares', '')).isdigit() else None,
+            'input': input_map.get(r.get('input'), ''),
+            'vr': False,
+            'camera': camera_map.get(r.get('camera'), str(r.get('camera') or '').lower()),
+            'assists': False,
+            'penalty_ms': pen,
+            'time_text': r.get('time') or '',
+            'diff_str': '' if dnf or not r.get('diff') or r.get('diff') == '—' else r['diff'],
+            'dnf': dnf,
+            'splits': None,
+        })
+
+    location = A.dr2_location_name(13) or 'Pikes Peak'
+    event_id = f'{cid}-event'
+    board = {
+        'event_id': event_id,
+        'round_index': 0,
+        'combined': False,
+        'mode': 'stage',
+        'is_rx': False,
+        'split_count': 4,
+        'stage_local_index': 0,
+        'info': {
+            'number': 1,
+            'name': 'Sample Stage',
+            'track_id': None,
+            'length_km': 12.45,
+            'weather': 'Dry',
+            'service': 'No service',
+            'surface_deg': 'Medium',
+            'car_class': 'Group N',
+            'location': location,
+            'hardcore_damage': True,
+        },
+        'stages_bar': [
+            {'label': 'SS1', 'name': 'Sample Stage', 'location': location, 'local_index': 0},
+        ],
+        'rounds': [
+            {
+                'index': 0,
+                'location': location,
+                'thumb_url': A.dr2_location_url(13),
+                'car_class': 'Group N',
+                'class_thumb_url': '',
+                'window_text': 'Fri 18:00 → Sun 22:00 UTC',
+                'window_start_iso': None,
+                'window_end_iso': None,
+                'status': 'ended',
+            },
+        ],
+        'rows': rows,
+    }
+    selectors = [
+        {
+            'index': 0,
+            'event_id': event_id,
+            'name': 'Championship 1',
+            'status': 'ended',
+            'window_text': 'Fri 18:00 → Sun 22:00 UTC',
+            'window_start_iso': None,
+            'window_end_iso': None,
+        },
+    ]
+    standings = {
+        'rounds': [{'label': 'R1', 'location': ''}, {'label': 'R2', 'location': ''}, {'label': 'R3', 'location': ''}],
+        'rows': [
+            {
+                'pos': int(s['pos']),
+                'username': s['driver'],
+                'driver_url': '/preview/drivers',
+                'flag_url': flag_url(''),
+                'vehicle': '',
+                'cells': [
+                    {'points': int(c) if str(c).isdigit() else 0, 'bonus': 0}
+                    for c in s.get('cells', [])
+                ],
+                'total': int(s.get('total') or 0),
+            }
+            for s in _STANDINGS
+        ],
+        'power_stage': False,
+    }
+
+    return {
+        'club': club,
+        'members': members,
+        'events': [],
+        'championships': [],
+        'podiums': podiums,
+        'live_event': None,
+        'live_ends': '',
+        'champ_selectors': selectors,
+        'board': board,
+        'standings': standings,
+        'default_event_id': event_id,
+        'default_round_index': 0,
+        'default_stage_index': 0,
+        'default_champ_index': 0,
+        'is_owner': False,
+        'is_admin': False,
+        'is_member': False,
+        'has_pending_request': False,
+        'has_pending_invite': False,
+        'pending_users': [],
+        'pending_invites': [],
+        'invite_links': [],
+        'previous_event': None,
+        'my_drafts': [],
+        'visibility': 'public',
+        'join_policy': join_policy,
+        'sample': True,
+    }
+
+
+def _preview_club_detail_context(club_id):
     try:
-        clist = sort_events([e for e in get_all_events()
-                             if e.get('club_id') == club.id])
-        podium_items = [(e, entries_for_event(e['id'])) for e in clist]
+        import json
+        from datetime import datetime
+
+        from .db import db
+        from .models import Club, User, ClubInvite, ChampionshipDraft
+        from .clubs import (
+            club_invites,
+            club_is_visible_to,
+            club_join_policy,
+            club_role,
+            club_visibility,
+            get_user_by_name,
+            pending_requests,
+            user_has_invite,
+            user_has_pending_request,
+            user_is_admin,
+            user_is_member,
+            user_is_owner,
+        )
+        from .events import (
+            entries_for_event,
+            event_is_active,
+            get_all_events,
+            get_event,
+            sort_events,
+        )
+        from .results_view import (
+            championship_points_table,
+            championship_rounds,
+            club_podium_counts,
+            current_leg_index,
+            effective_end,
+            event_board,
+            event_status,
+            mode_label,
+            overall_table,
+            scoring_label,
+            window_text,
+        )
+        from .scoring import power_stage_enabled
+        from .pages.clubs import _latest_club_event
+    except Exception:
+        return {'status': 'missing'}
+
+    try:
+        club = db.session.get(Club, club_id)
+        if club is None:
+            return {'status': 'missing'}
+        user_id = session.get('user_id')
+        user = db.session.get(User, user_id) if user_id else None
+        if not club_is_visible_to(club, user):
+            return {'status': 'forbidden'}
+
+        members = []
+        for m in club.members:
+            if m.user is not None:
+                members.append({
+                    'user': m.user,
+                    'role': club_role(club, m.user.username),
+                    'member_id': m.id,
+                })
+
+        events = sort_events([e for e in get_all_events() if e.get('club_id') == club_id])
+        live_event = next((e for e in events if event_is_active(e)), None)
+        now = _now()
+
+        championships = []
+        podium_items = []
+        for e in events:
+            entries = entries_for_event(e['id'])
+            ee = effective_end(e, now)
+            championships.append({
+                'event': e,
+                'mode_label': mode_label(e),
+                'scoring_label': scoring_label(e),
+                'power_stage': power_stage_enabled(e),
+                'status': event_status(e, now),
+                'ends_in': ee.isoformat() if ee else '',
+                'rounds': championship_rounds(e, now),
+                'standings': overall_table(e, entries),
+            })
+            podium_items.append((e, entries))
         podiums = club_podium_counts(podium_items)
 
-        member_rows = []
-        for m in club.members:
-            if m.user is None:
-                continue
-            u = m.user
-            p = podiums.get(u.username, {})
-            member_rows.append({
-                'driver': u.display_name or u.username,
-                'role': (club_role(club, u.username) or 'member').capitalize(),
-                'gold': p.get('gold', 0),
-                'silver': p.get('silver', 0),
-                'bronze': p.get('bronze', 0),
-            })
-        member_rows.sort(key=lambda x: (-x['gold'], -x['silver'], -x['bronze']))
+        members.sort(key=lambda x: (
+            -podiums.get(x['user'].username, {}).get('gold', 0),
+            -podiums.get(x['user'].username, {}).get('silver', 0),
+            -podiums.get(x['user'].username, {}).get('bronze', 0),
+            x['member_id'],
+        ))
 
-        entries = entries_for_event(event['id'])
-        pt = championship_points_table(event, entries)
-        owner = (club.owner.display_name if club.owner and club.owner.display_name
-                 else (club.owner.username if club.owner else '—'))
-        return {
-            'club': {
-                'name': club.name,
-                'owner': owner,
-                'members': len(member_rows),
-                'status': club_join_policy(club),
-                'founded': _month_year(club.created_at),
-            },
-            'event_name': club.name,
-            'mode_label': mode_label(event),
-            'rounds': _rounds_from_points(pt) or _round_rows(),
-            'standings': _points_standings(pt) or _STANDINGS,
-            'members': member_rows or _MEMBERS,
-        }
+        uname = user.username if user else None
+        is_admin = user_is_admin(club, uname)
+        pending_users = []
+        if is_admin:
+            for r in pending_requests(club):
+                pu = get_user_by_name(r.get('username', ''))
+                if pu:
+                    pending_users.append({'user': pu, 'requested_at': r.get('requested_at', '')})
+        pending_invites = []
+        if is_admin:
+            for inv in club_invites(club):
+                iu = get_user_by_name(inv.get('username', ''))
+                if iu:
+                    pending_invites.append({'user': iu, 'created_at': inv.get('created_at', '')})
+        invite_links = []
+        if is_admin:
+            for link in ClubInvite.query.filter_by(club_id=club_id).all():
+                if link.revoked_at is None:
+                    invite_links.append(link)
+
+        previous_event = None
+        my_drafts = []
+        if is_admin:
+            previous_event = _latest_club_event(club_id)
+            if uname:
+                rows = ChampionshipDraft.query.filter_by(owner=uname).all()
+                rows.sort(key=lambda d: d.created_at or now, reverse=True)
+                foreign_ids = {d.club_id for d in rows} - {club.id}
+                source_names = {}
+                if foreign_ids:
+                    source_names = {c.id: c.name for c in
+                                    Club.query.filter(Club.id.in_(foreign_ids)).all()}
+                for d in rows:
+                    try:
+                        data = json.loads(d.data_json or '{}')
+                    except ValueError:
+                        data = {}
+                    if not isinstance(data, dict):
+                        data = {}
+                    evs = [ev for ev in (data.get('events') or []) if isinstance(ev, dict)]
+                    locs = [ev['location'] for ev in evs if ev.get('location')]
+                    label = f'{len(evs)} event' + ('' if len(evs) == 1 else 's')
+                    if locs:
+                        label += ' — ' + ', '.join(dict.fromkeys(locs))
+                    my_drafts.append({
+                        'id': d.id,
+                        'permanent': bool(d.permanent),
+                        'label': label,
+                        'created_at': d.created_at.isoformat() if d.created_at else '',
+                        'source': source_names.get(d.club_id, '') if d.club_id != club.id else '',
+                    })
+
+        live_ends = ''
+        if live_event is not None:
+            ee = effective_end(live_event, now)
+            live_ends = ee.isoformat() if ee else ''
+
+        def _dt(s):
+            try:
+                return datetime.fromisoformat(s) if s else None
+            except ValueError:
+                return None
+
+        chrono_rank = {c['event']['id']: i for i, c in enumerate(
+            sorted(championships, key=lambda c: (c['event'].get('start_time') or '',
+                                                 c['event']['id'])))}
+
+        champ_selectors = []
+        for i, c in enumerate(championships):
+            rounds = c['rounds']
+            start_iso = rounds[0]['window_start_iso'] if rounds else None
+            end_iso = rounds[-1]['window_end_iso'] if rounds else None
+            champ_selectors.append({
+                'index': i,
+                'event_id': c['event']['id'],
+                'name': f'Championship {chrono_rank[c["event"]["id"]]}',
+                'status': c['status'],
+                'window_text': window_text(_dt(start_iso), _dt(end_iso)),
+                'window_start': _dt(start_iso),
+                'window_end': _dt(end_iso),
+                'window_start_iso': start_iso,
+                'window_end_iso': end_iso,
+            })
+
+        def _arg_int(name):
+            raw = (request.args.get(name) or '').strip()
+            return int(raw) if raw.isdigit() else None
+
+        link_event_id = (request.args.get('event') or '').strip()
+        link_round = _arg_int('round')
+        link_stage = _arg_int('stage')
+
+        default_event_id = None
+        default_round_index = 0
+        default_stage_index = 0
+        if link_event_id and any(e['id'] == link_event_id for e in events):
+            default_event_id = link_event_id
+            default_round_index = max(0, link_round) if link_round is not None else 0
+            default_stage_index = max(0, link_stage) if link_stage is not None else 0
+        elif live_event is not None:
+            default_event_id = live_event['id']
+            default_round_index = current_leg_index(live_event, now)
+        else:
+            for c in championships:
+                if c['status'] == 'ended':
+                    default_event_id = c['event']['id']
+                    break
+            if default_event_id is None and events:
+                default_event_id = events[0]['id']
+
+        board = None
+        standings = None
+        default_champ_index = 0
+        if default_event_id is not None:
+            default_event = get_event(default_event_id)
+            if default_event is not None:
+                board = event_board(default_event, default_round_index, 'stage',
+                                    stage_local_index=default_stage_index, now=now)
+                if board is not None:
+                    _preview_board_assets(board)
+                    default_round_index = board['round_index']
+                    default_stage_index = board['stage_local_index']
+                standings = championship_points_table(
+                    default_event, entries_for_event(default_event['id']))
+                _preview_standings_assets(standings)
+            for i, s in enumerate(champ_selectors):
+                if s['event_id'] == default_event_id:
+                    default_champ_index = i
+                    break
+
+        return {'status': 'ok', 'ctx': {
+            'club': club,
+            'members': members,
+            'events': events,
+            'championships': championships,
+            'podiums': podiums,
+            'live_event': live_event,
+            'live_ends': live_ends,
+            'champ_selectors': champ_selectors,
+            'board': board,
+            'standings': standings,
+            'default_event_id': default_event_id,
+            'default_round_index': default_round_index,
+            'default_stage_index': default_stage_index,
+            'default_champ_index': default_champ_index,
+            'is_owner': user_is_owner(club, uname),
+            'is_admin': is_admin,
+            'is_member': user_is_member(club, uname),
+            'has_pending_request': user_has_pending_request(club, uname),
+            'has_pending_invite': user_has_invite(club, uname),
+            'pending_users': pending_users,
+            'pending_invites': pending_invites,
+            'invite_links': invite_links,
+            'previous_event': previous_event,
+            'my_drafts': my_drafts,
+            'visibility': club_visibility(club),
+            'join_policy': club_join_policy(club),
+            'sample': False,
+        }}
     except Exception:
-        return None
+        return {'status': 'missing'}
 
 
 def _event_context(now):
@@ -750,11 +1165,18 @@ def _leaderboard_context():
         board = {}
 
     # Vehicle names link to the car preview with that car pre-selected (catalog
-    # ids only). Source chips stay plain text — /preview/club has no deep-link.
+    # ids only). Club rows deep-link to the producing club's board — the club
+    # page honors the event/round/stage query args on load.
     for row in board.get('rows', []):
         vid = row.get('vehicle_id')
         row['car_url'] = url_for('preview.vehicles', vehicle=vid) if vid in VEHICLES else ''
-        row['source_url'] = ''
+        if row.get('source_club_id') and row.get('source_event_id'):
+            row['source_url'] = url_for(
+                'preview.club', club_id=row['source_club_id'],
+                event=row['source_event_id'], round=row['source_round'],
+                stage=row['source_stage'])
+        else:
+            row['source_url'] = ''
 
     board.setdefault('split_count', 0)
     board.setdefault('split_word', 'Split')
@@ -1025,11 +1447,11 @@ def clubs():
                     if ql in c['name'].lower()
                     or ql in (c.get('tagline') or '').lower()]
         clubs_out = [] if active_only else [
-            {'id': 'sample', 'name': c['name'],
+            {'id': f'sample-{i}', 'name': c['name'],
              'description': c.get('tagline') or '',
              'owner_name': c.get('owner') or '',
              'members': c['members'], 'join_policy': 'open'}
-            for c in base
+            for i, c in enumerate(base)
         ]
         ctx = {'clubs': clubs_out, 'query': query,
                'logged_in': bool(session.get('user_id')),
@@ -1038,13 +1460,100 @@ def clubs():
 
 
 @preview_bp.get('/preview/club')
-def club():
-    ctx = _club_context(_now())
-    if ctx is None:
-        ctx = {'club': dict(_CLUBS[0], founded='Mar 2026'), 'members': _MEMBERS,
-               'event_name': _CLUBS[0]['name'], 'mode_label': 'Multi-Location Rally',
-               'rounds': _round_rows(), 'standings': _STANDINGS}
-    return render_template('dr2_club.html', **ctx)
+def club_index():
+    """Bare club detail — bounce to the first visible club (or sample-0)."""
+    try:
+        from .db import db
+        from .models import Club, User
+        from .clubs import club_is_visible_to
+        user = db.session.get(User, session.get('user_id')) if session.get('user_id') else None
+        clubs = [c for c in Club.query.all() if club_is_visible_to(c, user)]
+        if clubs:
+            return redirect(url_for('preview.club', club_id=clubs[0].id))
+    except Exception:
+        pass
+    return redirect(url_for('preview.club', club_id='sample-0'))
+
+
+@preview_bp.get('/preview/club/<path:club_id>')
+def club(club_id):
+    out = _preview_club_detail_context(club_id)
+    if out.get('status') == 'ok':
+        return render_template('dr2_club.html', **out['ctx'])
+    return render_template('dr2_club.html', **_sample_club_context(club_id))
+
+
+@preview_bp.get('/preview/club/<path:club_id>/event-board')
+def club_event_board(club_id):
+    """Preview twin of the live event-board JSON (driver/car links point at
+    the preview pages). Query args mirror the live endpoint."""
+    try:
+        from .db import db
+        from .models import Club, User
+        from .clubs import club_is_visible_to
+        from .events import get_event
+        from .results_view import event_board
+    except Exception:
+        abort(404)
+    club = db.session.get(Club, club_id)
+    if club is None:
+        abort(404)
+    user_id = session.get('user_id')
+    user = db.session.get(User, user_id) if user_id else None
+    if not club_is_visible_to(club, user):
+        abort(404)
+
+    event_id = request.args.get('event', '')
+    event = get_event(event_id) if event_id else None
+    if event is None or event.get('club_id') != club_id:
+        abort(404)
+
+    try:
+        round_index = int(request.args.get('round', '0'))
+    except ValueError:
+        round_index = 0
+    mode = request.args.get('mode', 'overall')
+    if mode not in ('overall', 'stage'):
+        mode = 'overall'
+    try:
+        stage_local_index = int(request.args.get('stage', '0'))
+    except ValueError:
+        stage_local_index = 0
+
+    board = event_board(event, round_index, mode, stage_local_index)
+    if board is None:
+        return jsonify({'rows': []})
+    _preview_board_assets(board)
+    return jsonify(board)
+
+
+@preview_bp.get('/preview/club/<path:club_id>/championship-standings')
+def club_championship_standings(club_id):
+    """Preview twin of the live championship-standings JSON."""
+    try:
+        from .db import db
+        from .models import Club, User
+        from .clubs import club_is_visible_to
+        from .events import entries_for_event, get_event
+        from .results_view import championship_points_table
+    except Exception:
+        abort(404)
+    club = db.session.get(Club, club_id)
+    if club is None:
+        abort(404)
+    user_id = session.get('user_id')
+    user = db.session.get(User, user_id) if user_id else None
+    if not club_is_visible_to(club, user):
+        abort(404)
+
+    event_id = request.args.get('event', '')
+    event = get_event(event_id) if event_id else None
+    if event is None or event.get('club_id') != club_id:
+        abort(404)
+
+    table = championship_points_table(event, entries_for_event(event['id']))
+    _preview_standings_assets(table)
+    return jsonify(table)
 
 
 @preview_bp.get('/preview/event')

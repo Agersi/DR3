@@ -58,7 +58,7 @@
     {%- set role = roles.get(c.id) -%}
     {%- set tint = 'in' if role else ('out' if logged_in else '') -%}
     <div class="dr3-card club-card{{ ' ' + tint if tint }}">
-      <h3 class="dr3-card__title"><a class="dr3-title-link" href="{{ url_for('preview.club') }}">{{ c.name }}</a></h3>
+      <h3 class="dr3-card__title"><a class="dr3-title-link" href="{{ url_for('preview.club', club_id=c.id) }}">{{ c.name }}</a></h3>
       {% if c.owner_name %}<span class="dr2-badge dr2-badge--ghost">Owner: {{ c.owner_name }}</span>{% endif %}
       <p class="dr3-card__desc">{{ c.description or 'No description yet.' }}</p>
       <div class="dr3-card__meta">

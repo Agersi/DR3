@@ -172,7 +172,7 @@
         <td class="spare-cell is-num" data-spares="{{ '' if r.spares is none else r.spares }}"></td>
         <td class="input-cell" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
         <td class="cam-cell" data-camera="{{ r.camera or '' }}"></td>
-        <td>{% if r.source %}<span class="dr3-chip">{{ r.source }}</span>{% else %}<span class="ink">—</span>{% endif %}</td>
+        <td>{% if r.source %}{% if r.source_url %}<a class="dr3-chip" href="{{ r.source_url }}">{{ r.source }}</a>{% else %}<span class="dr3-chip">{{ r.source }}</span>{% endif %}{% else %}<span class="ink">—</span>{% endif %}</td>
         {% if show_physics %}<td>{{ r.physics_label }}</td>{% endif %}
         <td class="is-num">{{ r.time_text }}</td>
         <td class="is-num">{{ r.diff_str or '—' }}</td>
