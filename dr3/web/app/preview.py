@@ -1167,9 +1167,13 @@ def _leaderboard_context():
     # Vehicle names link to the car preview with that car pre-selected (catalog
     # ids only). Club rows deep-link to the producing club's board — the club
     # page honors the event/round/stage query args on load.
+    label_to_class = {label: int(cid) for cid, label in VEHICLE_CLASSES.items()}
     for row in board.get('rows', []):
         vid = row.get('vehicle_id')
         row['car_url'] = url_for('preview.vehicles', vehicle=vid) if vid in VEHICLES else ''
+        cid = int(VEHICLES[vid]['class']) if vid in VEHICLES \
+            else label_to_class.get((row.get('car_class') or '').strip())
+        row['class_thumb_url'] = A.dr2_class_icon(cid, 'small') if cid is not None else ''
         if row.get('source_club_id') and row.get('source_event_id'):
             row['source_url'] = url_for(
                 'preview.club', club_id=row['source_club_id'],
