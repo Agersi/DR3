@@ -54,10 +54,10 @@
           <td>{{ flag_img(r.driver_flag) }}{{ r.driver }}</td>
           <td>{{ r.event_label or r.club or '—' }}</td>
           <td>{{ r.car or '—' }}</td>
-          <td>{{ r.tyres_text or '—' }}</td>
-          <td class="is-num">{{ '—' if r.spares is none else r.spares }}</td>
-          <td>{{ r.input_text or '—' }}</td>
-          <td>{{ r.camera_text or '—' }}</td>
+          <td class="tyre-cell" data-tyres="{{ (r.get('tyres') or [])|tojson }}" data-td="{{ (r.get('tyre_damage') or [])|tojson|forceescape }}" data-cond="{{ r.get('conditions_label') or '' }}"></td>
+          <td class="spare-cell is-num" data-spares="{{ '' if r.spares is none else r.spares }}">{{ '—' if r.spares is none else r.spares }}</td>
+          <td class="input-cell" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
+          <td class="cam-cell" data-camera="{{ r.camera or '' }}"></td>
           <td class="is-num">{{ r.time_text }}</td>
           <td class="is-num">{{ r.at|timeago }}</td>
         </tr>
@@ -72,11 +72,11 @@
   <div class="dr3-grid">
     <a class="dr3-card" href="{{ KO_FI_URL }}" target="_blank" rel="noopener">
       <div class="dr3-card__title">Donate</div>
-      <p class="dr3-card__desc">Support DR3 over on Ko-fi — buy the server a coffee if it keeps you rallying.</p>
+      <p class="dr3-card__desc">Help keep the server running with a donation</p>
     </a>
     <a class="dr3-card" href="{{ TWITCH_URL }}" target="_blank" rel="noopener">
       <div class="dr3-card__title">Twitch</div>
-      <p class="dr3-card__desc">Watch setup sessions and rally content on Twitch.</p>
+      <p class="dr3-card__desc">Follow on Twitch, it's a free way to show your support for the project</p>
     </a>
     <a class="dr3-card" href="{{ DISCORD_URL }}" target="_blank" rel="noopener">
       <div class="dr3-card__title">Discord</div>
@@ -88,65 +88,359 @@
 
 {% block scripts %}
 <script>
-(function () {
+(() => {
+  var body = document.getElementById('recent-times-body');
+  if (!body) return;
   var box = document.getElementById('recent-times-box');
-  var tbody = document.getElementById('recent-times-body');
-  if (!box || !tbody) return;
-  var url = tbody.getAttribute('data-url');
-  var offset = parseInt(tbody.getAttribute('data-offset') || '0', 10);
-  var limit = parseInt(tbody.getAttribute('data-limit') || '25', 10);
+  var url = body.dataset.url;
+  var offset = parseInt(body.dataset.offset, 10) || 0;
+  var limit = parseInt(body.dataset.limit, 10) || 25;
   var loading = false;
-  var done = tbody.hasAttribute('data-done');
+  var done = body.dataset.done === '1';
+  var STATIC = '{{ request.script_root or '' }}/static/';
+  var INPUT_ICON = { wheel: 'wheel.png', controller: 'controller.png', keyboard: 'keyboard.png' };
+  var TYRE_FILE = {
+    1: '1_soft_gravel', 2: '2_medium_gravel', 3: '3_hard_gravel', 4: '4_wet_tarmac',
+    6: '6_soft_tarmac', 7: '7_medium_tarmac', 8: '8_hard_tarmac', 9: '9_winter',
+    10: '10_snow', 11: '11_wet_rx', 13: '13_dry_rx'
+  };
 
-  function text(value) {
-    return value === null || value === undefined || value === '' ? '—' : String(value);
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
-  function makeCell(value, className) {
-    var cell = document.createElement('td');
-    if (className) cell.className = className;
-    cell.textContent = text(value);
-    return cell;
+
+  function tyreName(slug) {
+    if (slug === '#_unknown') return 'Unknown';
+    var s = slug.replace(/^\d+_/, '').replace(/_/g, ' ');
+    return s.replace(/\b\w/g, function (c) { return c.toUpperCase(); }).replace(/\bRx\b/g, 'RX');
   }
-  function appendRow(row) {
-    var tr = document.createElement('tr');
-    var driver = document.createElement('td');
+
+  function tyreCell(tyres) {
+    if (!tyres || !tyres.length) return '<span class="ink">\u2014</span>';
+    return tyres.map(function (t, i) {
+      var slug = TYRE_FILE[t] || '#_unknown';
+      var name = esc(tyreName(slug));
+      return '<span class="tyre-img" data-tip="' + name + '" data-tdx="' + i + '"><img src="' + STATIC + 'tyres/' + slug + '.png" alt="" aria-label="' + name + '"></span>';
+    }).join(' ');
+  }
+
+  function spareCell(v) {
+    if (v == null) return '<span class="ink">\u2014</span>';
+    var n = Number(v);
+    var tip = n === 0 ? 'No spare tyres' : (n + (n === 1 ? ' spare tyre' : ' spare tyres'));
+    return '<span data-tip="' + tip + '">' + n + '</span>';
+  }
+
+  function inputCell(v, vr, assists) {
+    var parts = [];
+    var tips = [];
+    if (v && INPUT_ICON[v]) {
+      parts.push('<img class="input-icon" src="' + STATIC + 'icons/' + INPUT_ICON[v] + '" alt="' + esc(v) + '">');
+      tips.push(v.charAt(0).toUpperCase() + v.slice(1));
+    } else if (v) {
+      parts.push(esc(v));
+    }
+    if (vr === true) {
+      parts.push('<img class="input-icon" src="' + STATIC + 'icons/vr.png" alt="VR">');
+      tips.push('VR');
+    }
+    if (assists === true) {
+      parts.push('<img class="input-icon" src="' + STATIC + 'icons/assist.png" alt="Assists on">');
+      tips.push('Assists');
+    }
+    if (!parts.length) return '<span class="ink">\u2014</span>';
+    if (!tips.length) return parts.join(' ');
+    return '<span class="input-tip" data-tip="' + esc(tips.join('\n')) + '">' + parts.join(' ') + '</span>';
+  }
+
+  function camCell(v) {
+    if (!v) return '<span class="ink">\u2014</span>';
+    var s = String(v).replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    return esc(s);
+  }
+
+  function applyTuning(tr) {
+    var t = tr.querySelector('td.tyre-cell');
+    if (t) t.innerHTML = tyreCell(JSON.parse(t.dataset.tyres || '[]'));
+    t = tr.querySelector('td.spare-cell');
+    if (t) t.innerHTML = spareCell(t.dataset.spares === '' ? null : Number(t.dataset.spares));
+    t = tr.querySelector('td.input-cell');
+    if (t) t.innerHTML = inputCell(t.dataset.input || null, t.dataset.vr === '1', t.dataset.assists === '1');
+    t = tr.querySelector('td.cam-cell');
+    if (t) t.innerHTML = camCell(t.dataset.camera || null);
+  }
+
+  function tuningCells(row) {
+    var out = [];
+    function mk(cls, attrs) {
+      var td = document.createElement('td');
+      td.className = cls;
+      for (var k in attrs) td.dataset[k] = attrs[k];
+      out.push(td);
+    }
+    mk('tyre-cell', { tyres: JSON.stringify(row.tyres || []), td: JSON.stringify(row.tyre_damage || []), cond: row.conditions_label || '' });
+    mk('spare-cell is-num', { spares: row.spares == null ? '' : String(row.spares) });
+    mk('input-cell', { input: row.input || '', vr: row.vr === true ? '1' : '', assists: row.assists === true ? '1' : '' });
+    mk('cam-cell', { camera: row.camera || '' });
+    return out;
+  }
+
+  function cell(text, cls) {
+    var td = document.createElement('td');
+    td.textContent = text || '\u2014';
+    if (cls) td.className = cls;
+    return td;
+  }
+
+  function driverCell(row) {
+    var td = document.createElement('td');
     if (row.driver_flag) {
       var img = document.createElement('img');
+      img.className = 'flag';
       img.src = row.driver_flag;
       img.alt = '';
-      img.className = 'flag';
       img.loading = 'lazy';
-      driver.appendChild(img);
+      td.appendChild(img);
+      td.appendChild(document.createTextNode(' '));
     }
-    driver.appendChild(document.createTextNode(text(row.driver)));
-    tr.appendChild(driver);
-    tr.appendChild(makeCell(row.event_label || row.club));
-    tr.appendChild(makeCell(row.car));
-    tr.appendChild(makeCell(row.tyres_text));
-    tr.appendChild(makeCell(row.spares, 'is-num'));
-    tr.appendChild(makeCell(row.input_text));
-    tr.appendChild(makeCell(row.camera_text));
-    tr.appendChild(makeCell(row.time_text, 'is-num'));
-    tr.appendChild(makeCell(row.at_text, 'is-num'));
-    tbody.appendChild(tr);
+    td.appendChild(document.createTextNode(row.driver || '\u2014'));
+    return td;
   }
+
   function loadMore() {
     if (loading || done) return;
     loading = true;
-    fetch(url + '?offset=' + offset + '&limit=' + limit)
-      .then(function (response) { return response.json(); })
+    fetch(url + '?offset=' + offset + '&limit=' + limit, { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); })
       .then(function (data) {
-        if (!data.ok) throw new Error('bad response');
-        (data.rows || []).forEach(appendRow);
-        offset += data.rows.length;
-        if (data.rows.length < limit) done = true;
+        var rows = data.rows || [];
+        if (!rows.length) { done = true; return; }
+        rows.forEach(function (row) {
+          var tr = document.createElement('tr');
+          tr.appendChild(driverCell(row));
+          tr.appendChild(cell(row.event_label || row.club || '', ''));
+          tr.appendChild(cell(row.car, ''));
+          tuningCells(row).forEach(function (td) { tr.appendChild(td); });
+          tr.appendChild(cell(row.time_text, 'is-num'));
+          tr.appendChild(cell(row.at_text, 'is-num'));
+          applyTuning(tr);
+          body.appendChild(tr);
+        });
+        offset += rows.length;
+        if (rows.length < limit) done = true;
       })
       .catch(function () { done = true; })
       .then(function () { loading = false; });
   }
-  box.addEventListener('scroll', function () {
-    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 40) loadMore();
+
+  body.querySelectorAll('tr').forEach(applyTuning);
+
+  if (box && !done) {
+    box.addEventListener('scroll', function () {
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 40) loadMore();
+    }, { passive: true });
+  }
+
+  var tip = document.createElement('div');
+  tip.className = 'hover-tip';
+  document.body.appendChild(tip);
+  var tipTarget = null;
+  function showTip(el) {
+    var text = el.getAttribute('data-tip') || '';
+    tip.textContent = text;
+    tip.style.whiteSpace = text.indexOf('\n') >= 0 ? 'pre-line' : 'nowrap';
+    tip.classList.add('show');
+    var r = el.getBoundingClientRect();
+    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2), window.innerWidth - tip.offsetWidth - 8);
+    var top = r.top - 0.3 * rem - tip.offsetHeight;
+    if (top < 4) top = r.bottom + 0.3 * rem;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hideTip() {
+    tipTarget = null;
+    tip.classList.remove('show');
+  }
+  body.addEventListener('mouseover', function (e) {
+    var el = e.target.closest('[data-tip]');
+    if (el === tipTarget) return;
+    tipTarget = el;
+    if (el) showTip(el); else hideTip();
   });
+  body.addEventListener('mouseleave', hideTip);
+  if (box) box.addEventListener('scroll', hideTip, { passive: true });
+  window.addEventListener('scroll', hideTip, { passive: true });
+
+  var dmg = document.createElement('div');
+  dmg.className = 'dmg-popup';
+  document.body.appendChild(dmg);
+  var dmgTarget = null;
+
+  function unpack4(v) {
+    v = Number(v) || 0;
+    return [v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >>> 24) & 0xFF];
+  }
+  function unpackBody(v) {
+    v = Number(v) || 0;
+    return { deform: (v & 0xFFFF) / 65535, a: ((v >>> 24) & 0xFF) / 255, b: ((v >> 16) & 0xFF) / 255 };
+  }
+  function hiLo(v) {
+    v = Number(v) || 0;
+    return Math.max((v >>> 16) & 0xFFFF, v & 0xFFFF) / 65535;
+  }
+  var CORNER = { FL: 2, FR: 3, RL: 0, RR: 1 };
+
+  function dmgColor(t) {
+    t = Math.max(0, Math.min(1, t));
+    return 'hsl(' + (130 * (1 - t)) + ', 75%, ' + (40 + 10 * t) + '%)';
+  }
+
+  function carSvg(d, d0) {
+    var wear = unpack4(d.wheels_wear), wear0 = d0 ? unpack4(d0.wheels_wear) : null;
+    var impact = unpack4(d.wheels_impact), impact0 = d0 ? unpack4(d0.wheels_impact) : null;
+    var springs = unpack4(d.springs), springs0 = d0 ? unpack4(d0.springs) : null;
+    var dampers = unpack4(d.dampers), dampers0 = d0 ? unpack4(d0.dampers) : null;
+    var brakes = unpack4(d.brakes), brakes0 = d0 ? unpack4(d0.brakes) : null;
+    var wheels = [
+      ['FL', 115, 68], ['FR', 215, 68], ['RL', 115, 244], ['RR', 215, 244]
+    ].map(function (w) {
+      var c = CORNER[w[0]];
+      var cx = w[1], cy = w[2];
+      var left = cx < 165;
+      var bx = left ? 2 : 234;
+      var s = '<g>';
+      s += '<rect x="' + bx + '" y="' + (cy - 25) + '" width="94" height="50" rx="6" fill="rgba(236,223,204,0.06)" stroke="#697565"/>';
+      [['Spr', springs[c], springs0 ? springs0[c] : 0], ['Dmp', dampers[c], dampers0 ? dampers0[c] : 0], ['Brk', brakes[c], brakes0 ? brakes0[c] : 0]].forEach(function (r, i) {
+        var ry = cy - 16 + i * 16;
+        s += '<text x="' + (bx + 8) + '" y="' + ry + '" font-size="11" fill="#afff95" dominant-baseline="central">' + r[0] + '</text>';
+        s += '<text x="' + (bx + 56) + '" y="' + ry + '" font-size="10" text-anchor="end" style="fill:#95c8f7" dominant-baseline="central">' + Math.round(r[2] / 255 * 100) + '%</text>';
+        s += '<text x="' + (bx + 64) + '" y="' + ry + '" font-size="10" text-anchor="middle" fill="#697565" dominant-baseline="central">\u2192</text>';
+        s += '<text x="' + (bx + 88) + '" y="' + ry + '" font-size="10" font-weight="700" text-anchor="end" fill="' + dmgColor(r[1] / 255) + '" dominant-baseline="central">' + Math.round(r[1] / 255 * 100) + '%</text>';
+      });
+      var wr = wear[c] / 255;
+      s += '<rect x="' + (cx - 16) + '" y="' + (cy - 29) + '" width="32" height="58" rx="12" style="fill:#181C14" stroke="#697565"/>';
+      s += '<text x="' + cx + '" y="' + (cy - 9) + '" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#fff">' + Math.round(wr * 100) + '%</text>';
+      s += '<text x="' + cx + '" y="' + (cy + 11) + '" font-size="13" font-weight="600" text-anchor="middle" style="fill:#95c8f7">' + Math.round((wear0 ? wear0[c] : 0) / 255 * 100) + '%</text>';
+      var s1 = left ? cx + 22 : cx - 27;
+      s += '<rect x="' + s1 + '" y="' + (cy - 17) + '" width="5" height="34" rx="2" style="fill:#3C3D37" stroke="#697565"/>';
+      var imp0 = impact0 ? impact0[c] / 255 : 0;
+      var imp = impact[c] / 255;
+      if (imp > 0.02) {
+        var fh = Math.max(2, imp * 34);
+        s += '<rect x="' + s1 + '" y="' + (cy + 17 - fh) + '" width="5" height="' + fh.toFixed(1) + '" rx="2" style="fill:#C4635A"/>';
+      }
+      if (imp0 > 0.02) {
+        var fh0 = Math.max(2, imp0 * 34);
+        s += '<rect x="' + s1 + '" y="' + (cy + 17 - fh0) + '" width="5" height="' + fh0.toFixed(1) + '" rx="2" style="fill:#95c8f7"/>';
+      }
+      s += '</g>';
+      return s;
+    }).join('');
+    return '<svg class="dmg-car" viewBox="0 0 330 312" aria-hidden="true">' +
+      '<rect x="105" y="24" width="120" height="264" rx="16" fill="#262b21" stroke="#697565" stroke-width="1.5"/>' +
+      wheels +
+      '</svg>';
+  }
+
+  function dmgBars(d, d0) {
+    var bw = unpackBody(d.bodywork);
+    var b0 = d0 ? unpackBody(d0.bodywork) : null;
+    var dw = unpack4(d.diff_wear);
+    var dw0 = d0 ? unpack4(d0.diff_wear) : null;
+    function sv(v) { return Math.max(0, Math.min(1, Number(v) || 0)); }
+    var items = [
+      ['Bodywork', (bw.deform + bw.a + bw.b) / 3, d0 ? (b0.deform + b0.a + b0.b) / 3 : 0],
+      ['Gearbox', hiLo(d.gearbox), d0 ? hiLo(d0.gearbox) : 0],
+      ['Turbo', hiLo(d.turbo), d0 ? hiLo(d0.turbo) : 0],
+      ['Diff wear', Math.max(dw[0], dw[1], dw[2]) / 255, d0 ? Math.max(dw0[0], dw0[1], dw0[2]) / 255 : 0],
+      ['Diff impact', hiLo(d.diff_impact), d0 ? hiLo(d0.diff_impact) : 0],
+      ['Engine', d.engine, d0 ? d0.engine : 0], ['Clutch', d.clutch, d0 ? d0.clutch : 0],
+      ['Radiator', d.radiator, d0 ? d0.radiator : 0],
+      ['Exhaust', d.exhaust, d0 ? d0.exhaust : 0], ['Lights', d.lights, d0 ? d0.lights : 0]
+    ];
+    return '<div class="dmg-bars">' + items.map(function (it) {
+      var v = sv(it[1]);
+      var pct = Math.round(v * 100);
+      var p0 = Math.round(sv(it[2]) * 100);
+      return '<div class="dmg-bar"><span class="dmg-bar-start">' + p0 + '%</span>' +
+        '<span class="dmg-bar-track"><span class="dmg-bar-fill" style="width:' + pct + '%;background:' + dmgColor(v) + '"></span><span class="dmg-bar-label">' + it[0] + '</span></span>' +
+        '<span class="dmg-bar-val">' + pct + '%</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function renderDmg(tyres, idx, entry, cond) {
+    var t = (tyres || [])[idx];
+    var title = tyreName(TYRE_FILE[t] || '#_unknown');
+    var d = entry && entry.d;
+    var d0 = entry && entry.d0;
+    var bodyHtml;
+    if (!d) {
+      bodyHtml = '<div class="dmg-nodata">No damage data for this stage.</div>';
+    } else {
+      bodyHtml = '<div class="dmg-body">' + carSvg(d, d0) + dmgBars(d, d0) + '</div>';
+    }
+    var condLine = cond ? '<div class="dmg-cond">' + esc(cond) + '</div>' : '';
+    dmg.innerHTML =
+      '<div class="dmg-head"><span class="dmg-title">Tyres: ' + esc(title) + '</span></div>' +
+      bodyHtml + condLine;
+  }
+
+  function placeDmg() {
+    if (!dmgTarget) return;
+    var r = dmgTarget.getBoundingClientRect();
+    var w = dmg.offsetWidth, h = dmg.offsetHeight;
+    var left = r.right + 12;
+    if (left + w > window.innerWidth - 8) left = r.left - w - 12;
+    if (left < 8) left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    var top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), Math.max(8, window.innerHeight - h - 8));
+    dmg.style.left = left + 'px';
+    dmg.style.top = top + 'px';
+  }
+
+  function openDmg(el) {
+    var td = el.closest('td.tyre-cell');
+    if (!td) return;
+    var idx = parseInt(el.getAttribute('data-tdx'), 10);
+    renderDmg(
+      JSON.parse(td.dataset.tyres || '[]'),
+      idx,
+      (JSON.parse(td.dataset.td || '[]'))[idx],
+      td.dataset.cond || ''
+    );
+    dmgTarget = el;
+    dmg.classList.add('show');
+    placeDmg();
+  }
+
+  function closeDmg() {
+    dmgTarget = null;
+    dmg.classList.remove('show');
+  }
+
+  body.addEventListener('click', function (e) {
+    var tyre = e.target.closest('.tyre-img');
+    if (tyre) {
+      if (dmgTarget === tyre) closeDmg(); else openDmg(tyre);
+      return;
+    }
+  });
+  document.addEventListener('click', function (e) {
+    if (!dmgTarget) return;
+    if (e.target.closest('.dmg-popup') || e.target.closest('.tyre-img')) return;
+    closeDmg();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDmg();
+  });
+  if (box) box.addEventListener('scroll', function () {
+    if (dmgTarget) placeDmg();
+  }, { passive: true });
+  window.addEventListener('scroll', function () {
+    if (dmgTarget) placeDmg();
+  }, { passive: true });
 })();
 </script>
 {% endblock %}

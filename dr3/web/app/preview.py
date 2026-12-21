@@ -274,6 +274,10 @@ def _camera_text(camera):
 
 def _preview_recent_times(offset=0, limit=None):
     try:
+        import json
+
+        from dr2server.game_data import STAGE_CONDITIONS_LABELS
+
         from .models import StageRun, User
         from .countries import flag_url
         from .results_view import _run_attrs, format_ms
@@ -288,6 +292,18 @@ def _preview_recent_times(offset=0, limit=None):
         users = {}
         if usernames:
             users = {u.username: u for u in User.query.filter(User.username.in_(list(usernames))).all()}
+
+        # Latest non-club run per (event, driver, flat stage): the damage
+        # snapshot source for the tyre-click popup, incl. the previous stage's
+        # state as the "starting" baseline for multi-stage runs.
+        slot_of = {}
+        for run in runs:
+            if None in (run.event_id, run.username, run.flat_stage_index):
+                continue
+            key = (run.event_id, run.username, run.flat_stage_index)
+            cur = slot_of.get(key)
+            if cur is None or (run.received_at, run.id) > (cur.received_at, cur.id):
+                slot_of[key] = run
 
         rows = []
         for row in club_rows:
@@ -306,6 +322,21 @@ def _preview_recent_times(offset=0, limit=None):
             attrs = _run_attrs(run)
             tyre = attrs.get('tyre')
             tyres = [tyre] if tyre else []
+            d = None
+            if run.comp_damage_json:
+                try:
+                    d = json.loads(run.comp_damage_json)
+                except Exception:
+                    d = None
+            d0 = None
+            fs = run.flat_stage_index
+            if fs is not None and fs > 0:
+                prev = slot_of.get((run.event_id, run.username, fs - 1))
+                if prev is not None and prev.comp_damage_json:
+                    try:
+                        d0 = json.loads(prev.comp_damage_json)
+                    except Exception:
+                        d0 = None
             rows.append({
                 'driver': (user.display_name or run.username) if user else run.username,
                 'driver_username': run.username,
@@ -318,6 +349,9 @@ def _preview_recent_times(offset=0, limit=None):
                 'time_text': format_ms(run.time_ms),
                 'at': run.received_at.isoformat(sep=' '),
                 'tyres': tyres,
+                'tyre_damage': ([{'s': fs or 0, 'd': d, 'd0': d0}] if tyre else []),
+                'conditions_label': (STAGE_CONDITIONS_LABELS.get(run.conditions_id, '')
+                                     if run.conditions_id else ''),
                 'tyres_text': _tyres_text(tyres),
                 'spares': None,
                 'input': attrs.get('input'),
@@ -358,6 +392,8 @@ def _sample_recent():
             'time_text': row['time'],
             'at': '2026-12-21 12:00:00',
             'tyres': [],
+            'tyre_damage': [],
+            'conditions_label': '',
             'tyres_text': row.get('tyres') or '—',
             'spares': spares,
             'input': '',
@@ -584,8 +620,15 @@ def recent_times():
             'driver_flag': row.get('driver_flag') or '',
             'event_label': row.get('event_label') or row.get('club') or '',
             'car': row.get('car') or '',
+            'tyres': row.get('tyres') or [],
+            'tyre_damage': row.get('tyre_damage') or [],
+            'conditions_label': row.get('conditions_label') or '',
             'tyres_text': row.get('tyres_text') or '—',
             'spares': row.get('spares'),
+            'input': row.get('input') or '',
+            'vr': bool(row.get('vr')),
+            'camera': row.get('camera') or '',
+            'assists': bool(row.get('assists')),
             'input_text': row.get('input_text') or '—',
             'camera_text': row.get('camera_text') or '—',
             'time_text': row.get('time_text') or '',

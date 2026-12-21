@@ -193,7 +193,55 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-stat__sub { display: block; margin-top: calc(6 * var(--px)); font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-40); }
 
 /* recent-times forever-scroll box */
-.dr3-times { max-height: calc(560 * var(--px)); overflow-y: auto; }
+.dr3-times {
+  max-height: calc(560 * var(--px)); overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: var(--w-20) transparent;
+}
+.dr3-times::-webkit-scrollbar { width: calc(10 * var(--px)); }
+.dr3-times::-webkit-scrollbar-track { background: transparent; }
+.dr3-times::-webkit-scrollbar-thumb { background: var(--w-20); }
+.dr3-times::-webkit-scrollbar-thumb:hover { background: var(--w-40); }
+#recent-times-box thead th { position: sticky; top: 0; z-index: 1; background: var(--dr2-bg); }
+.dr3-times .flag { height: 1em; width: auto; vertical-align: -0.18em; margin-right: calc(6 * var(--px)); }
+
+/* recent-times tyre / spare / input cell content (populated by JS) */
+.dr3-times .tyre-cell, .dr3-times .input-cell { white-space: nowrap; }
+.dr3-times .input-icon { height: 1.1em; width: auto; vertical-align: -0.2em; }
+.dr3-times .tyre-img { position: relative; display: inline-block; cursor: pointer; }
+.dr3-times .tyre-img img { height: 1.5em; width: auto; vertical-align: middle; }
+.dr3-times .tyre-cell .tyre-img + .tyre-img { margin-left: -0.75em; }
+.dr3-times .input-tip { display: inline-block; white-space: nowrap; }
+.dr3-times .ink { color: var(--w-40); }
+
+/* hover tooltip (tyre % / spare count) */
+.hover-tip {
+  position: fixed; background: var(--k-60); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  color: var(--w-100); font: 600 calc(18 * var(--px))/1.3 var(--font-body);
+  padding: calc(6 * var(--px)) calc(12 * var(--px)); text-align: center;
+  opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 50;
+}
+.hover-tip.show { opacity: 1; }
+
+/* pinned tyre-damage popup */
+.dmg-popup {
+  position: fixed; background: var(--k-60); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  color: var(--w-100); width: calc(560 * var(--px)); padding: calc(16 * var(--px)) calc(18 * var(--px));
+  font-size: calc(20 * var(--px)); opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 51;
+}
+.dmg-popup.show { opacity: 1; pointer-events: auto; }
+.dmg-head { display: flex; justify-content: space-between; align-items: baseline; gap: calc(12 * var(--px)); margin-bottom: calc(10 * var(--px)); }
+.dmg-title { font: italic var(--fw-display) calc(24 * var(--px))/1 var(--font-display); letter-spacing: .03em; text-transform: uppercase; color: var(--w-100); }
+.dmg-body { display: flex; gap: calc(8 * var(--px)); align-items: center; }
+.dmg-car { width: calc(300 * var(--px)); flex: none; }
+.dmg-bars { flex: 1; min-width: 0; }
+.dmg-bar { display: flex; align-items: center; font-size: calc(17 * var(--px)); }
+.dmg-bar-start { width: calc(48 * var(--px)); flex: none; text-align: right; margin-right: calc(6 * var(--px)); color: #95c8f7; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+.dmg-bar-label { position: absolute; left: 0; top: 50%; width: 100%; transform: translateY(-50%); text-align: center; font-size: calc(15 * var(--px)); font-weight: 600; color: var(--w-80); white-space: nowrap; }
+.dmg-bar-track { position: relative; flex: 1; height: calc(18 * var(--px)); background: rgba(255, 255, 255, .14); overflow: hidden; margin-right: calc(4 * var(--px)); }
+.dmg-bar-fill { display: block; height: 100%; }
+.dmg-bar-val { width: calc(48 * var(--px)); flex: none; text-align: right; color: var(--w-100); font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+.dmg-nodata { color: var(--w-50); padding: calc(36 * var(--px)) 0; text-align: center; }
+.dmg-cond { padding-top: calc(12 * var(--px)); border-top: max(1px, calc(2 * var(--px))) solid var(--w-20); color: var(--w-50); font-size: calc(20 * var(--px)); text-align: center; }
 
 /* club active filter toggle */
 .dr3-filterbar { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); margin-top: calc(24 * var(--px)); }
