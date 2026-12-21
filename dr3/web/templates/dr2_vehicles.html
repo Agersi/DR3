@@ -1,25 +1,325 @@
 {% extends "dr2_base.html" %}
-{% block title %}Vehicles · DR3{% endblock %}
+{% block title %}{% if data and data.title %}{{ data.title }} · DR3{% else %}Vehicles · DR3{% endif %}{% endblock %}
 {% block content %}
 <p class="dr2-breadcrumb">Vehicles</p>
 <div class="dr2-header">Vehicles</div>
 
-<div class="lb-head">
-  <div class="dr2-info">
-    <div class="dr2-info__item"><span class="dr2-info__label">Cars</span><span class="dr2-info__value">{{ total }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Classes</span><span class="dr2-info__value">{{ class_count }}</span></div>
+{% if not data %}
+<p class="dr3-empty">No vehicles are staged yet.</p>
+{% else %}
+{%- set lb = url_for('preview.leaderboard') -%}
+
+<div class="dr3-panel dr3-carpick">
+  <label for="vf-select" class="dr3-carpick__label">Car</label>
+  <select id="vf-select" class="dr3-carsel">
+    {% for label, cars in groups %}
+    <optgroup label="{{ label }}">
+      {% for vid, name in cars %}
+      <option value="{{ vid }}"{% if vid == selected %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+</div>
+
+<div class="dr3-carhead">
+  <div class="dr3-carhead__img"{% if not data.image_url %} hidden{% endif %}>
+    <img id="vf-img" src="{{ data.image_url }}" alt="{{ data.title }}">
+  </div>
+  <div class="dr3-carhead__body">
+    <h1 class="dr3-cartitle" id="vf-title">{{ data.title }}</h1>
+    <span class="dr3-classchip" id="vf-classchip">
+      {% if data.class_icon %}<img src="{{ data.class_icon }}" alt="">{% endif %}{{ data.class_label }}
+    </span>
+    <dl class="dr3-specs" id="vf-stats">
+      {% for label, value in data.stats %}
+      <div class="dr3-spec"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if data.specs and data.specs.info %}<p class="dr3-note" id="vf-info">{{ data.specs.info }}</p>{% endif %}
   </div>
 </div>
 
-<div class="dr3-grid" data-dr2-group>
-  {% for c in cars %}
-  <a class="dr2-tile" href="#">
-    <span class="dr2-tile__img"{% if c.img %} style="background-image:url('{{ c.img }}')"{% endif %}></span>
-    <span class="dr2-tile__text">
-      <span class="dr2-tile__title">{{ c.name }}</span>
-      <span class="dr2-tile__sub">{% if c.class_icon %}<img class="dr3-clsicon" src="{{ c.class_icon }}" alt="">{% endif %}<span class="dr2-badge dr2-badge--ghost">{{ c.class }}</span></span>
-    </span>
-  </a>
-  {% endfor %}
+<div class="dr2-tabs" role="tablist" id="vfTabs">
+  <button type="button" class="dr2-tab" role="tab" aria-selected="true" data-tab="leaderboards">Leaderboards</button>
+  <button type="button" class="dr2-tab" role="tab" aria-selected="false" data-tab="tunes">Tunes</button>
+  <button type="button" class="dr2-tab" role="tab" aria-selected="false" data-tab="liveries">Liveries</button>
 </div>
+
+<div class="dr2-pane" id="vf-pane-leaderboards" data-dr2-group>
+  <h2 class="dr3-subhead">Fastest stages by location</h2>
+  <div class="dr3-fastest-duo">
+    <div class="dr3-fastest-col">
+      <h3 class="dr3-subhead dr3-subhead--sm">Fastest in class</h3>
+      <table class="dr2-table dr3-fastest">
+        <thead><tr><th>Location</th><th class="is-num">Stages</th></tr></thead>
+        <tbody id="vf-class-body">
+          {% for row in data.fastest_class %}
+          <tr class="vf-loc"><td><span class="vf-mark">+</span>{{ row.location }}</td><td class="is-num">{{ row.count }}</td></tr>
+          {% for s in row.stages %}
+          <tr class="vf-stage"><td colspan="2"><a href="{{ lb }}?stage={{ s.track_id }}{% if data.class_id is not none %}&car=class-{{ data.class_id }}{% endif %}">{{ s.name }}</a></td></tr>
+          {% endfor %}
+          {% else %}
+          <tr><td colspan="2" class="dim">No stages yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="dr3-fastest-col">
+      <h3 class="dr3-subhead dr3-subhead--sm">Fastest overall</h3>
+      <table class="dr2-table dr3-fastest">
+        <thead><tr><th>Location</th><th class="is-num">Stages</th></tr></thead>
+        <tbody id="vf-overall-body">
+          {% for row in data.fastest_overall %}
+          <tr class="vf-loc"><td><span class="vf-mark">+</span>{{ row.location }}</td><td class="is-num">{{ row.count }}</td></tr>
+          {% for s in row.stages %}
+          <tr class="vf-stage"><td colspan="2"><a href="{{ lb }}?stage={{ s.track_id }}">{{ s.name }}</a></td></tr>
+          {% endfor %}
+          {% else %}
+          <tr><td colspan="2" class="dim">No stages yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2 class="dr3-subhead">Distance by user</h2>
+  <table class="dr2-table dr3-distance">
+    <thead><tr><th>Driver</th><th class="is-num">Distance</th></tr></thead>
+    <tbody id="vf-distance-body">
+      {% for row in data.distance %}
+      <tr>
+        <td>{% if row.flag_url %}<img class="dr3-flag" src="{{ row.flag_url }}" alt="">{% endif %}<a href="{{ row.driver_url }}">{{ row.display_name }}</a></td>
+        <td class="is-num">{{ row.km_text }} km</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="2" class="dim">No distance yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="dr2-pane" id="vf-pane-tunes" hidden>
+  <p class="dr3-empty">Tunes coming soon.</p>
+</div>
+
+<div class="dr2-pane" id="vf-pane-liveries" hidden>
+  <p class="dr3-empty">Stock liveries coming soon.</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var tabs = document.querySelectorAll('#vfTabs .dr2-tab');
+  if (!tabs.length) return;
+  var panes = {
+    leaderboards: document.getElementById('vf-pane-leaderboards'),
+    tunes: document.getElementById('vf-pane-tunes'),
+    liveries: document.getElementById('vf-pane-liveries')
+  };
+  var KEY = 'dr3_vf_tab';
+  function hasTab(name) { return !!panes[name]; }
+  function show(name, remember) {
+    tabs.forEach(function (t) { t.setAttribute('aria-selected', String(t.getAttribute('data-tab') === name)); });
+    Object.keys(panes).forEach(function (k) { if (panes[k]) panes[k].hidden = k !== name; });
+    if (remember) {
+      try { sessionStorage.setItem(KEY, name); } catch (e) {}
+      history.replaceState(null, '', '#tab-' + name);
+    }
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () { show(t.getAttribute('data-tab'), true); });
+  });
+  var initial = null;
+  if (location.hash) {
+    var h = location.hash.slice(1).replace(/^tab-/, '');
+    if (hasTab(h)) initial = h;
+  }
+  if (!initial) {
+    try {
+      var saved = sessionStorage.getItem(KEY);
+      if (saved && hasTab(saved)) initial = saved;
+    } catch (e) {}
+  }
+  if (initial) show(initial, false);
+})();
+</script>
+<script>
+(function () {
+  var select = document.getElementById('vf-select');
+  if (!select) return;
+  var titleEl = document.getElementById('vf-title');
+  var imgWrap = document.querySelector('.dr3-carhead__img');
+  var imgEl = document.getElementById('vf-img');
+  var classChip = document.getElementById('vf-classchip');
+  var statsEl = document.getElementById('vf-stats');
+  var infoEl = document.getElementById('vf-info');
+  var classBody = document.getElementById('vf-class-body');
+  var overallBody = document.getElementById('vf-overall-body');
+  var distanceBody = document.getElementById('vf-distance-body');
+  var DATA_URL = '{{ url_for("preview.vehicles_data") }}';
+  var PAGE_BASE = '{{ url_for("preview.vehicles") }}';
+  var LB_URL = '{{ url_for("preview.leaderboard") }}';
+
+  function emptyRow(tbody, text) {
+    tbody.innerHTML = '';
+    var tr = document.createElement('tr');
+    var td = document.createElement('td');
+    td.colSpan = 2;
+    td.className = 'dim';
+    td.textContent = text;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  function stageHref(track, withClass, classId) {
+    var h = LB_URL + '?stage=' + track;
+    if (withClass && classId != null) h += '&car=class-' + classId;
+    return h;
+  }
+
+  function renderFastest(tbody, rows, withClass, classId) {
+    tbody.innerHTML = '';
+    if (!rows.length) { emptyRow(tbody, 'No stages yet.'); return; }
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      tr.className = 'vf-loc';
+      var td1 = document.createElement('td');
+      var mark = document.createElement('span');
+      mark.className = 'vf-mark';
+      mark.textContent = '+';
+      td1.appendChild(mark);
+      td1.appendChild(document.createTextNode(r.location));
+      var td2 = document.createElement('td');
+      td2.className = 'is-num';
+      td2.textContent = r.count;
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      tbody.appendChild(tr);
+      (r.stages || []).forEach(function (s) {
+        var dtr = document.createElement('tr');
+        dtr.className = 'vf-stage';
+        var dtd = document.createElement('td');
+        dtd.colSpan = 2;
+        var a = document.createElement('a');
+        a.href = stageHref(s.track_id, withClass, classId);
+        a.textContent = s.name;
+        dtd.appendChild(a);
+        dtr.appendChild(dtd);
+        tbody.appendChild(dtr);
+      });
+    });
+  }
+
+  function renderDistance(rows) {
+    distanceBody.innerHTML = '';
+    if (!rows.length) { emptyRow(distanceBody, 'No distance yet.'); return; }
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      var td1 = document.createElement('td');
+      if (r.flag_url) {
+        var img = document.createElement('img');
+        img.className = 'dr3-flag';
+        img.src = r.flag_url;
+        img.alt = '';
+        img.loading = 'lazy';
+        td1.appendChild(img);
+        td1.appendChild(document.createTextNode(' '));
+      }
+      var a = document.createElement('a');
+      a.href = r.driver_url;
+      a.textContent = r.display_name;
+      td1.appendChild(a);
+      var td2 = document.createElement('td');
+      td2.className = 'is-num';
+      td2.textContent = r.km_text + ' km';
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      distanceBody.appendChild(tr);
+    });
+  }
+
+  function renderStats(rows) {
+    statsEl.innerHTML = '';
+    (rows || []).forEach(function (s) {
+      var div = document.createElement('div');
+      div.className = 'dr3-spec';
+      var dt = document.createElement('dt');
+      dt.textContent = s[0];
+      var dd = document.createElement('dd');
+      dd.textContent = s[1];
+      div.appendChild(dt);
+      div.appendChild(dd);
+      statsEl.appendChild(div);
+    });
+  }
+
+  function renderClassChip(label, icon) {
+    classChip.innerHTML = '';
+    if (icon) {
+      var img = document.createElement('img');
+      img.src = icon;
+      img.alt = '';
+      classChip.appendChild(img);
+    }
+    classChip.appendChild(document.createTextNode(label || ''));
+  }
+
+  function renderInfo(text) {
+    if (!text) { if (infoEl) infoEl.remove(); return; }
+    if (!infoEl) {
+      infoEl = document.createElement('p');
+      infoEl.id = 'vf-info';
+      infoEl.className = 'dr3-note';
+      document.querySelector('.dr3-carhead__body').appendChild(infoEl);
+    }
+    infoEl.textContent = text;
+  }
+
+  // Expandable location rows (listener survives innerHTML re-renders).
+  [classBody, overallBody].forEach(function (tbody) {
+    if (!tbody) return;
+    tbody.addEventListener('click', function (e) {
+      var row = e.target.closest ? e.target.closest('tr.vf-loc') : null;
+      if (!row || row.parentElement !== tbody) return;
+      var details = [];
+      var sib = row.nextElementSibling;
+      while (sib && sib.classList.contains('vf-stage')) { details.push(sib); sib = sib.nextElementSibling; }
+      if (!details.length) return;
+      var open = !details[0].classList.contains('open');
+      details.forEach(function (d) { d.classList.toggle('open', open); });
+      var mark = row.querySelector('.vf-mark');
+      if (mark) mark.textContent = open ? '–' : '+';
+    });
+  });
+
+  select.addEventListener('change', function () {
+    fetch(DATA_URL + '?vehicle=' + encodeURIComponent(select.value),
+          { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (d) {
+        titleEl.textContent = d.title;
+        if (d.image_url && imgWrap && imgEl) {
+          imgWrap.hidden = false;
+          imgEl.src = d.image_url;
+          imgEl.alt = d.title;
+        } else if (imgWrap) {
+          imgWrap.hidden = true;
+        }
+        renderClassChip(d.class_label, d.class_icon);
+        renderStats(d.stats);
+        renderInfo((d.specs && d.specs.info) || '');
+        renderFastest(classBody, d.fastest_class || [], true, d.class_id);
+        renderFastest(overallBody, d.fastest_overall || [], false, null);
+        renderDistance(d.distance || []);
+        document.title = d.title + ' · DR3';
+        history.replaceState(null, '', PAGE_BASE + '?vehicle=' + select.value);
+      })
+      .catch(function () {});
+  });
+})();
+</script>
 {% endblock %}

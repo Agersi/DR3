@@ -677,13 +677,38 @@ def _drivers_context():
     return {'drivers': data[:25], 'total': len(data)}
 
 
+def _car_payload(vid: int) -> dict:
+    """Per-car page data with the staged DR2 image/icon swapped in (preview-only)."""
+    from .pages.views import _car_page_data
+
+    d = _car_page_data(int(vid))
+    d['image_url'] = A.dr2_car_url(d['vehicle_id']) or d['image_url']
+    d['class_icon'] = (A.dr2_class_icon(d['class_id'])
+                       if d.get('class_id') is not None else '')
+    return d
+
+
 def _vehicles_context():
     cars = A.dr2_all_cars()
-    if not cars:
-        return None
-    rows = [{'img': c['img'], 'class_icon': c['class_icon'],
-             'name': c['name'], 'class': c['class_label'] or '—'} for c in cars]
-    return {'cars': rows, 'total': len(rows), 'class_count': A.dr2_class_count()}
+    by_class: dict[str, list] = {}
+    order: list[str] = []
+    ids: set[str] = set()
+    for c in cars:
+        label = c['class_label'] or 'Unclassified'
+        if label not in by_class:
+            by_class[label] = []
+            order.append(label)
+        by_class[label].append((c['vehicle_id'], c['name']))
+        ids.add(str(c['vehicle_id']))
+
+    sel = request.args.get('vehicle') or request.args.get('car') or ''
+    if not sel or str(sel) not in ids:
+        sel = str(cars[0]['vehicle_id']) if cars else ''
+
+    data = _car_payload(int(sel)) if sel else {}
+    return {'groups': [(lbl, by_class[lbl]) for lbl in order],
+            'selected': sel, 'data': data,
+            'total': len(cars), 'class_count': A.dr2_class_count()}
 
 
 # ── Routes ───────────────────────────────────────────────
@@ -882,13 +907,23 @@ def leaderboard():
 
 @preview_bp.get('/preview/vehicles')
 def vehicles():
-    ctx = _vehicles_context()
-    if ctx is None:
-        ctx = {'cars': [{'img': A.dr2_car_url(v), 'class_icon': A.dr2_class_icon(A.dr2_car_class_id(v), 'small'),
-                         'name': A.dr2_car_name(v), 'class': A.dr2_class_label(A.dr2_car_class_id(v))}
-                        for v in (480, 479, 394, 477, 529, 502)],
-               'total': 6, 'class_count': 25}
-    return render_template('dr2_vehicles.html', **ctx)
+    return render_template('dr2_vehicles.html', **_vehicles_context())
+
+
+@preview_bp.get('/preview/api/vehicles/data')
+def vehicles_data():
+    from .scoring import VEHICLES
+
+    raw = (request.args.get('vehicle') or request.args.get('car') or '').strip()
+    if not raw:
+        return jsonify({'ok': False, 'error': 'missing vehicle'}), 400
+    if not raw.isdigit() or int(raw) not in VEHICLES:
+        return jsonify({'ok': False, 'error': 'Unknown vehicle.'}), 404
+    d = _car_payload(int(raw))
+    return jsonify({'ok': True, **{k: d[k] for k in (
+        'title', 'class_label', 'class_id', 'image_url', 'class_icon',
+        'specs', 'terminal', 'stats', 'fastest_class', 'fastest_overall',
+        'distance')}})
 
 
 @preview_bp.get('/preview/drivers')
