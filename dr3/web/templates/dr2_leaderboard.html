@@ -168,7 +168,7 @@
         {% if not is_rx %}<col style="width:calc(90*var(--px))">{% endif %}
       </colgroup>
       <thead>
-        <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num dr3-al-right">Deg.</th><th class="dr3-al-center">Tyres</th><th class="is-num dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th class="dr3-al-center">Source</th>{% if show_physics %}<th class="dr3-al-center">Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th>{% for i in range(split_count) %}<th class="is-num split-col">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num">Penalty</th>{% endif %}</tr>
+        <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num dr3-al-right">Deg.</th><th class="dr3-al-center">Tyres</th><th class="is-num dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th class="dr3-al-center">Source</th>{% if show_physics %}<th class="dr3-al-center">Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th>{% for i in range(split_count) %}<th class="is-num split-col dr3-al-right">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num dr3-al-right">Penalty</th>{% endif %}</tr>
       </thead>
     <tbody id="lb-board-body">
       {% for r in rows %}
@@ -185,8 +185,8 @@
         {% if show_physics %}<td class="dr3-al-center">{{ r.physics_label }}</td>{% endif %}
         <td class="is-num">{{ r.time_text }}</td>
         <td class="is-num">{{ r.diff_str or '—' }}</td>
-        {% for v in r.splits %}<td class="is-num split-col">{% if v is not none %}{{ '%.2f'|format(v) }}{% else %}<span class="dash-tip" data-tip="Configure Telemetry">-</span>{% endif %}</td>{% endfor %}
-        {% if not is_rx %}<td class="is-num">{% if r.penalty_text %}{{ r.penalty_text }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endif %}
+        {% for v in r.splits %}<td class="is-num split-col dr3-al-right">{% if v is not none %}{{ '%.2f'|format(v) }}{% else %}<span class="dash-tip" data-tip="Configure Telemetry">-</span>{% endif %}</td>{% endfor %}
+        {% if not is_rx %}<td class="is-num dr3-al-right">{% if r.penalty_text %}{{ r.penalty_text }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endif %}
       </tr>
       {% else %}
       <tr><td colspan="{{ 11 + split_count + (0 if is_rx else 1) + (1 if show_physics else 0) }}" class="dim">No times yet.</td></tr>

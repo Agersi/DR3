@@ -86,7 +86,7 @@ body.dr2-backdrop { --dr2-photo: url("splash.png"); }
    ========================================================================== */
 
 /* vertical rhythm between page sections */
-.dr3-section { margin-top: calc(56 * var(--px)); }
+.dr3-section { margin-top: calc(56 * var(--px)); margin-left: auto; margin-right: auto; }
 .dr3-section:first-child { margin-top: 0; }
 
 /* flow layouts */
@@ -382,7 +382,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 /* Wide boards: tables fill the full page column; driver/vehicle columns grow */
 #recent-times-box .dr2-table, #lb-board-box .dr2-table { width: 100%; }
 #recent-times-box .dr3-al-center, #lb-board-box .dr3-al-center { text-align: center; }
-#lb-board-box .dr3-al-right { text-align: right; }
+#recent-times-box .dr3-al-right, #lb-board-box .dr3-al-right { text-align: right; }
 
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {

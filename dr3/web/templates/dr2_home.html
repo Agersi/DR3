@@ -46,7 +46,7 @@
         <col style="width:calc(120*var(--px))"><col style="width:calc(130*var(--px))">
       </colgroup>
       <thead>
-        <tr><th>Driver</th><th>Event</th><th>Vehicle</th><th class="dr3-al-center">Tyres</th><th class="dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th>Time</th><th>Posted</th></tr>
+        <tr><th>Driver</th><th>Event</th><th>Vehicle</th><th class="dr3-al-center">Tyres</th><th class="dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th class="dr3-al-right">Time</th><th class="dr3-al-right">Posted</th></tr>
       </thead>
       <tbody id="recent-times-body" data-url="{{ recent_url }}" data-offset="10" data-limit="25"{% if not recent_live %} data-done="1"{% endif %}>
         {% for r in recent %}
@@ -58,8 +58,8 @@
           <td class="spare-cell is-num dr3-al-center" data-spares="{{ '' if r.spares is none else r.spares }}">{{ '-' if r.spares is none else r.spares }}</td>
           <td class="input-cell dr3-al-center" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
           <td class="cam-cell dr3-al-center" data-camera="{{ r.camera or '' }}"></td>
-          <td class="is-num">{{ r.time_text }}</td>
-          <td class="is-num">{{ r.at|timeago }}</td>
+          <td class="is-num dr3-al-right">{{ r.time_text }}</td>
+          <td class="is-num dr3-al-right">{{ r.at|timeago }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -223,8 +223,8 @@
           tr.appendChild(cell(row.event_label || row.club || '', ''));
           tr.appendChild(cell(row.car, ''));
           tuningCells(row).forEach(function (td) { tr.appendChild(td); });
-          tr.appendChild(cell(row.time_text, 'is-num'));
-          tr.appendChild(cell(row.at_text, 'is-num'));
+          tr.appendChild(cell(row.time_text, 'is-num dr3-al-right'));
+          tr.appendChild(cell(row.at_text, 'is-num dr3-al-right'));
           applyTuning(tr);
           body.appendChild(tr);
         });
