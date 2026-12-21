@@ -811,7 +811,7 @@ class RpcDispatcher:
                     continue
 
                 num_entrants = len(wevt.get("entries", [])) if "entries" in wevt else 0
-                vreqs = self._vehicle_requirements(wevt)
+                vreqs = self._vehicle_requirements(wevt, vclass_id)
                 challenges_egonet.append(
                     self._challenge_egonet(
                         wevt, chal_id, club_int_id,
@@ -851,7 +851,7 @@ class RpcDispatcher:
                     amount_of_events=1,
                 ).to_egonet()
             )
-            vreqs = self._vehicle_requirements(wevt)
+            vreqs = self._vehicle_requirements(wevt, vclass_id)
             challenges_egonet.append(
                 self._challenge_egonet(
                     wevt, chal_id, global_club_id,
@@ -1168,7 +1168,7 @@ class RpcDispatcher:
         ).to_egonet()
         # vehicle_ids is a championship-level setting; when set it replaces the
         # active leg's class requirement for every leg of this championship.
-        vreqs = self._vehicle_requirements(wevt)
+        vreqs = self._vehicle_requirements(wevt, vclass_id)
         challenge_egonet = self._challenge_egonet(
             wevt, active_chal_id, club_int_id,
             vreqs if vreqs is not None
@@ -1472,22 +1472,27 @@ class RpcDispatcher:
             stages.append(stage)
         return stages
 
-    def _vehicle_requirements(self, wevt: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    def _vehicle_requirements(self, wevt: Dict[str, Any], vclass_id: int) -> Optional[List[Dict[str, Any]]]:
         """Optional per-vehicle restriction (backlog #13 probe).
 
-        ``settings.vehicle_ids`` — a list of confirmed VehicleIds — replaces
-        the class requirement with one Type=0 requirement per vehicle,
-        mirroring how upstream EGO single-car challenges encode their
-        restriction (decoded from RaceNetChallenges_GetChallenges.bin: e.g.
-        T0=483 Peugeot 306 Maxi, T0=575 BMW M1 Procar Rally).  Returns None
-        when unset or when any entry is not a confirmed id — invalid ids crash
-        the game client, so callers fall back to the class requirement.
+        ``settings.vehicle_ids`` — a list of confirmed VehicleIds — restricts
+        the challenge to those vehicles.  The requirement list is served in
+        Filipe411's class-first shape (2026-12-12, LOCAL ONLY/MOD/singleCarClub.md):
+        the vehicle-class entry LEADS, followed by one Type=0 entry per allowed
+        vehicle (``[{Type 1, Value: class}, {Type 0, Value: vid}, ...]``).
+        The club car-list builder reads Requirements[0].Value as a
+        vehicle_class row WITHOUT checking its Type — every cars-first shape we
+        tried put a car id first and crashed the client (dirtrally2.exe +
+        0xF3FB0); official single-car dailies never reach that list because
+        StateChallengeStart reads each requirement by Type.  Returns None when
+        unset or when any entry is not a confirmed id — invalid ids crash the
+        game client, so callers fall back to the class requirement.
         """
         settings = wevt.get("settings") or {}
         vids = settings.get("vehicle_ids")
         if not isinstance(vids, list) or not vids:
             return None
-        reqs: List[Dict[str, Any]] = []
+        t0: List[Dict[str, Any]] = []
         for v in vids:
             try:
                 vid = int(v)
@@ -1495,8 +1500,8 @@ class RpcDispatcher:
                 return None
             if vid not in VEHICLES:
                 return None
-            reqs.append({"Type": 0, "Value": UInt32(vid)})
-        return reqs
+            t0.append({"Type": 0, "Value": UInt32(vid)})
+        return [{"Type": 1, "Value": UInt32(vclass_id)}] + t0
 
     def _use_inv_vehicle(self, wevt: Dict[str, Any],
                          vreqs: Optional[List[Dict[str, Any]]]) -> bool:
