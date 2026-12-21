@@ -9,6 +9,9 @@
    chrome rescales with --s like everything else.
    ========================================================================== */
 
+/* kit extends the --k-* black ramp with a fully-opaque stop for pinned popups */
+:root { --k-100: rgb(0 0 0 / 1.0); }
+
 /* ---- top bar (brand + nav) -------------------------------------------- */
 .dr2-topbar {
   display: flex; align-items: center; justify-content: space-between;
@@ -224,7 +227,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 
 /* pinned tyre-damage popup */
 .dmg-popup {
-  position: fixed; background: var(--k-60); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  position: fixed; background: var(--k-100); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
   color: var(--w-100); width: calc(560 * var(--px)); padding: calc(16 * var(--px)) calc(18 * var(--px));
   font-size: calc(20 * var(--px)); opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 51;
 }
