@@ -924,7 +924,7 @@ def api_game_stage_complete():
             if t > 0 and not (entry.get('time_ms', 0) or 0):
                 entry['time_ms'] = t
             entry.setdefault('time_ms', 0)
-            entry.setdefault('penalties_ms', 0)
+            entry['penalties_ms'] = entry.get('penalties_ms') or 0
             for k in _heavy_keys:
                 entry.pop(k, None)
             stages[p] = entry
@@ -942,7 +942,7 @@ def api_game_stage_complete():
         }
         stage_entry['time_ms'] = time_ms
         stage_entry['submitted_at'] = utcnow().isoformat()
-        stage_entry.setdefault('penalties_ms', 0)
+        stage_entry['penalties_ms'] = stage_entry.get('penalties_ms') or 0
         stage_entry.setdefault('race_status', 0)
         # Ghost cache consultation (G9): the PostTime handler may have decoded
         # this run's ghost in another worker. The stage-complete carries net
@@ -1014,9 +1014,9 @@ def api_game_stage_complete():
         r.attempts_used = (r.attempts_used or 0) + 1
 
     r.total_time_ms = sum(
-        s['time_ms'] + s.get('penalties_ms', 0)
+        (s.get('time_ms') or 0) + (s.get('penalties_ms') or 0)
         for s in stages
-        if s.get('time_ms', 0) > 0
+        if (s.get('time_ms') or 0) > 0
     )
     # The Result-level vehicle (leaderboards read this column, not the stage
     # entries): a pre-persisted row has no submitted vehicle of its own, so

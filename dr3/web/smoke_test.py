@@ -4383,8 +4383,12 @@ def main() -> int:
     s_pos = html.find('>Order Season<')
     season_card = html[s_pos:s_pos + 600] if s_pos >= 0 else ''
     # Render happens seconds after the fixture `now`, so +2d23h shows as "2d 22h".
+    # Match the chip's own countdown text, not the whole window — that also holds
+    # href="/clubs/<random-hex id>", which can contain '6d' by chance (flaky).
+    _m = _re.search(r'Live — ends in ([^<]+)</span>', season_card)
+    _chip = _m.group(1) if _m else ''
     check('season card counts down to current leg end, not last leg end',
-          '2d 2' in season_card and '6d' not in season_card, season_card[:400])
+          _chip.startswith('2d 2'), f'chip={_chip!r} card={season_card[:400]}')
 
     # 21e. club list: filters + join/leave buttons + membership tint
     with app.app_context():
