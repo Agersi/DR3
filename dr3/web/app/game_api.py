@@ -8,20 +8,26 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from flask import Blueprint, current_app, g, jsonify, redirect, request, session, url_for
+from sqlalchemy.exc import IntegrityError
 
 from . import csrf
 from .auth import (
+    check_password,
+    create_user,
     cron_auth_required,
     game_auth_required,
     issue_game_token,
     login_required,
+    send_email,
 )
 from .db import db
-from .clubs import club_is_visible_to
+from .clubs import auto_join_club, club_is_visible_to
+from .ratelimit import limiter
 from .events import (
     champ_stage_layout,
     entries_for_event,
@@ -95,6 +101,13 @@ _STAGE_INT_FIELDS = {
     'repair_penalty_ms': (0, _STAGE_TIME_CAP_MS),
 }
 _STAGE_BOOL_FIELDS = ('using_wheel', 'using_assists', 'has_repaired')
+
+# Typed float fields: name -> (min, max). Stored as the game sent them
+# (rounded to 2 decimals) — percent_of_stage_completed is a DNF/retirement
+# progress value (LO 0.7.43), meaningful only when race_status != 0.
+_STAGE_FLOAT_FIELDS = {
+    'percent_of_stage_completed': (0, 100),
+}
 
 
 def _as_int(value):
@@ -199,6 +212,20 @@ def _validate_stage_fields(data: dict) -> tuple[dict, str | None]:
         if not isinstance(data[key], bool):
             return {}, f'invalid {key}'
         out[key] = data[key]
+    for key, (lo, hi) in _STAGE_FLOAT_FIELDS.items():
+        if key not in data or data[key] is None:
+            continue
+        raw = data[key]
+        if isinstance(raw, bool):
+            return {}, f'invalid {key}'
+        if isinstance(raw, str):
+            try:
+                raw = float(raw.strip())
+            except ValueError:
+                return {}, f'invalid {key}'
+        if not isinstance(raw, (int, float)) or not lo <= raw <= hi:
+            return {}, f'invalid {key}'
+        out[key] = round(float(raw), 2)
     physics = data.get('physics')
     if physics is not None:
         # Known models are stored; anything else is dropped (never rejected) —
@@ -364,6 +391,116 @@ def api_token_revoke():
 @game_auth_required
 def api_game_token_test():
     return jsonify({'ok': True, 'username': g.game_user.username})
+
+
+# ── In-game account (LO sign-in / registration) ──────────
+#
+# The LO DLL's RaceNet-style screens post straight here and store the
+# returned Game token in legacy_overhaul.ini — no clipboard copy. The token
+# is the same one the /account page shows, so token-test and every other
+# call keep working unchanged. Game auth never checks email_verified, so a
+# freshly registered account is drivable before its email is confirmed.
+
+_GAME_USERNAME_RE = re.compile(r'^[A-Za-z0-9_]{3,32}$')
+_GAME_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+
+def _active_game_token(user: User) -> str:
+    """The account page's token: the user's active (non-revoked) Game token;
+    a fresh one is issued when none exists, so in-game sign-in always hands
+    back a working key."""
+    for gt in user.tokens:
+        if gt.revoked_at is None:
+            return gt.token
+    return issue_game_token(user).token
+
+
+def _game_verify_link(user: User) -> str:
+    base = current_app.config['SITE_URL'].rstrip('/')
+    return f"{base}/verify_email/{user.verify_token}"
+
+
+@game_api_bp.route('/api/game/login', methods=['POST'])
+@csrf.exempt  # type: ignore[untyped-decorator]
+def api_game_login():
+    """In-game sign-in. The identifier may be a username OR an email (the
+    DLL's form field is named ``email``); it is routed by the '@'."""
+    data = request.get_json(silent=True) or {}
+    ident = str(data.get('email') or data.get('username') or '').strip()
+    password = data.get('password')
+    ip = request.remote_addr or '?'
+    login_max = current_app.config['RATE_LIMIT_LOGIN_MAX']
+    login_window = current_app.config['RATE_LIMIT_LOGIN_WINDOW_S']
+    if not ident or not isinstance(password, str) or not password:
+        return jsonify({'error': 'invalid_credentials'}), 401
+    if not limiter.hit(f'login:ip:{ip}', login_max, login_window):
+        return jsonify({'error': 'rate_limited'}), 429
+    user = (User.query.filter(db.func.lower(User.email) == ident.lower()).first()
+            if '@' in ident else
+            User.query.filter(db.func.lower(User.username) == ident.lower()).first())
+    if user is not None and not limiter.hit(
+            f'login:user:{ident.lower()}', login_max, login_window):
+        return jsonify({'error': 'rate_limited'}), 429
+    if user is None or not check_password(password, user):
+        return jsonify({'error': 'invalid_credentials'}), 401
+    db.session.commit()  # persist any legacy password-hash upgrade
+    return jsonify({
+        'ok': True,
+        'token': _active_game_token(user),
+        'username': user.username,
+    })
+
+
+@game_api_bp.route('/api/game/register', methods=['POST'])
+@csrf.exempt  # type: ignore[untyped-decorator]
+def api_game_register():
+    """In-game registration. Same account as the site's /register (same
+    rules, verification email and auto-join) — plus an immediately-valid
+    Game token so the PC is linked without visiting the website."""
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username') or '').strip()
+    email = str(data.get('email') or '').strip().lower()
+    password = data.get('password')
+    ip = request.remote_addr or '?'
+    if not limiter.hit(
+            f'register:ip:{ip}',
+            current_app.config['RATE_LIMIT_REGISTER_MAX'],
+            current_app.config['RATE_LIMIT_REGISTER_WINDOW_S']):
+        return jsonify({'error': 'rate_limited'}), 429
+    if not _GAME_USERNAME_RE.match(username):
+        return jsonify({
+            'error': 'invalid_username',
+            'message': 'Username must be 3-32 characters: letters, numbers, underscore.',
+        }), 422
+    if not _GAME_EMAIL_RE.match(email):
+        return jsonify({'error': 'invalid_email',
+                        'message': 'Enter a valid email address.'}), 422
+    if not isinstance(password, str) or len(password) < 8:
+        return jsonify({'error': 'weak_password',
+                        'message': 'Password must be at least 8 characters.'}), 422
+    if User.query.filter(db.func.lower(User.username) == username.lower()).first():
+        return jsonify({'error': 'username_taken'}), 409
+    try:
+        user = create_user(username, email, password)
+    except IntegrityError:
+        db.session.rollback()
+        # The unique-constraint race is almost always the email (the username
+        # was pre-checked); re-check so the error name stays accurate.
+        if User.query.filter(db.func.lower(User.username) == username.lower()).first():
+            return jsonify({'error': 'username_taken'}), 409
+        return jsonify({'error': 'email_taken'}), 409
+    auto_join_club(user)
+    send_email(
+        user.email,
+        'Verify your DR3 account',
+        f"Hi {user.display_name},\n\n"
+        f"Confirm your email to activate your account:\n\n{_game_verify_link(user)}\n",
+    )
+    return jsonify({
+        'ok': True,
+        'token': _active_game_token(user),
+        'username': user.username,
+    }), 201
 
 
 @game_api_bp.route('/api/game/clubs')

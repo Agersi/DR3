@@ -142,6 +142,97 @@ def main() -> int:
     check('profile ok + currency seeded',
           j.get('ok') is True and j.get('soft_currency') == 500000 and j.get('garage_slots') == 8, str(j))
 
+    # 5b. in-game account endpoints (LO sign-in / registration)
+    r = client.post('/api/game/register', json={
+        'username': 'ingamedriver', 'email': 'InGame@Example.com',
+        'password': 'password123',
+    })
+    j = r.get_json() or {}
+    check('game register 201 + token',
+          r.status_code == 201 and j.get('ok') is True
+          and str(j.get('token', '')).startswith('dr3_')
+          and j.get('username') == 'ingamedriver', f'{r.status_code} {j}')
+    game_token = j.get('token', '')
+
+    with app.app_context():
+        gu = User.query.filter_by(username='ingamedriver').first()
+        check('game register: email lowercased + unverified',
+              gu is not None and gu.email == 'ingame@example.com'
+              and gu.email_verified is False)
+        gts = GameToken.query.filter_by(user_id=gu.id).all() if gu else []
+        check('game register: exactly one active token, matches response',
+              len(gts) == 1 and gts[0].token == game_token and gts[0].revoked_at is None)
+        gm = (_AjMember.query.filter_by(club_id='club-autojoin-test')
+              .filter_by(user_id=gu.id).first()) if gu else None
+        check('game register: auto-joined the configured club',
+              gm is not None and gm.role == 'member')
+
+    # The token is drivable before the email is verified (game auth ignores it)
+    r = client.get('/api/game/token-test', headers={'Authorization': f'Bearer {game_token}'})
+    j = r.get_json() or {}
+    check('game token valid before email verification',
+          j.get('ok') is True and j.get('username') == 'ingamedriver', str(j))
+
+    # Login by email (the DLL's field name) returns the SAME active token
+    r = client.post('/api/game/login', json={
+        'email': 'INGAME@example.com', 'password': 'password123'})
+    j = r.get_json() or {}
+    check('game login by email 200 + same token',
+          r.status_code == 200 and j.get('ok') is True
+          and j.get('token') == game_token
+          and j.get('username') == 'ingamedriver', f'{r.status_code} {j}')
+
+    # Login by username (no '@') works too
+    r = client.post('/api/game/login', json={
+        'email': 'InGameDriver', 'password': 'password123'})
+    j = r.get_json() or {}
+    check('game login by username 200 + same token',
+          r.status_code == 200 and j.get('token') == game_token, f'{r.status_code} {j}')
+
+    with app.app_context():
+        gu = User.query.filter_by(username='ingamedriver').first()
+        gts = GameToken.query.filter_by(user_id=gu.id).all() if gu else []
+        check('game login did not mint extra tokens', len(gts) == 1, str(len(gts)))
+
+    r = client.post('/api/game/login', json={
+        'email': 'ingame@example.com', 'password': 'wrong-password'})
+    j = r.get_json() or {}
+    check('game login wrong password 401 invalid_credentials',
+          r.status_code == 401 and j.get('error') == 'invalid_credentials', f'{r.status_code} {j}')
+
+    r = client.post('/api/game/login', json={'email': 'ingame@example.com'})
+    check('game login missing password 401 invalid_credentials',
+          r.status_code == 401 and (r.get_json() or {}).get('error') == 'invalid_credentials',
+          str(r.status_code))
+
+    # Register conflicts + validation
+    r = client.post('/api/game/register', json={
+        'username': 'ingamedriver', 'email': 'other@example.com',
+        'password': 'password123'})
+    j = r.get_json() or {}
+    check('game register duplicate username 409 username_taken',
+          r.status_code == 409 and j.get('error') == 'username_taken', f'{r.status_code} {j}')
+
+    r = client.post('/api/game/register', json={
+        'username': 'freshdriver1', 'email': 'InGame@Example.com',
+        'password': 'password123'})
+    j = r.get_json() or {}
+    check('game register duplicate email 409 email_taken',
+          r.status_code == 409 and j.get('error') == 'email_taken', f'{r.status_code} {j}')
+
+    for payload, err in (
+        ({'username': 'ab', 'email': 'x@example.com', 'password': 'password123'}, 'invalid_username'),
+        ({'username': 'a' * 33, 'email': 'x@example.com', 'password': 'password123'}, 'invalid_username'),
+        ({'username': 'has space', 'email': 'x@example.com', 'password': 'password123'}, 'invalid_username'),
+        ({'username': 'validname1', 'email': 'nope', 'password': 'password123'}, 'invalid_email'),
+        ({'username': 'validname1', 'email': 'a@b.co.uk', 'password': 'short'}, 'weak_password'),
+    ):
+        r = client.post('/api/game/register', json=payload)
+        j = r.get_json() or {}
+        check(f'game register {err} -> 422 + message',
+              r.status_code == 422 and j.get('error') == err and bool(j.get('message')),
+              f'{r.status_code} {j}')
+
     # 6. cron no longer generates official dailies/weeklies/monthlies
     r = client.post('/api/cron', headers={'X-Cron-Key': 'smoke-cron-key'})
     j = r.get_json() or {}
@@ -200,6 +291,80 @@ def main() -> int:
     })
     j = r.get_json() or {}
     check('partial stage-complete ok', j.get('ok') is True, str(j))
+
+    # 7b. DNF fallback (LO 0.7.43): race_status != 0 + partial splits + percent
+    with app.app_context():
+        from datetime import timedelta
+        from app.models import Event, utcnow
+        now = utcnow()
+        dstage = {
+            'name': 'DNF Stage', 'track_id': 12, 'distance_km': 8.0,
+            'conditions_id': 5, 'conditions': 'Wet',
+            'surface_deg': 'Medium', 'service_area': 'Medium',
+        }
+        db.session.add(Event(
+            id='smoke-dnf-percent-event', schema_version=2, name='Smoke DNF Percent Event',
+            type='daily', location='Lydden Hill', car_class='Gravel 1',
+            surface='Gravel', conditions='Wet',
+            stages_json=json.dumps([dstage]), settings_json=json.dumps({}),
+            legs_json=json.dumps([{
+                'location': 'Lydden Hill', 'car_class': 'Gravel 1',
+                'surface': 'Gravel', 'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                'stages': [dstage],
+            }]),
+            start_time=now - timedelta(minutes=5), end_time=now + timedelta(hours=1),
+            active=True, featured=False, club_id=None, system=False,
+        ))
+        db.session.commit()
+
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': 'smoke-dnf-percent-event', 'username': 'smokedriver', 'stage_index': 0,
+        'event_index': 0, 'time_ms': 185000, 'penalties_ms': 2000,
+        'vehicle_id': 1, 'race_status': 5,
+        'splits': [41.25, 97.8],
+        'percent_of_stage_completed': 63.27,
+    })
+    j = r.get_json() or {}
+    check('DNF stage-complete ok (race_status=5 + partial splits)',
+          j.get('ok') is True, str(j))
+
+    with app.app_context():
+        from app.models import Result as DnfClubResult
+        raw = db.session.query(DnfClubResult).filter_by(
+            event_id='smoke-dnf-percent-event', username='smokedriver').first()
+        st0 = (json.loads(raw.stages_json or '[]') or [{}])[0] if raw else {}
+        check('DNF: percent stored as sent (63.27)',
+              st0.get('percent_of_stage_completed') == 63.27, str(st0))
+        check('DNF: partial splits stored',
+              st0.get('splits') == [41.25, 97.8], str(st0.get('splits')))
+        check('DNF: race_status stored', st0.get('race_status') == 5, str(st0))
+
+    # Out-of-range percent is rejected (and the run is not stored)
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': 'smoke-dnf-percent-event', 'username': 'smokedriver', 'stage_index': 0,
+        'event_index': 0, 'time_ms': 185000, 'race_status': 5,
+        'percent_of_stage_completed': 150,
+    })
+    j = r.get_json() or {}
+    check('DNF: out-of-range percent rejected',
+          r.status_code == 400 and j.get('error') == 'invalid percent_of_stage_completed',
+          f'{r.status_code} {j}')
+
+    with app.app_context():
+        from app.models import Event as DnfPercentEvent
+        from app.models import Result as DnfClubResult2
+        raw = db.session.query(DnfClubResult2).filter_by(
+            event_id='smoke-dnf-percent-event', username='smokedriver').first()
+        st0 = (json.loads(raw.stages_json or '[]') or [{}])[0] if raw else {}
+        check('DNF: rejected run did not clobber stored percent',
+              st0.get('percent_of_stage_completed') == 63.27, str(st0))
+        # Drop the synthetic run so later sections see a pristine DB — its
+        # submitted_at slot would otherwise surface in /api/home/recent-times.
+        db.session.query(DnfClubResult2).filter_by(
+            event_id='smoke-dnf-percent-event', username='smokedriver').delete()
+        db.session.query(DnfPercentEvent).filter_by(
+            id='smoke-dnf-percent-event').delete()
+        db.session.commit()
 
     r = client.get(f'/api/game/leaderboard/{eid}', headers=headers)
     j = r.get_json() or {}
