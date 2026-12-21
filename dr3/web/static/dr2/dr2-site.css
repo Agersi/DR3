@@ -378,6 +378,13 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 
 .dr3-lbrow[hidden] { display: none; }
 #lb-board-box thead th { position: sticky; top: 0; z-index: 1; background: var(--dr2-bg); }
+/* Leaderboard board: first 16 rows visible (header 44 + 16 x 50 row px), scrollbar beyond */
+#lb-board-box { max-height: calc(844 * var(--px)); }
+
+/* Pager for boards with more than 50 rows (built by JS) */
+.dr3-pager { display: flex; align-items: center; justify-content: center; gap: calc(16 * var(--px)); margin-top: calc(24 * var(--px)); }
+.dr3-pager .dr2-btn { width: auto; min-width: calc(180 * var(--px)); padding: 0 calc(24 * var(--px)); }
+.dr3-pager__label { font: italic var(--fw-display) var(--fs-button)/1 var(--font-display); color: var(--w-50); text-transform: uppercase; white-space: nowrap; }
 
 /* Wide boards: tables fill the full page column; driver/vehicle columns grow */
 #recent-times-box .dr2-table, #lb-board-box .dr2-table { width: 100%; }

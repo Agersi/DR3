@@ -523,6 +523,43 @@
 </script>
 <script>
 (function () {
+  var box = document.getElementById('lb-board-box');
+  var tbody = document.getElementById('lb-board-body');
+  if (!box || !tbody) return;
+  var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr.board-row'));
+  if (rows.length <= 50) return;
+  var PAGE = 50;
+  var pages = Math.ceil(rows.length / PAGE);
+  var page = 1;
+
+  var bar = document.createElement('div');
+  bar.className = 'dr3-pager';
+  var prev = document.createElement('button');
+  prev.type = 'button'; prev.className = 'dr2-btn'; prev.textContent = '\u25C2 Prev';
+  var label = document.createElement('span');
+  label.className = 'dr3-pager__label';
+  var next = document.createElement('button');
+  next.type = 'button'; next.className = 'dr2-btn'; next.textContent = 'Next \u25B8';
+  bar.appendChild(prev); bar.appendChild(label); bar.appendChild(next);
+  box.parentNode.insertBefore(bar, box.nextSibling);
+
+  function show(p) {
+    page = Math.min(pages, Math.max(1, p));
+    rows.forEach(function (tr, i) {
+      tr.style.display = (i >= (page - 1) * PAGE && i < page * PAGE) ? '' : 'none';
+    });
+    label.textContent = 'Page ' + page + ' of ' + pages;
+    prev.disabled = page === 1;
+    next.disabled = page === pages;
+    box.scrollTop = 0;
+  }
+  prev.addEventListener('click', function () { show(page - 1); });
+  next.addEventListener('click', function () { show(page + 1); });
+  show(1);
+})();
+</script>
+<script>
+(function () {
   var form = document.getElementById('lb-form');
   if (!form) return;
   function currentMode() {
