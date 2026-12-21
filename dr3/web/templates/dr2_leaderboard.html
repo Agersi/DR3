@@ -158,22 +158,31 @@
 <div class="lb-table dr3-times" id="lb-board-box">
   <table class="dr2-table" id="lb-board-table">
     {% if mode == 'times' %}
-    <thead>
-      <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num">Deg.</th><th>Tyres</th><th class="is-num">Spares</th><th>Input</th><th>Camera</th><th>Source</th>{% if show_physics %}<th>Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th>{% for i in range(split_count) %}<th class="is-num split-col">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num">Penalty</th>{% endif %}</tr>
-    </thead>
+      <colgroup>
+        <col><col><col>
+        <col style="width:calc(90*var(--px))"><col style="width:calc(160*var(--px))"><col style="width:calc(90*var(--px))">
+        <col style="width:calc(200*var(--px))"><col style="width:calc(140*var(--px))"><col style="width:calc(120*var(--px))">
+        {% if show_physics %}<col style="width:calc(120*var(--px))">{% endif %}
+        <col style="width:calc(120*var(--px))"><col style="width:calc(100*var(--px))">
+        {% for i in range(split_count) %}<col style="width:calc(90*var(--px))">{% endfor %}
+        {% if not is_rx %}<col style="width:calc(90*var(--px))">{% endif %}
+      </colgroup>
+      <thead>
+        <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num dr3-al-right">Deg.</th><th class="dr3-al-center">Tyres</th><th class="is-num dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th class="dr3-al-center">Source</th>{% if show_physics %}<th class="dr3-al-center">Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th>{% for i in range(split_count) %}<th class="is-num split-col">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num">Penalty</th>{% endif %}</tr>
+      </thead>
     <tbody id="lb-board-body">
       {% for r in rows %}
       <tr class="board-row">
         <td class="is-pos">{{ r.pos }}</td>
         <td>{{ flag_img(r.flag_url) }}{{ r.display_name }}</td>
         <td>{% set cthumb = class_thumb_url(r.car_class) %}{% if cthumb %}<img class="class-thumb" src="{{ cthumb }}" alt="" loading="lazy" data-tip="{{ r.car_class }}"> {% endif %}{% if r.car_url %}<a href="{{ r.car_url }}">{{ r.car_name }}</a>{% else %}{{ r.car_name }}{% endif %}</td>
-        <td class="is-num">{% if r.degrad_text %}{{ r.degrad_text }}{% else %}<span class="ink">—</span>{% endif %}</td>
-        <td class="tyre-cell" data-tyres="{{ r.tyres|tojson }}" data-td="{{ r.tyre_damage|tojson|forceescape }}" data-cond="{{ r.conditions_label or '' }}" data-at="{{ r.at_text or '' }}"></td>
-        <td class="spare-cell is-num" data-spares="{{ '' if r.spares is none else r.spares }}"></td>
-        <td class="input-cell" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
-        <td class="cam-cell" data-camera="{{ r.camera or '' }}"></td>
-        <td>{% if r.source %}{% if r.source_url %}<a class="dr3-chip" href="{{ r.source_url }}">{{ r.source }}</a>{% else %}<span class="dr3-chip">{{ r.source }}</span>{% endif %}{% else %}<span class="ink">—</span>{% endif %}</td>
-        {% if show_physics %}<td>{{ r.physics_label }}</td>{% endif %}
+        <td class="is-num dr3-al-right">{% if r.degrad_text %}{{ r.degrad_text }}{% else %}<span class="ink">—</span>{% endif %}</td>
+        <td class="tyre-cell dr3-al-center" data-tyres="{{ r.tyres|tojson }}" data-td="{{ r.tyre_damage|tojson|forceescape }}" data-cond="{{ r.conditions_label or '' }}" data-at="{{ r.at_text or '' }}"></td>
+        <td class="spare-cell is-num dr3-al-center" data-spares="{{ '' if r.spares is none else r.spares }}"></td>
+        <td class="input-cell dr3-al-center" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
+        <td class="cam-cell dr3-al-center" data-camera="{{ r.camera or '' }}"></td>
+        <td class="dr3-al-center">{% if r.source %}{% if r.source_url %}<a class="dr3-chip" href="{{ r.source_url }}">{{ r.source }}</a>{% else %}<span class="dr3-chip">{{ r.source }}</span>{% endif %}{% else %}<span class="ink">—</span>{% endif %}</td>
+        {% if show_physics %}<td class="dr3-al-center">{{ r.physics_label }}</td>{% endif %}
         <td class="is-num">{{ r.time_text }}</td>
         <td class="is-num">{{ r.diff_str or '—' }}</td>
         {% for v in r.splits %}<td class="is-num split-col">{% if v is not none %}{{ '%.2f'|format(v) }}{% else %}<span class="dash-tip" data-tip="Configure Telemetry">-</span>{% endif %}</td>{% endfor %}
@@ -184,6 +193,9 @@
       {% endfor %}
     </tbody>
     {% else %}
+    <colgroup>
+      <col><col><col style="width:calc(100*var(--px))"><col style="width:calc(140*var(--px))">
+    </colgroup>
     <thead>
       <tr><th class="is-pos">#</th><th>Driver</th><th class="is-num">Stages</th><th class="is-num">Distance</th></tr>
     </thead>
