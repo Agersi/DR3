@@ -603,46 +603,210 @@ def _event_context(now):
         return None
 
 
-def _leaderboard_context(now):
+def _leaderboard_context():
+    """Mirror the live /leaderboard view additively for the DR2 preview.
+
+    Selects are catalog-driven (Location/Track/VEHICLES) so they always
+    populate; only the board rows + country list depend on the DB, and an
+    empty DB simply renders honest "No times yet." states."""
+    from .leaderboard import (
+        CAMERA_POSITIONS,
+        INPUT_METHODS,
+        PHYSICS_VALUES,
+        best_times_board,
+        car_options,
+        compound_options,
+        distance_board,
+        physics_options,
+        stage_info,
+        stage_options,
+    )
+    from .scoring import VEHICLES, vehicle_meta
+    from dr2server.game_data import (
+        SURFACE_DEGRAD_LEVELS,
+        VEHICLE_CLASSES,
+        Location,
+        Track,
+        stage_conditions_options_for_location,
+    )
+
+    stages = stage_options()
+    cars = car_options()
+
+    def _int_arg(name):
+        raw = (request.args.get(name) or '').strip()
+        return int(raw) if raw.isdigit() else None
+
+    def _float_arg(name, allowed):
+        raw = (request.args.get(name) or '').strip()
+        try:
+            v = float(raw)
+        except ValueError:
+            return None
+        return v if any(abs(v - lvl) < 1e-9 for _, lvl in allowed) else None
+
+    def _bool_arg(name):
+        raw = (request.args.get(name) or '').strip()
+        if raw == '1':
+            return True
+        if raw == '0':
+            return False
+        return None
+
+    def _str_arg(name, allowed):
+        raw = (request.args.get(name) or '').strip()
+        return raw if raw in allowed else None
+
+    mode = 'distance' if request.args.get('mode') == 'distance' else 'times'
+    track = _int_arg('stage')
+    car_arg = (request.args.get('car') or '').strip()
+    vehicle_id = int(car_arg) if car_arg.isdigit() else None
+    car_class_id = None
+    vehicle_ids = None
+    if car_arg.startswith('class-'):
+        tail = car_arg[len('class-'):]
+        if tail.isdigit():
+            car_class_id = int(tail)
+            vehicle_ids = sorted(vid for vid, meta in VEHICLES.items()
+                                 if int(meta['class']) == car_class_id)
+    conditions = _int_arg('conditions')
+    compound = _int_arg('compound')
+    physics = _str_arg('physics', set(PHYSICS_VALUES))
+    degrad_level = _float_arg('degrad', SURFACE_DEGRAD_LEVELS)
+    input_method = _str_arg('input', set(INPUT_METHODS))
+    camera = _str_arg('camera', set(CAMERA_POSITIONS))
+    vr = _bool_arg('vr')
+    assists = _bool_arg('assists')
+    hardcore = _bool_arg('hardcore')
+    country = (request.args.get('country') or '').strip() or None
+
+    # Two-select location/stage UI: both selects always submit, so a just-picked
+    # Location still carries the previous Stage — on that conflict the picked
+    # location wins (its first stage is auto-selected).
+    _loc_by_name = {l.display_name: l for l in Location}
+    loc_sel = None
+    raw_loc = (request.args.get('loc') or '').strip()
+    if raw_loc.isdigit():
+        try:
+            loc_sel = Location(int(raw_loc))
+        except ValueError:
+            loc_sel = None
+    track_loc = None
+    if track is not None:
+        try:
+            track_loc = Track(int(track)).location
+        except (ValueError, TypeError):
+            pass
+    if track_loc is not None and loc_sel is not None and track_loc is not loc_sel:
+        track = None
+    if track is not None and track_loc is not None:
+        loc_sel = track_loc
+    elif loc_sel is not None:
+        opts = next((o for n, o in stages if _loc_by_name.get(n) is loc_sel), [])
+        track = opts[0][0] if opts else None
+    if track is None and stages:
+        track = stages[0][1][0][0]
+
     try:
-        from .db import db
-        from .models import TimeTrialEntry
-        from sqlalchemy import func
-        row = (db.session.query(TimeTrialEntry.track, func.count(TimeTrialEntry.id))
-               .group_by(TimeTrialEntry.track)
-               .order_by(func.count(TimeTrialEntry.id).desc()).first())
-    except Exception:
-        return None
-    if not row or not row[0]:
-        return None
-    track = row[0]
+        cur_loc = Track(int(track)).location if track is not None else None
+    except (ValueError, TypeError):
+        cur_loc = None
+
+    rally_locs, rx_locs, stage_opts = [], [], []
+    for name, opts in stages:
+        l = _loc_by_name.get(name)
+        if l is None:
+            continue
+        (rx_locs if l.discipline == 'rallycross' else rally_locs).append((int(l), name))
+        if cur_loc is not None and l is cur_loc:
+            stage_opts = opts
+    loc_groups = [('Rally', rally_locs), ('Rallycross', rx_locs)]
+
+    conditions_options = []
+    if track is not None:
+        try:
+            conditions_options = stage_conditions_options_for_location(
+                Track(int(track)).location)
+        except (ValueError, TypeError):
+            conditions_options = []
+    if conditions is not None and \
+            conditions not in {cid for cid, _ in conditions_options}:
+        conditions = None
+
+    board = {}
     try:
-        from .leaderboard import best_times_board, distance_board, stage_info
-        board = best_times_board(track, None)
-        info = stage_info(track) or {}
-        drows_raw = distance_board(None).get('rows') or []
+        if mode == 'times' and track is not None:
+            board = best_times_board(
+                track, vehicle_id, vehicle_ids=vehicle_ids, conditions=conditions,
+                compound=compound, physics=physics, degrad_level=degrad_level,
+                input_method=input_method, camera=camera, vr=vr, assists=assists,
+                hardcore=hardcore, country=country)
+        elif mode == 'distance':
+            board = distance_board(
+                vehicle_id, vehicle_ids=vehicle_ids, degrad_level=degrad_level,
+                input_method=input_method, camera=camera, vr=vr, assists=assists,
+                hardcore=hardcore, country=country)
     except Exception:
-        return None
-    rows = [{'pos': f"{r['pos']:02d}",
-             'driver': r.get('display_name') or r.get('username') or '',
-             'car': r.get('car_name') or '',
-             'time': r.get('time_text') or '',
-             'diff': r.get('diff_str') or ''}
-            for r in (board.get('rows') or [])[:12]]
-    drows = [{'pos': f"{r['pos']:02d}", 'driver': r.get('display_name') or '',
-              'distance': f"{r.get('km_text', '')} km"}
-             for r in drows_raw[:12]]
-    if not rows:
-        return None
-    length = info.get('length_km')
+        board = {}
+
+    # Vehicle names link to the car preview with that car pre-selected (catalog
+    # ids only). Source chips stay plain text — /preview/club has no deep-link.
+    for row in board.get('rows', []):
+        vid = row.get('vehicle_id')
+        row['car_url'] = url_for('preview.vehicles', vehicle=vid) if vid in VEHICLES else ''
+        row['source_url'] = ''
+
+    board.setdefault('split_count', 0)
+    board.setdefault('split_word', 'Split')
+    board.setdefault('is_rx', False)
+    board.setdefault('show_physics', False)
+
+    car_name, car_class = ('', '')
+    if vehicle_id is not None and vehicle_id in VEHICLES:
+        car_name, car_class = vehicle_meta(vehicle_id)
+    elif car_class_id is not None:
+        car_name = VEHICLE_CLASSES.get(car_class_id, f'Class {car_class_id}')
+
+    try:
+        from .models import User
+        countries = sorted({u.country for u in User.query.all() if u.country})
+    except Exception:
+        countries = []
+
     return {
-        'stage_title': f"{info.get('name') or track} — Sector 1",
-        'location': info.get('location') or '',
-        'length_km': (f"{length:.2f} km" if length else '—'),
-        'car_label': 'All cars',
-        'rows': rows,
-        'distance_rows': drows,
-        'entries': board.get('count') or len(rows),
+        'mode': mode,
+        'loc_groups': loc_groups,
+        'cur_loc': int(cur_loc) if cur_loc is not None else None,
+        'stage_opts': stage_opts,
+        'cars': cars,
+        'class_ids': {label: int(cid) for cid, label in VEHICLE_CLASSES.items()},
+        'track': track,
+        'vehicle_id': vehicle_id,
+        'car_class_id': car_class_id,
+        'stage_info': stage_info(track) if track else {},
+        'car_name': car_name,
+        'car_class': car_class,
+        'conditions_options': conditions_options,
+        'filters_active': any(v is not None for v in (
+            conditions, compound, physics, degrad_level, input_method, camera,
+            vr, assists, hardcore, country)),
+        'compound_opts': compound_options(),
+        'physics_options': physics_options(),
+        'degrad_options': SURFACE_DEGRAD_LEVELS,
+        'camera_options': CAMERA_POSITIONS,
+        'input_options': INPUT_METHODS,
+        'country_options': countries,
+        'sel_conditions': conditions,
+        'sel_compound': compound,
+        'sel_physics': physics,
+        'sel_degrad': degrad_level,
+        'sel_input': input_method,
+        'sel_camera': camera,
+        'sel_vr': vr,
+        'sel_assists': assists,
+        'sel_hardcore': hardcore,
+        'sel_country': country,
+        **board,
     }
 
 
@@ -895,14 +1059,7 @@ def event():
 
 @preview_bp.get('/preview/leaderboard')
 def leaderboard():
-    ctx = _leaderboard_context(_now())
-    if ctx is None:
-        ctx = {'stage_title': 'Pikes Peak — Sector 1', 'location': 'Pikes Peak',
-               'length_km': '6.33 km', 'car_label': 'All cars', 'rows': _ROWS,
-               'distance_rows': [{'pos': r['pos'], 'driver': r['driver'],
-                                  'distance': '— km'} for r in _ROWS],
-               'entries': len(_ROWS)}
-    return render_template('dr2_leaderboard.html', **ctx)
+    return render_template('dr2_leaderboard.html', **_leaderboard_context())
 
 
 @preview_bp.get('/preview/vehicles')

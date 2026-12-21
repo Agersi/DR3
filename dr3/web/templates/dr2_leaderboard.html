@@ -1,82 +1,544 @@
 {% extends "dr2_base.html" %}
-{% block title %}Leaderboards · DR3{% endblock %}
+{% block title %}Leaderboard · DR3{% endblock %}
+
 {% block content %}
 <p class="dr2-breadcrumb">Leaderboards</p>
-<div class="dr2-header">{{ stage_title }}</div>
+<div class="dr2-header">Leaderboard</div>
 
-<div class="lb-head">
-  <div class="dr2-tabs" role="tablist" id="lbTabs">
-    <button type="button" class="dr2-tab" role="tab" aria-selected="true" data-pane="times">Best Times</button>
-    <button type="button" class="dr2-tab" role="tab" aria-selected="false" data-pane="distance">Distance Driven</button>
+<form id="lb-form" class="dr3-panel" method="get" action="{{ url_for('preview.leaderboard') }}">
+  <div class="dr3-lbrow dr3-lbrow--primary">
+    <div class="dr3-lbmodes" role="radiogroup" aria-label="Board type">
+      <label><input type="radio" name="mode" value="times"{% if mode == 'times' %} checked{% endif %}><span>Best times</span></label>
+      <label><input type="radio" name="mode" value="distance"{% if mode == 'distance' %} checked{% endif %}><span>Distance driven</span></label>
+    </div>
   </div>
-  <div class="dr2-info">
-    <div class="dr2-info__item"><span class="dr2-info__label">Location</span><span class="dr2-info__value">{{ location or '—' }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Length</span><span class="dr2-info__value">{{ length_km }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Car</span><span class="dr2-info__value">{{ car_label }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Entries</span><span class="dr2-info__value">{{ entries }}</span></div>
+
+  <div class="dr3-lbrow">
+    <label class="dr3-lbfield" id="lb-loc-label"><span>Location</span>
+      <select name="loc">
+        {% for group_name, opts in loc_groups if opts %}
+        <optgroup label="{{ group_name }}">
+          {% for lid, lname in opts %}
+          <option value="{{ lid }}"{% if cur_loc == lid %} selected{% endif %}>{{ lname }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield" id="lb-stage-label"><span>Stage</span>
+      <select name="stage">
+        {% for sid, sname in stage_opts %}
+        <option value="{{ sid }}"{% if track == sid %} selected{% endif %}>{{ sname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Car</span>
+      <select name="car">
+        <option value="">All cars</option>
+        {% for label, group in cars %}
+        <optgroup label="{{ label }}">
+          {% set cid = class_ids.get(label) %}
+          {% if cid is not none %}
+          <option value="class-{{ cid }}"{% if car_class_id == cid %} selected{% endif %}>{{ label }} (all cars)</option>
+          {% endif %}
+          {% for vid, cname in group %}
+          <option value="{{ vid }}"{% if vehicle_id == vid %} selected{% endif %}>{{ cname }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+
+    <button type="button" class="dr3-lbmore" id="lb-more-btn" aria-expanded="{{ 'true' if filters_active else 'false' }}">{{ 'Filters ▴' if filters_active else 'Filters ▾' }}</button>
   </div>
+
+  <div class="dr3-lbrow" id="lb-extra-row"{% if not filters_active %} hidden{% endif %}>
+    <label class="dr3-lbfield" id="lb-cond-label"><span>Weather</span>
+      <select name="conditions">
+        <option value="">Any</option>
+        {% for cid, cname in conditions_options %}
+        <option value="{{ cid }}"{% if sel_conditions == cid %} selected{% endif %}>{{ cname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield" id="lb-comp-label"><span>Tyre compound</span>
+      <select name="compound">
+        <option value="">Any</option>
+        {% for cid, cname in compound_opts %}
+        <option value="{{ cid }}"{% if sel_compound == cid %} selected{% endif %}>{{ cname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield" id="lb-phy-label"><span>Physics</span>
+      <select name="physics">
+        <option value="">Any</option>
+        {% for pid, pname in physics_options %}
+        <option value="{{ pid }}"{% if sel_physics == pid %} selected{% endif %}>{{ pname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Degradation</span>
+      <select name="degrad">
+        <option value="">Any</option>
+        {% for label, val in degrad_options %}
+        <option value="{{ val }}"{% if sel_degrad is not none and (sel_degrad|float) == (val|float) %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Input</span>
+      <select name="input">
+        <option value="">Any</option>
+        {% for inp in input_options %}
+        <option value="{{ inp }}"{% if sel_input == inp %} selected{% endif %}>{{ inp|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Camera</span>
+      <select name="camera">
+        <option value="">Any</option>
+        {% for cam in camera_options %}
+        <option value="{{ cam }}"{% if sel_camera == cam %} selected{% endif %}>{{ cam|replace('_', ' ')|title }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield dr3-lbfield--sm"><span>VR</span>
+      <select name="vr">
+        <option value=""{% if sel_vr is none %} selected{% endif %}>Any</option>
+        <option value="1"{% if sel_vr is sameas true %} selected{% endif %}>On</option>
+        <option value="0"{% if sel_vr is sameas false %} selected{% endif %}>Off</option>
+      </select>
+    </label>
+
+    <label class="dr3-lbfield dr3-lbfield--sm"><span>Assists</span>
+      <select name="assists">
+        <option value=""{% if sel_assists is none %} selected{% endif %}>Any</option>
+        <option value="1"{% if sel_assists is sameas true %} selected{% endif %}>On</option>
+        <option value="0"{% if sel_assists is sameas false %} selected{% endif %}>Off</option>
+      </select>
+    </label>
+
+    <label class="dr3-lbfield dr3-lbfield--sm"><span>Hardcore damage</span>
+      <select name="hardcore">
+        <option value=""{% if sel_hardcore is none %} selected{% endif %}>Any</option>
+        <option value="1"{% if sel_hardcore is sameas true %} selected{% endif %}>On</option>
+        <option value="0"{% if sel_hardcore is sameas false %} selected{% endif %}>Off</option>
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Country</span>
+      <select name="country">
+        <option value="">Any</option>
+        {% for c in country_options %}
+        <option value="{{ c }}"{% if sel_country == c %} selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+</form>
+
+{% if (mode == 'times' and stage_info) or car_name %}
+<div class="dr3-lbinfo">
+  {% if mode == 'times' and stage_info %}
+  <span class="dr3-chip dr3-chip--accent">Stage: {{ stage_info.name }}</span>
+  {% if stage_info.location %}<span class="dr3-chip">{{ stage_info.location }}</span>{% endif %}
+  {% if stage_info.length_km %}<span class="dr3-chip">Length: {{ '%.2f'|format(stage_info.length_km) }} km</span>{% endif %}
+  {% endif %}
+  {% if car_name %}<span class="dr3-chip">{{ car_name }}{% if car_class %} ({{ car_class }}){% endif %}</span>{% endif %}
 </div>
+{% endif %}
 
-<div class="lb-table dr2-pane" id="pane-times" data-dr2-group>
-  <table class="dr2-table">
-    <colgroup>
-      <col style="width:calc(90*var(--px))"><col><col style="width:calc(170*var(--px))"><col style="width:calc(180*var(--px))"><col style="width:calc(160*var(--px))">
-    </colgroup>
+<div class="lb-table dr3-times" id="lb-board-box">
+  <table class="dr2-table" id="lb-board-table">
+    {% if mode == 'times' %}
     <thead>
-      <tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Diff 1st</th></tr>
+      <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num">Deg.</th><th>Tyres</th><th class="is-num">Spares</th><th>Input</th><th>Camera</th><th>Source</th>{% if show_physics %}<th>Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th>{% for i in range(split_count) %}<th class="is-num split-col">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num">Penalty</th>{% endif %}</tr>
     </thead>
-    <tbody>
+    <tbody id="lb-board-body">
       {% for r in rows %}
-      <tr{% if r.you %} class="is-focused"{% endif %}>
-        <td class="is-pos">{% if r.you %}<span class="dr2-posmark">{{ r.pos }}</span>{% else %}{{ r.pos }}{% endif %}</td>
-        <td>{{ r.driver }}</td>
-        <td>{{ r.car }}</td>
-        <td class="is-num">{{ r.time }}</td>
-        <td class="is-num">{{ r.diff }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-<div class="lb-table dr2-pane" id="pane-distance" hidden>
-  <table class="dr2-table">
-    <colgroup><col style="width:calc(90*var(--px))"><col><col></colgroup>
-    <thead><tr><th>Pos</th><th>Driver</th><th>Distance</th></tr></thead>
-    <tbody>
-      {% for r in distance_rows %}
-      <tr{% if r.you %} class="is-focused"{% endif %}>
+      <tr class="board-row">
         <td class="is-pos">{{ r.pos }}</td>
-        <td>{{ r.driver }}</td>
-        <td class="is-num">{{ r.distance }}</td>
+        <td>{{ flag_img(r.flag_url) }}{{ r.display_name }}</td>
+        <td>{% set cthumb = class_thumb_url(r.car_class) %}{% if cthumb %}<img class="class-thumb" src="{{ cthumb }}" alt="" loading="lazy" data-tip="{{ r.car_class }}"> {% endif %}{% if r.car_url %}<a href="{{ r.car_url }}">{{ r.car_name }}</a>{% else %}{{ r.car_name }}{% endif %}</td>
+        <td class="is-num">{% if r.degrad_text %}{{ r.degrad_text }}{% else %}<span class="ink">—</span>{% endif %}</td>
+        <td class="tyre-cell" data-tyres="{{ r.tyres|tojson }}" data-td="{{ r.tyre_damage|tojson|forceescape }}" data-cond="{{ r.conditions_label or '' }}" data-at="{{ r.at_text or '' }}"></td>
+        <td class="spare-cell is-num" data-spares="{{ '' if r.spares is none else r.spares }}"></td>
+        <td class="input-cell" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
+        <td class="cam-cell" data-camera="{{ r.camera or '' }}"></td>
+        <td>{% if r.source %}<span class="dr3-chip">{{ r.source }}</span>{% else %}<span class="ink">—</span>{% endif %}</td>
+        {% if show_physics %}<td>{{ r.physics_label }}</td>{% endif %}
+        <td class="is-num">{{ r.time_text }}</td>
+        <td class="is-num">{{ r.diff_str or '—' }}</td>
+        {% for v in r.splits %}<td class="is-num split-col">{% if v is not none %}{{ '%.2f'|format(v) }}{% else %}<span class="dash-tip" data-tip="Configure Telemetry">-</span>{% endif %}</td>{% endfor %}
+        {% if not is_rx %}<td class="is-num">{% if r.penalty_text %}{{ r.penalty_text }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endif %}
       </tr>
+      {% else %}
+      <tr><td colspan="{{ 11 + split_count + (0 if is_rx else 1) + (1 if show_physics else 0) }}" class="dim">No times yet.</td></tr>
       {% endfor %}
     </tbody>
+    {% else %}
+    <thead>
+      <tr><th class="is-pos">#</th><th>Driver</th><th class="is-num">Stages</th><th class="is-num">Distance</th></tr>
+    </thead>
+    <tbody id="lb-board-body">
+      {% for r in rows %}
+      <tr class="board-row">
+        <td class="is-pos">{{ r.pos }}</td>
+        <td>{{ flag_img(r.flag_url) }}{{ r.display_name }}</td>
+        <td class="is-num">{{ r.stages }}</td>
+        <td class="is-num">{{ r.km_text }} km</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="dim">No distance yet.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% endif %}
   </table>
-</div>
-
-<div class="lb-foot">
-  <div class="dr2-counter">01 <span>/ {{ entries }}</span></div>
-  <div class="dr2-legend">
-    <button type="button" class="dr2-legend__item"><span class="dr2-key">Q</span><span class="dr2-key">E</span> Cycle Tabs</button>
-    <button type="button" class="dr2-legend__item"><span class="dr2-key">F</span> Filters</button>
-    <button type="button" class="dr2-legend__item"><span class="dr2-key">Esc</span> Back</button>
-  </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 (function () {
-  var tabs = document.querySelectorAll('#lbTabs .dr2-tab');
-  tabs.forEach(function (t) {
-    t.addEventListener('click', function () {
-      tabs.forEach(function (x) { x.setAttribute('aria-selected', String(x === t)); });
-      var pane = t.getAttribute('data-pane');
-      document.getElementById('pane-times').hidden = pane !== 'times';
-      document.getElementById('pane-distance').hidden = pane !== 'distance';
+  var box = document.getElementById('lb-board-box');
+  var tbody = document.getElementById('lb-board-body');
+  if (!box || !tbody) return;
+  var STATIC = '{{ request.script_root or '' }}/static/';
+  var INPUT_ICON = { wheel: 'wheel.png', controller: 'controller.png', keyboard: 'keyboard.png' };
+  var TYRE_FILE = {
+    1: '1_soft_gravel', 2: '2_medium_gravel', 3: '3_hard_gravel', 4: '4_wet_tarmac',
+    6: '6_soft_tarmac', 7: '7_medium_tarmac', 8: '8_hard_tarmac', 9: '9_winter',
+    10: '10_snow', 11: '11_wet_rx', 13: '13_dry_rx'
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  function tyreName(slug) {
+    if (slug === '#_unknown') return 'Unknown';
+    var s = slug.replace(/^\d+_/, '').replace(/_/g, ' ');
+    return s.replace(/\b\w/g, function (c) { return c.toUpperCase(); }).replace(/\bRx\b/g, 'RX');
+  }
+
+  function tyreCell(tyres) {
+    if (!tyres || !tyres.length) return '<span class="ink">—</span>';
+    return tyres.map(function (t, i) {
+      var slug = TYRE_FILE[t] || '#_unknown';
+      var name = esc(tyreName(slug));
+      return '<span class="tyre-img" data-tip="' + name + '" data-tdx="' + i + '"><img src="' + STATIC + 'tyres/' + slug + '.png" alt="" aria-label="' + name + '"></span>';
+    }).join(' ');
+  }
+
+  function spareCell(v) {
+    if (v == null) return '<span class="ink">—</span>';
+    var n = Number(v);
+    var tip = n === 0 ? 'No spare tyres' : (n + (n === 1 ? ' spare tyre' : ' spare tyres'));
+    return '<span data-tip="' + tip + '">' + n + '</span>';
+  }
+
+  function inputCell(v, vr, assists) {
+    var parts = [];
+    var tips = [];
+    if (v && INPUT_ICON[v]) {
+      parts.push('<img class="input-icon" src="' + STATIC + 'icons/' + INPUT_ICON[v] + '" alt="' + esc(v) + '">');
+      tips.push(v.charAt(0).toUpperCase() + v.slice(1));
+    } else if (v) {
+      parts.push(esc(v));
+    }
+    if (vr === true) {
+      parts.push('<img class="input-icon" src="' + STATIC + 'icons/vr.png" alt="VR">');
+      tips.push('VR');
+    }
+    if (assists === true) {
+      parts.push('<img class="input-icon" src="' + STATIC + 'icons/assist.png" alt="Assists on">');
+      tips.push('Assists');
+    }
+    if (!parts.length) return '<span class="ink">—</span>';
+    if (!tips.length) return parts.join(' ');
+    return '<span class="input-tip" data-tip="' + esc(tips.join('\n')) + '">' + parts.join(' ') + '</span>';
+  }
+
+  function camCell(v) {
+    if (!v) return '<span class="ink">—</span>';
+    var s = String(v).replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    return esc(s);
+  }
+
+  function applyTuning(tr) {
+    var t = tr.querySelector('td.tyre-cell');
+    if (t) t.innerHTML = tyreCell(JSON.parse(t.dataset.tyres || '[]'));
+    t = tr.querySelector('td.spare-cell');
+    if (t) t.innerHTML = spareCell(t.dataset.spares === '' ? null : Number(t.dataset.spares));
+    t = tr.querySelector('td.input-cell');
+    if (t) t.innerHTML = inputCell(t.dataset.input || null, t.dataset.vr === '1', t.dataset.assists === '1');
+    t = tr.querySelector('td.cam-cell');
+    if (t) t.innerHTML = camCell(t.dataset.camera || null);
+  }
+
+  tbody.querySelectorAll('tr').forEach(applyTuning);
+
+  (function () {
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr.board-row'));
+    if (!rows.length) return;
+    var cols = {};
+    rows.forEach(function (tr) {
+      tr.querySelectorAll('td.split-col').forEach(function (td, i) {
+        if (td.querySelector('.dash-tip')) return;
+        var v = parseFloat(td.textContent);
+        if (isNaN(v)) return;
+        (cols[i] = cols[i] || []).push([td, v]);
+      });
+    });
+    Object.keys(cols).forEach(function (i) {
+      var best = Math.min.apply(null, cols[i].map(function (c) { return c[1]; }));
+      cols[i].forEach(function (c) {
+        c[0].classList.add(c[1] === best ? 'split-best' : 'split-worse');
+      });
+    });
+  })();
+
+  var tip = document.createElement('div');
+  tip.className = 'hover-tip';
+  document.body.appendChild(tip);
+  var tipTarget = null;
+  function showTip(el) {
+    var text = el.getAttribute('data-tip') || '';
+    tip.textContent = text;
+    tip.style.whiteSpace = text.indexOf('\n') >= 0 ? 'pre-line' : 'nowrap';
+    tip.classList.add('show');
+    var r = el.getBoundingClientRect();
+    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2), window.innerWidth - tip.offsetWidth - 8);
+    var top = r.top - 0.3 * rem - tip.offsetHeight;
+    if (top < 4) top = r.bottom + 0.3 * rem;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hideTip() {
+    tipTarget = null;
+    tip.classList.remove('show');
+  }
+  tbody.addEventListener('mouseover', function (e) {
+    var el = e.target.closest('[data-tip]');
+    if (el === tipTarget) return;
+    tipTarget = el;
+    if (el) showTip(el); else hideTip();
   });
+  tbody.addEventListener('mouseleave', hideTip);
+  box.addEventListener('scroll', hideTip, { passive: true });
+  window.addEventListener('scroll', hideTip, { passive: true });
+
+  var dmg = document.createElement('div');
+  dmg.className = 'dmg-popup';
+  document.body.appendChild(dmg);
+  var dmgTarget = null;
+
+  function unpack4(v) {
+    v = Number(v) || 0;
+    return [v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >>> 24) & 0xFF];
+  }
+
+  function unpackBody(v) {
+    v = Number(v) || 0;
+    return { deform: (v & 0xFFFF) / 65535, a: ((v >>> 24) & 0xFF) / 255, b: ((v >> 16) & 0xFF) / 255 };
+  }
+
+  function hiLo(v) {
+    v = Number(v) || 0;
+    return Math.max((v >>> 16) & 0xFFFF, v & 0xFFFF) / 65535;
+  }
+
+  var CORNER = { FL: 2, FR: 3, RL: 0, RR: 1 };
+
+  function dmgColor(t) {
+    t = Math.max(0, Math.min(1, t));
+    return 'hsl(' + (130 * (1 - t)) + ', 75%, ' + (40 + 10 * t) + '%)';
+  }
+
+  function carSvg(d, d0) {
+    var wear = unpack4(d.wheels_wear), wear0 = d0 ? unpack4(d0.wheels_wear) : null;
+    var impact = unpack4(d.wheels_impact), impact0 = d0 ? unpack4(d0.wheels_impact) : null;
+    var springs = unpack4(d.springs), springs0 = d0 ? unpack4(d0.springs) : null;
+    var dampers = unpack4(d.dampers), dampers0 = d0 ? unpack4(d0.dampers) : null;
+    var brakes = unpack4(d.brakes), brakes0 = d0 ? unpack4(d0.brakes) : null;
+    var wheels = [
+      ['FL', 115, 68], ['FR', 215, 68], ['RL', 115, 244], ['RR', 215, 244]
+    ].map(function (w) {
+      var c = CORNER[w[0]];
+      var cx = w[1], cy = w[2];
+      var left = cx < 165;
+      var bx = left ? 2 : 234;
+      var s = '<g>';
+      s += '<rect x="' + bx + '" y="' + (cy - 25) + '" width="94" height="50" rx="6" fill="rgba(236,223,204,0.06)" stroke="#697565"/>';
+      [['Spr', springs[c], springs0 ? springs0[c] : 0], ['Dmp', dampers[c], dampers0 ? dampers0[c] : 0], ['Brk', brakes[c], brakes0 ? brakes0[c] : 0]].forEach(function (r, i) {
+        var ry = cy - 16 + i * 16;
+        s += '<text x="' + (bx + 8) + '" y="' + ry + '" font-size="11" fill="#afff95" dominant-baseline="central">' + r[0] + '</text>';
+        s += '<text x="' + (bx + 56) + '" y="' + ry + '" font-size="10" text-anchor="end" style="fill:var(--startingBlue)" dominant-baseline="central">' + Math.round(r[2] / 255 * 100) + '%</text>';
+        s += '<text x="' + (bx + 64) + '" y="' + ry + '" font-size="10" text-anchor="middle" fill="#697565" dominant-baseline="central">\u2192</text>';
+        s += '<text x="' + (bx + 88) + '" y="' + ry + '" font-size="10" font-weight="700" text-anchor="end" fill="' + dmgColor(r[1] / 255) + '" dominant-baseline="central">' + Math.round(r[1] / 255 * 100) + '%</text>';
+      });
+      var wr = wear[c] / 255;
+      s += '<rect x="' + (cx - 16) + '" y="' + (cy - 29) + '" width="32" height="58" rx="12" style="fill:var(--bg)" stroke="#697565"/>';
+      s += '<text x="' + cx + '" y="' + (cy - 9) + '" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#fff">' + Math.round(wr * 100) + '%</text>';
+      s += '<text x="' + cx + '" y="' + (cy + 11) + '" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central" style="fill:var(--startingBlue)">' + Math.round((wear0 ? wear0[c] : 0) / 255 * 100) + '%</text>';
+      var s1 = left ? cx + 22 : cx - 27;
+      s += '<rect x="' + s1 + '" y="' + (cy - 17) + '" width="5" height="34" rx="2" style="fill:var(--card)" stroke="#697565"/>';
+      var imp0 = impact0 ? impact0[c] / 255 : 0;
+      var imp = impact[c] / 255;
+      if (imp > 0.02) {
+        var fh = Math.max(2, imp * 34);
+        s += '<rect x="' + s1 + '" y="' + (cy + 17 - fh) + '" width="5" height="' + fh.toFixed(1) + '" rx="2" style="fill:var(--warning)"/>';
+      }
+      if (imp0 > 0.02) {
+        var fh0 = Math.max(2, imp0 * 34);
+        s += '<rect x="' + s1 + '" y="' + (cy + 17 - fh0) + '" width="5" height="' + fh0.toFixed(1) + '" rx="2" style="fill:var(--startingBlue)"/>';
+      }
+      s += '</g>';
+      return s;
+    }).join('');
+    return '<svg class="dmg-car" viewBox="0 0 330 312" aria-hidden="true">' +
+      '<rect x="105" y="24" width="120" height="264" rx="16" fill="#262b21" stroke="#697565" stroke-width="1.5"/>' +
+      wheels +
+      '</svg>';
+  }
+
+  function dmgBars(d, d0) {
+    var body = unpackBody(d.bodywork);
+    var b0 = d0 ? unpackBody(d0.bodywork) : null;
+    var dw = unpack4(d.diff_wear);
+    var dw0 = d0 ? unpack4(d0.diff_wear) : null;
+    function sv(v) { return Math.max(0, Math.min(1, Number(v) || 0)); }
+    var items = [
+      ['Bodywork', (body.deform + body.a + body.b) / 3, d0 ? (b0.deform + b0.a + b0.b) / 3 : 0],
+      ['Gearbox', hiLo(d.gearbox), d0 ? hiLo(d0.gearbox) : 0],
+      ['Turbo', hiLo(d.turbo), d0 ? hiLo(d0.turbo) : 0],
+      ['Diff wear', Math.max(dw[0], dw[1], dw[2]) / 255, d0 ? Math.max(dw0[0], dw0[1], dw0[2]) / 255 : 0],
+      ['Diff impact', hiLo(d.diff_impact), d0 ? hiLo(d0.diff_impact) : 0],
+      ['Engine', d.engine, d0 ? d0.engine : 0], ['Clutch', d.clutch, d0 ? d0.clutch : 0],
+      ['Radiator', d.radiator, d0 ? d0.radiator : 0],
+      ['Exhaust', d.exhaust, d0 ? d0.exhaust : 0], ['Lights', d.lights, d0 ? d0.lights : 0]
+    ];
+    return '<div class="dmg-bars">' + items.map(function (it) {
+      var v = sv(it[1]);
+      var pct = Math.round(v * 100);
+      var p0 = Math.round(sv(it[2]) * 100);
+      return '<div class="dmg-bar"><span class="dmg-bar-start">' + p0 + '%</span>' +
+        '<span class="dmg-bar-track"><span class="dmg-bar-fill" style="width:' + pct + '%;background:' + dmgColor(v) + '"></span><span class="dmg-bar-label">' + it[0] + '</span></span>' +
+        '<span class="dmg-bar-val">' + pct + '%</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function renderDmg(tyres, idx, entry, cond, at) {
+    var t = (tyres || [])[idx];
+    var title = tyreName(TYRE_FILE[t] || '#_unknown');
+    var d = entry && entry.d;
+    var d0 = entry && entry.d0;
+    var body;
+    if (!d) {
+      body = '<div class="dmg-nodata">No damage data for this stage.</div>';
+    } else {
+      body = '<div class="dmg-body">' + carSvg(d, d0) + dmgBars(d, d0) + '</div>';
+    }
+    var condLine = cond ? '<div class="dmg-cond">' + esc(cond) + '</div>' : '';
+    var atSpan = at ? '<span class="dmg-stage">Set ' + esc(at) + '</span>' : '';
+    dmg.innerHTML =
+      '<div class="dmg-head"><span class="dmg-title">Tyres: ' + esc(title) + '</span>' + atSpan + '</div>' +
+      body + condLine;
+  }
+
+  function placeDmg() {
+    if (!dmgTarget) return;
+    var r = dmgTarget.getBoundingClientRect();
+    var w = dmg.offsetWidth, h = dmg.offsetHeight;
+    var left = r.right + 12;
+    if (left + w > window.innerWidth - 8) left = r.left - w - 12;
+    if (left < 8) left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    var top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), Math.max(8, window.innerHeight - h - 8));
+    dmg.style.left = left + 'px';
+    dmg.style.top = top + 'px';
+  }
+
+  function openDmg(el) {
+    var td = el.closest('td.tyre-cell');
+    if (!td) return;
+    var idx = parseInt(el.getAttribute('data-tdx'), 10);
+    renderDmg(
+      JSON.parse(td.dataset.tyres || '[]'),
+      idx,
+      (JSON.parse(td.dataset.td || '[]'))[idx],
+      td.dataset.cond || '',
+      td.dataset.at || ''
+    );
+    dmgTarget = el;
+    dmg.classList.add('show');
+    placeDmg();
+  }
+
+  function closeDmg() {
+    dmgTarget = null;
+    dmg.classList.remove('show');
+  }
+
+  tbody.addEventListener('click', function (e) {
+    var tyre = e.target.closest('.tyre-img');
+    if (tyre) {
+      if (dmgTarget === tyre) closeDmg(); else openDmg(tyre);
+      return;
+    }
+  });
+  document.addEventListener('click', function (e) {
+    if (!dmgTarget) return;
+    if (e.target.closest('.dmg-popup') || e.target.closest('.tyre-img')) return;
+    closeDmg();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDmg();
+  });
+  window.addEventListener('scroll', function () {
+    if (dmgTarget) placeDmg();
+  }, { passive: true });
+})();
+</script>
+<script>
+(function () {
+  var form = document.getElementById('lb-form');
+  if (!form) return;
+  function currentMode() {
+    var on = form.querySelector('input[name=mode]:checked');
+    return on ? on.value : 'times';
+  }
+  function sync() {
+    var dist = currentMode() === 'distance';
+    ['lb-loc-label', 'lb-stage-label', 'lb-cond-label', 'lb-comp-label', 'lb-phy-label'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = dist ? 'none' : '';
+    });
+  }
+  var moreBtn = document.getElementById('lb-more-btn');
+  var extraRow = document.getElementById('lb-extra-row');
+  if (moreBtn && extraRow) {
+    moreBtn.addEventListener('click', function () {
+      var open = extraRow.hasAttribute('hidden');
+      if (open) extraRow.removeAttribute('hidden'); else extraRow.setAttribute('hidden', '');
+      moreBtn.setAttribute('aria-expanded', String(open));
+      moreBtn.textContent = 'Filters ' + (open ? '▴' : '▾');
+    });
+  }
+  form.addEventListener('change', function (e) {
+    if (e.target && e.target.name === 'mode') sync();
+    form.submit();
+  });
+  sync();
 })();
 </script>
 {% endblock %}
