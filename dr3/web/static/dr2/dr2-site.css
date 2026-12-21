@@ -12,6 +12,9 @@
 /* kit extends the --k-* black ramp with a fully-opaque stop for pinned popups */
 :root { --k-100: rgb(0 0 0 / 1.0); }
 
+/* preview backdrop photo (the kit's own --dr2-photo token; no kit re-style) */
+body.dr2-backdrop { --dr2-photo: url("splash.png"); }
+
 /* ---- top bar (brand + nav) -------------------------------------------- */
 .dr2-topbar {
   display: flex; align-items: center; justify-content: space-between;
