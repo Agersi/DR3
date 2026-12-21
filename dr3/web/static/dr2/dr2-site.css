@@ -378,8 +378,8 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 
 .dr3-lbrow[hidden] { display: none; }
 #lb-board-box thead th { position: sticky; top: 0; z-index: 1; background: var(--dr2-bg); }
-/* Leaderboard board: first 16 rows visible (header 44 + 16 x 50 row px), scrollbar beyond */
-#lb-board-box { max-height: calc(844 * var(--px)); }
+/* Leaderboard board: first 16 rows visible (header 44 + 16 x 50 row px + 17 collapsed borders), scrollbar beyond */
+#lb-board-box { max-height: calc(844 * var(--px) + 17 * var(--line)); }
 
 /* Pager for boards with more than 50 rows (built by JS) */
 .dr3-pager { display: flex; align-items: center; justify-content: center; gap: calc(16 * var(--px)); margin-top: calc(24 * var(--px)); }
