@@ -381,7 +381,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 
 /* Wide boards: tables fill the full page column; driver/vehicle columns grow */
 #recent-times-box .dr2-table, #lb-board-box .dr2-table { width: 100%; }
-#lb-board-box .dr3-al-center { text-align: center; }
+#recent-times-box .dr3-al-center, #lb-board-box .dr3-al-center { text-align: center; }
 #lb-board-box .dr3-al-right { text-align: right; }
 
 /* ---- narrow screens: collapse the wide grid ---------------------------- */

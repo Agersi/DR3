@@ -46,7 +46,7 @@
         <col style="width:calc(120*var(--px))"><col style="width:calc(130*var(--px))">
       </colgroup>
       <thead>
-        <tr><th>Driver</th><th>Event</th><th>Vehicle</th><th>Tyres</th><th>Spares</th><th>Input</th><th>Camera</th><th>Time</th><th>Posted</th></tr>
+        <tr><th>Driver</th><th>Event</th><th>Vehicle</th><th class="dr3-al-center">Tyres</th><th class="dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th>Time</th><th>Posted</th></tr>
       </thead>
       <tbody id="recent-times-body" data-url="{{ recent_url }}" data-offset="10" data-limit="25"{% if not recent_live %} data-done="1"{% endif %}>
         {% for r in recent %}
@@ -54,10 +54,10 @@
           <td>{{ flag_img(r.driver_flag) }}{{ r.driver }}</td>
           <td>{{ r.event_label or r.club or '—' }}</td>
           <td>{{ r.car or '—' }}</td>
-          <td class="tyre-cell" data-tyres="{{ (r.get('tyres') or [])|tojson }}" data-td="{{ (r.get('tyre_damage') or [])|tojson|forceescape }}" data-cond="{{ r.get('conditions_label') or '' }}"></td>
-          <td class="spare-cell is-num" data-spares="{{ '' if r.spares is none else r.spares }}">{{ '—' if r.spares is none else r.spares }}</td>
-          <td class="input-cell" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
-          <td class="cam-cell" data-camera="{{ r.camera or '' }}"></td>
+          <td class="tyre-cell dr3-al-center" data-tyres="{{ (r.get('tyres') or [])|tojson }}" data-td="{{ (r.get('tyre_damage') or [])|tojson|forceescape }}" data-cond="{{ r.get('conditions_label') or '' }}"></td>
+          <td class="spare-cell is-num dr3-al-center" data-spares="{{ '' if r.spares is none else r.spares }}">{{ '-' if r.spares is none else r.spares }}</td>
+          <td class="input-cell dr3-al-center" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
+          <td class="cam-cell dr3-al-center" data-camera="{{ r.camera or '' }}"></td>
           <td class="is-num">{{ r.time_text }}</td>
           <td class="is-num">{{ r.at|timeago }}</td>
         </tr>
@@ -180,10 +180,10 @@
       for (var k in attrs) td.dataset[k] = attrs[k];
       out.push(td);
     }
-    mk('tyre-cell', { tyres: JSON.stringify(row.tyres || []), td: JSON.stringify(row.tyre_damage || []), cond: row.conditions_label || '' });
-    mk('spare-cell is-num', { spares: row.spares == null ? '' : String(row.spares) });
-    mk('input-cell', { input: row.input || '', vr: row.vr === true ? '1' : '', assists: row.assists === true ? '1' : '' });
-    mk('cam-cell', { camera: row.camera || '' });
+    mk('tyre-cell dr3-al-center', { tyres: JSON.stringify(row.tyres || []), td: JSON.stringify(row.tyre_damage || []), cond: row.conditions_label || '' });
+    mk('spare-cell is-num dr3-al-center', { spares: row.spares == null ? '' : String(row.spares) });
+    mk('input-cell dr3-al-center', { input: row.input || '', vr: row.vr === true ? '1' : '', assists: row.assists === true ? '1' : '' });
+    mk('cam-cell dr3-al-center', { camera: row.camera || '' });
     return out;
   }
 
