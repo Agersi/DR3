@@ -232,10 +232,18 @@
         if (rows.length < limit) done = true;
       })
       .catch(function () { done = true; })
-      .then(function () { loading = false; });
+      .then(function () { loading = false; fillIfNeeded(); });
+  }
+
+  // Top the box up until it actually scrolls (or the data runs out), so the
+  // load-more trigger is reachable even when the first page of rows does not
+  // overflow the fixed-height container on its own.
+  function fillIfNeeded() {
+    if (!done && !loading && box.scrollHeight <= box.clientHeight + 40) loadMore();
   }
 
   body.querySelectorAll('tr').forEach(applyTuning);
+  fillIfNeeded();
 
   if (box && !done) {
     box.addEventListener('scroll', function () {
