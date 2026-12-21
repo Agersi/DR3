@@ -694,8 +694,8 @@ _VEHICLE_CLASS_LABELS: Dict[VehicleClass, str] = {
     # LO / Hillclimb
     VehicleClass.HILLCLIMB_LEGENDS:   "Hillclimb Legends",
     VehicleClass.HILLCLIMB_UNLIMITED: "Hillclimb Unlimited",
-    VehicleClass.WRC_2010S:           "2010s",
-    VehicleClass.S2000:               "S2000",
+    VehicleClass.WRC_2010S:           "WRC 2010s",
+    VehicleClass.S2000:               "Super 2000",
     VehicleClass.HILLCLIMB_BIG_RIG:   "Hillclimb Big Rig",
     VehicleClass.SUPER_1600:          "Super 1600",
 }
@@ -876,7 +876,6 @@ class Vehicle(IntEnum):
     PEUGEOT_205_T16_PIKES_PEAK     = 601
     AUDI_SPORT_QUATTRO_S1_PIKES_PEAK = 602
     PEUGEOT_405_T16_PIKES_PEAK     = 603
-    TOYOTA_TACOMA                  = 625
     MITSUBISHI_FTO                 = 652
     TOYOTA_CELICA_GT_PIKES_PEAK    = 653
     SUZUKI_ESCUDO_PIKES_PEAK       = 654
@@ -887,6 +886,7 @@ class Vehicle(IntEnum):
     FORD_FIESTA_OMSE_HILLCLIMB_SPECIAL = 623
     RHYS_MILLEN_RACING_PM580       = 624
     DALLENBACH_SPECIAL             = 711
+    TOYOTA_TACOMA                  = 625
 
     # LO — 2010s
     HYUNDAI_I20_WRC_MK_1           = 605
@@ -915,6 +915,10 @@ class Vehicle(IntEnum):
     SUBARU_IMPREZA_WRX_STI_N12     = 626
     PEUGEOT_307_WRC                = 651
     MITSUBISHI_LANCER_EVOLUTION_IX = 712
+    HYUNDAI_I20_R5                 = 741
+    DS_3                           = 742
+    BYD_QIN                        = 743
+    BYD_TAN                        = 744
 
     @property
     def display_name(self) -> str:
@@ -1057,7 +1061,6 @@ _VEHICLE_META: Dict[Vehicle, dict] = {
     Vehicle.PEUGEOT_205_T16_PIKES_PEAK:     {"display_name": "Peugeot 205 T16 Pikes Peak",      "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_20p"},
     Vehicle.AUDI_SPORT_QUATTRO_S1_PIKES_PEAK: {"display_name": "Audi Sport Quattro S1 Pikes Peak","vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,  "abbrev": "lo_aqp"},
     Vehicle.PEUGEOT_405_T16_PIKES_PEAK:     {"display_name": "Peugeot 405 T16 Pikes Peak",      "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_405"},
-    Vehicle.TOYOTA_TACOMA:                  {"display_name": "Toyota Tacoma",                   "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_tac"},
     Vehicle.MITSUBISHI_FTO:                 {"display_name": "Mitsubishi FTO",                  "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_fto"},
     Vehicle.TOYOTA_CELICA_GT_PIKES_PEAK:    {"display_name": "Toyota Celica GT Pikes Peak",     "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_cel"},
     Vehicle.SUZUKI_ESCUDO_PIKES_PEAK:       {"display_name": "Suzuki Escudo Pikes Peak",        "vehicle_class": VehicleClass.HILLCLIMB_LEGENDS,   "abbrev": "lo_esc"},
@@ -1068,6 +1071,7 @@ _VEHICLE_META: Dict[Vehicle, dict] = {
     Vehicle.FORD_FIESTA_OMSE_HILLCLIMB_SPECIAL: {"display_name": "Ford Fiesta OMSE Hillclimb Special", "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_fpp"},
     Vehicle.RHYS_MILLEN_RACING_PM580:       {"display_name": "Rhys Millen Racing PM580",        "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_rmt"},
     Vehicle.DALLENBACH_SPECIAL:             {"display_name": "Dallenbach Special",              "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_dal"},
+    Vehicle.TOYOTA_TACOMA:                  {"display_name": "Toyota Tacoma",                   "vehicle_class": VehicleClass.HILLCLIMB_UNLIMITED, "abbrev": "lo_tac"},
 
     # LO — 2010s
     Vehicle.HYUNDAI_I20_WRC_MK_1:           {"display_name": "Hyundai i20 WRC MK 1",            "vehicle_class": VehicleClass.WRC_2010S,         "abbrev": "lo_i20"},
@@ -1096,6 +1100,10 @@ _VEHICLE_META: Dict[Vehicle, dict] = {
     Vehicle.SUBARU_IMPREZA_WRX_STI_N12:     {"display_name": "Subaru Impreza WRX STI N12",      "vehicle_class": VehicleClass.NR4_R4,             "abbrev": "lo_n12"},
     Vehicle.PEUGEOT_307_WRC:                {"display_name": "Peugeot 307 WRC",                 "vehicle_class": VehicleClass.CC_4WD,            "abbrev": "lo_307"},
     Vehicle.MITSUBISHI_LANCER_EVOLUTION_IX: {"display_name": "Mitsubishi Lancer Evolution IX",  "vehicle_class": VehicleClass.NR4_R4,             "abbrev": "lo_e9r"},
+    Vehicle.HYUNDAI_I20_R5:                 {"display_name": "Hyundai i20 R5",                  "vehicle_class": VehicleClass.R5,               "abbrev": "lo_i25"},
+    Vehicle.DS_3:                           {"display_name": "DS 3",                            "vehicle_class": VehicleClass.RX_SUPERCARS,   "abbrev": "lo_ds3"},
+    Vehicle.BYD_QIN:                        {"display_name": "BYD Qin",                         "vehicle_class": VehicleClass.NR4_R4,          "abbrev": "lo_qin"},
+    Vehicle.BYD_TAN:                        {"display_name": "BYD Tan",                         "vehicle_class": VehicleClass.NR4_R4,          "abbrev": "lo_tan"},
 }
 
 

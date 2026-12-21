@@ -677,7 +677,7 @@
     "625": {
       "file": "cars/lg_tac_00.png",
       "livery_id": "4023",
-      "class_id": "109",
+      "class_id": "110",
       "vehicle_code": "tac",
       "name": "Toyota Tacoma"
     },
@@ -916,13 +916,13 @@
     },
     "111": {
       "code": "rally_wrc_2010s",
-      "name": "2010s",
+      "name": "WRC 2010s",
       "main": "classes/logo_rally_wrc_2010s.png",
       "small": "classes/logo_rally_wrc_2010s_s.png"
     },
     "121": {
       "code": "rally_s2000",
-      "name": "S2000",
+      "name": "Super 2000",
       "main": "classes/logo_rally_s2000.png",
       "small": "classes/logo_rally_s2000_s.png"
     },

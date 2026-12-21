@@ -76,8 +76,9 @@ CAR_CLASSES: dict[str, list[str]] = {
     'R5': [
         'Ford Fiesta R5', 'Volkswagen Polo GTI R5',
         'Citroen C3 R5', 'Skoda Fabia R5', 'Peugeot 208 T16 R5',
+        'Hyundai i20 R5',
     ],
-    'NR4/R4': ['Subaru WRX STI NR4', 'Mitsubishi Lancer Evo X'],
+    'NR4/R4': ['Subaru WRX STI NR4', 'Mitsubishi Lancer Evo X', 'BYD Qin', 'BYD Tan'],
     'H2 (RWD)': ['Porsche 911 SC RS', 'Fiat 131 Abarth Rally', 'Opel Kadett C GT/E'],
     'Rally GT': [
         'Porsche 911 RGT Rally Spec', 'BMW M2 Competition',
@@ -90,19 +91,19 @@ CAR_CLASSES: dict[str, list[str]] = {
     ],
     'Hillclimb Legends': [
         'Peugeot 205 T16 Pikes Peak', 'Audi Sport Quattro S1 Pikes Peak',
-        'Peugeot 405 T16 Pikes Peak', 'Toyota Tacoma', 'Mitsubishi FTO',
+        'Peugeot 405 T16 Pikes Peak', 'Mitsubishi FTO',
         'Toyota Celica GT Pikes Peak', 'Suzuki Escudo Pikes Peak',
     ],
     'Hillclimb Unlimited': [
         'Peugeot 208 T16 Pikes Peak', 'Monster Sport SX4 Hillclimb Special',
         'Ford Fiesta OMSE Hillclimb Special', 'Rhys Millen Racing PM580',
-        'Dallenbach Special',
+        'Dallenbach Special', 'Toyota Tacoma',
     ],
-    '2010s': [
+    'WRC 2010s': [
         'Hyundai i20 WRC MK 1', 'Volkswagen Polo R WRC',
         'Ford Fiesta RS WRC', 'MINI Countryman Rally Edition',
     ],
-    'S2000': ['Peugeot 207 S2000', 'Abarth Grande Punto S2000'],
+    'Super 2000': ['Peugeot 207 S2000', 'Abarth Grande Punto S2000'],
     'Hillclimb Big Rig': ['Freightliner Century Class S/T', 'Kenworth T2000'],
     'Super 1600': [
         'Citroën C2 Super 1600', 'Renault Clio R.S. S1600',
@@ -128,7 +129,7 @@ RX_CAR_CLASSES: dict[str, list[str]] = {
         'Volkswagen Polo R Supercar', 'Audi S1 EKS RX Quattro',
         'Peugeot 208 WRX', 'Renault Megane RS RX',
         'Ford Fiesta Rallycross Mk8', 'Ford Fiesta Rallycross Mk7',
-        'Subaru WRX STI Rallycross',
+        'Subaru WRX STI Rallycross', 'DS 3',
     ],
     'RX Supercars 2019': [
         'Renault Megane R.S. RX', 'Peugeot 208 WRX', 'Audi S1 EKS RX Quattro',
@@ -151,8 +152,8 @@ CAR_CLASS_ORDER: list[str] = [
     '2000cc', 'NR4/R4', 'R2', 'R5', 'Rally GT',
     'RX Super 1600', 'Cross Kart', 'Group B Rallycross', 'RX2',
     'RX Supercars', 'RX Supercars 2019',
-    'Hillclimb Legends', 'Hillclimb Unlimited', '2010s',
-    'S2000', 'Hillclimb Big Rig', 'Super 1600',
+    'Hillclimb Legends', 'Hillclimb Unlimited', 'WRC 2010s',
+    'Super 2000', 'Hillclimb Big Rig', 'Super 1600',
 ]
 
 ALL_CAR_CLASSES: dict[str, list[str]] = {
@@ -184,8 +185,8 @@ CLASS_DRIVETRAINS: dict[str, frozenset[str]] = {
     'RX2': frozenset({'4WD'}),
     'RX Supercars': frozenset({'4WD'}),
     'RX Supercars 2019': frozenset({'4WD'}),
-    '2010s': frozenset({'4WD'}),
-    'S2000': frozenset({'FWD'}),
+    'WRC 2010s': frozenset({'4WD'}),
+    'Super 2000': frozenset({'FWD'}),
     'Super 1600': frozenset({'FWD'}),
 }
 
