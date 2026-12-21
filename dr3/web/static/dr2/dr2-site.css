@@ -260,6 +260,46 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
   background-size: 300px 150px, auto; border-color: transparent;
 }
 
+/* clubs page — create-club panel, filter tiles, card action buttons */
+.dr3-panel { box-sizing: border-box; background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10); padding: calc(20 * var(--px)) calc(24 * var(--px)); margin-top: calc(28 * var(--px)); }
+.dr3-createclub summary { cursor: pointer; list-style: none; font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display); color: var(--w-100); letter-spacing: .02em; }
+.dr3-createclub summary::-webkit-details-marker { display: none; }
+.dr3-createclub summary::before { content: '+'; color: var(--dr2-red); margin-right: calc(10 * var(--px)); }
+.dr3-createclub[open] summary::before { content: '–'; }
+.dr3-createclub form { margin-top: calc(24 * var(--px)); display: grid; gap: calc(18 * var(--px)); max-width: calc(680 * var(--px)); }
+.dr3-createclub label { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-60); text-transform: uppercase; letter-spacing: .05em; }
+.dr3-createclub input, .dr3-createclub textarea, .dr3-createclub select { box-sizing: border-box; width: 100%; padding: calc(14 * var(--px)) calc(16 * var(--px)); background: var(--k-40); color: var(--w-100); border: max(1px, calc(2 * var(--px))) solid var(--w-30); font: 400 var(--fs-body)/1.2 var(--font-body); outline: none; }
+.dr3-createclub input:focus-visible, .dr3-createclub textarea:focus-visible, .dr3-createclub select:focus-visible { background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent; color: var(--dr2-ink); }
+
+.dr3-filters { margin-top: calc(28 * var(--px)); }
+.dr3-filter-form { display: grid; gap: calc(18 * var(--px)); }
+.dr3-search { box-sizing: border-box; width: 100%; padding: calc(14 * var(--px)) calc(16 * var(--px)); background: var(--k-40); color: var(--w-100); border: max(1px, calc(2 * var(--px))) solid var(--w-30); font: 400 var(--fs-body)/1.2 var(--font-body); outline: none; }
+.dr3-search::placeholder { color: var(--w-40); }
+.dr3-search:focus-visible { background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent; color: var(--dr2-ink); }
+
+.dr3-tiles { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); }
+.dr3-tile { position: relative; box-sizing: border-box; cursor: pointer; display: grid; gap: calc(4 * var(--px)); padding: calc(10 * var(--px)) calc(16 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-tile input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
+.dr3-tile__title { font: italic var(--fw-display) calc(20 * var(--px))/1 var(--font-display); color: var(--w-60); letter-spacing: .04em; text-transform: uppercase; }
+.dr3-tile__state { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); }
+.dr3-tile.is-active { border-color: transparent; background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; }
+.dr3-tile.is-active .dr3-tile__title, .dr3-tile.is-active .dr3-tile__state { color: var(--dr2-ink); }
+
+.dr3-results-head { font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display); color: var(--w-100); margin: calc(34 * var(--px)) 0 0; }
+.dr3-empty { color: var(--w-50); margin-top: calc(24 * var(--px)); font: 400 var(--fs-body)/1.4 var(--font-body); }
+
+/* club card membership tint (member = green title, logged-in non-member = dimmed) */
+.dr3-card.club-card.in .dr3-card__title { color: var(--dr2-green-deep); }
+.dr3-card.club-card.out { opacity: .82; }
+.dr3-title-link { color: inherit; text-decoration: none; }
+.dr3-title-link:hover { color: var(--dr2-red); }
+.dr3-card__action { display: inline; margin: 0; }
+
+/* small card action buttons (join / leave) */
+.dr3-card__btn { cursor: pointer; padding: calc(7 * var(--px)) calc(14 * var(--px)); font: italic var(--fw-display) calc(18 * var(--px))/1 var(--font-display); text-transform: uppercase; letter-spacing: .05em; color: var(--w-100); background: none; border: max(1px, calc(2 * var(--px))) solid var(--w-30); }
+.dr3-card__btn:hover { color: var(--dr2-ink); background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent; }
+.dr3-card__btn--danger { color: var(--dr2-red); border-color: rgba(255, 0, 57, .5); }
+
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {
   .dr2-topbar, .dr2-main, .dr2-footer { padding-left: calc(24 * var(--px)); padding-right: calc(24 * var(--px)); }

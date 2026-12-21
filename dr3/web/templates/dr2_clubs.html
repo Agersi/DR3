@@ -4,31 +4,172 @@
 <p class="dr2-breadcrumb">Clubs</p>
 <div class="dr2-header">Clubs</div>
 
-<div class="lb-head">
-  <div class="dr2-info">
-    <div class="dr2-info__item"><span class="dr2-info__label">Clubs</span><span class="dr2-info__value">{{ total }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Join policy</span><span class="dr2-info__value">Open &amp; approval</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Mode</span><span class="dr2-info__value">Multi &amp; season</span></div>
-  </div>
-  <a class="dr2-btn" href="#">Create a club</a>
-</div>
+{% if logged_in %}
+<details class="dr3-panel dr3-createclub">
+  <summary>Create a club</summary>
+  <form method="post" action="{{ url_for('clubs.create_club') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="pc_name">Name</label>
+    <input id="pc_name" name="name" maxlength="40" required placeholder="e.g. Gravel Gods">
+    <label for="pc_desc">Description</label>
+    <textarea id="pc_desc" name="description" rows="3" placeholder="What is this club about?"></textarea>
+    <label for="pc_vis">Visibility</label>
+    <select id="pc_vis" name="visibility">
+      <option value="public">Public — anyone can find and view the club</option>
+      <option value="private">Private — only members, admins and invited users can see it</option>
+    </select>
+    <label for="pc_policy">Join policy</label>
+    <select id="pc_policy" name="join_policy">
+      <option value="open">Open — anyone can join immediately</option>
+      <option value="approval">Approval — members must request to join and be approved</option>
+    </select>
+    <div class="dr3-form__actions"><button type="submit" class="dr2-btn">Create club</button></div>
+  </form>
+</details>
+{% endif %}
 
-<div class="dr3-filterbar">
-  <a class="dr3-toggle{% if not active %} is-active{% endif %}" href="{{ url_for('preview.clubs') }}">All clubs</a>
-  <a class="dr3-toggle{% if active %} is-active{% endif %}" href="{{ url_for('preview.clubs', active='1') }}">Active only</a>
-</div>
-
-<div class="dr3-grid">
-  {% for c in clubs %}
-  <a class="dr3-card" href="{{ url_for('preview.club') }}">
-    <div class="dr3-card__title">{{ c.name }}</div>
-    <p class="dr3-card__desc">{{ c.tagline }}</p>
-    <div class="dr3-card__meta">
-      <span class="dr2-badge dr2-badge--ghost">by {{ c.owner }}</span>
-      <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
-      <span class="dr2-badge dr2-badge--ghost">{{ c.status }}</span>
+<div class="dr3-panel dr3-filters">
+  <form method="get" action="{{ url_for('preview.clubs') }}" class="dr3-filter-form">
+    <input type="search" name="q" class="dr3-search" value="{{ query or '' }}" placeholder="Search clubs by name or description">
+    <div class="dr3-tiles">
+      <label class="dr3-tile dr3-tile--active{% if active %} is-active{% endif %}">
+        <input type="checkbox" name="active" value="1"{% if active %} checked{% endif %}>
+        <span class="dr3-tile__title">Active clubs</span>
+        <span class="dr3-tile__state">{{ 'On' if active else 'Off' }}</span>
+      </label>
+      {% for t in tiles %}
+      <label class="dr3-tile dr3-tile--cycle{% if t.value %} is-active{% endif %}" data-states="{{ t.states|join(',') }}" data-labels="{{ t.labels|join(',') }}">
+        <input type="checkbox"{% if t.value %} checked{% endif %}>
+        <input type="hidden" name="{{ t.name }}" value="{{ t.value }}">
+        <span class="dr3-tile__title">{{ t.title }}</span>
+        <span class="dr3-tile__state">{{ t.labels[t.states.index(t.value)] }}</span>
+      </label>
+      {% endfor %}
     </div>
-  </a>
-  {% endfor %}
+  </form>
 </div>
+
+<div id="club-results">
+  <h2 class="dr3-results-head">{% if query %}Results for “{{ query }}”{% else %}All clubs{% endif %}</h2>
+  {% if clubs %}
+  <div class="dr3-grid">
+    {% for c in clubs %}
+    {%- set info = event_by_club.get(c.id) -%}
+    {%- set role = roles.get(c.id) -%}
+    {%- set tint = 'in' if role else ('out' if logged_in else '') -%}
+    <div class="dr3-card club-card{{ ' ' + tint if tint }}">
+      <h3 class="dr3-card__title"><a class="dr3-title-link" href="{{ url_for('preview.club') }}">{{ c.name }}</a></h3>
+      {% if c.owner_name %}<span class="dr2-badge dr2-badge--ghost">Owner: {{ c.owner_name }}</span>{% endif %}
+      <p class="dr3-card__desc">{{ c.description or 'No description yet.' }}</p>
+      <div class="dr3-card__meta">
+        <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
+        {% if logged_in and not role %}
+        <form method="post" action="{{ url_for('clubs.join_club', club_id=c.id) }}" class="dr3-card__action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
+          <button type="submit" class="dr3-card__btn">{{ 'Request to join' if c.join_policy == 'approval' else 'Join' }}</button>
+        </form>
+        {% elif logged_in and role and role != 'owner' %}
+        <form method="post" action="{{ url_for('clubs.leave_club', club_id=c.id) }}" class="dr3-card__action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
+          <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Leave</button>
+        </form>
+        {% endif %}
+        {% if info %}
+        {% if info.live %}
+        <span class="dr2-badge dr2-badge--green">Live — ends in {{ info.end | countdown }}</span>
+        {% else %}
+        <span class="dr2-badge dr2-badge--ghost">Starts in {{ info.event['start_time'] | countdown }}</span>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="dr3-empty">No clubs found.</p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var KEY = 'dr3-clubs-scroll';
+  var results = document.getElementById('club-results');
+  var form = document.querySelector('form.dr3-filter-form');
+  if (!results || !form) return;
+
+  // Full-page reloads (Join/Leave redirects, old browsers): keep position.
+  function saveScroll() { sessionStorage.setItem(KEY, String(window.scrollY)); }
+  document.addEventListener('submit', saveScroll);
+  document.addEventListener('change', saveScroll);
+  window.addEventListener('load', function () {
+    var y = sessionStorage.getItem(KEY);
+    if (y === null) return;
+    sessionStorage.removeItem(KEY);
+    window.scrollTo(0, parseInt(y, 10));
+  });
+
+  // Filter changes: swap only the results section, no page reload.
+  var seq = 0;
+  function applyForm(push) {
+    var my = ++seq;
+    var parts = [];
+    for (var pair of new FormData(form).entries()) {
+      if (pair[1] !== '') parts.push(pair[0] + '=' + encodeURIComponent(pair[1]));
+    }
+    var url = form.action + (parts.length ? '?' + parts.join('&') : '');
+    history[push ? 'pushState' : 'replaceState'](null, '', url);
+    fetch(url).then(function (res) { return res.text(); }).then(function (text) {
+      if (my !== seq) return;
+      var next = new DOMParser().parseFromString(text, 'text/html').getElementById('club-results');
+      if (next) { results.replaceWith(next); results = next; }
+    });
+  }
+
+  // Active checkbox: native toggle, apply immediately; label flips with state.
+  var activeTile = document.querySelector('.dr3-tile--active');
+  form.addEventListener('change', function () {
+    if (activeTile) {
+      var box = activeTile.querySelector('input[type="checkbox"]');
+      activeTile.classList.toggle('is-active', box.checked);
+      activeTile.querySelector('.dr3-tile__state').textContent = box.checked ? 'On' : 'Off';
+    }
+    applyForm(true);
+  });
+
+  // Cycling filter tiles: each click advances Any -> ... -> Any.
+  document.querySelectorAll('.dr3-tile--cycle').forEach(function (tile) {
+    var box = tile.querySelector('input[type="checkbox"]');
+    var hidden = tile.querySelector('input[type="hidden"]');
+    var stateEl = tile.querySelector('.dr3-tile__state');
+    var states = tile.dataset.states.split(',');
+    var labels = tile.dataset.labels.split(',');
+    tile.addEventListener('click', function (e) {
+      e.preventDefault();
+      var idx = (states.indexOf(hidden.value) + 1) % states.length;
+      hidden.value = states[idx];
+      box.checked = idx > 0;
+      stateEl.textContent = labels[idx];
+      tile.classList.toggle('is-active', idx > 0);
+      applyForm(true);
+    });
+  });
+
+  // Search box: live search while typing, debounced, no history spam.
+  var timer = null;
+  var search = form.querySelector('input[name="q"]');
+  if (search) {
+    search.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { applyForm(false); }, 300);
+    });
+  }
+
+  // Enter in the search box.
+  form.addEventListener('submit', function (e) { e.preventDefault(); applyForm(false); });
+})();
+</script>
 {% endblock %}

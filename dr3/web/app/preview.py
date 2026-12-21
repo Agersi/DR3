@@ -104,43 +104,139 @@ def _round_rows():
 
 # ── Real-data builders (each returns None when there is nothing public) ────
 
-def _public_clubs(now, active_only=False):
-    """Public clubs (visible to a logged-out visitor), live-first then newest."""
+def _preview_clubs_context(now):
+    """Faithful data context for the DR2 club list — mirrors the live
+    ``clubs_list`` view: search, soonest-ending-championship ordering, the five
+    cycling filter tiles and per-club membership roles. Returns None when there
+    are no visible clubs so the route can fall back to sample fixtures."""
     try:
-        from .models import Club
-        from .clubs import club_is_visible_to, club_join_policy
-        from .events import get_all_events, event_is_active, event_is_upcoming
-    except Exception:
-        return None
-    try:
-        active_ids = {e.get('club_id') for e in get_all_events()
-                      if e.get('club_id') and (event_is_active(e, now) or event_is_upcoming(e, now))}
-        clubs = [c for c in Club.query.all() if club_is_visible_to(c, None)]
+        from datetime import datetime
 
-        def sort_key(c):
-            live = 0 if c.id in active_ids else 1
-            created = c.created_at.timestamp() if c.created_at else 0
-            return (live, -created)
-        clubs.sort(key=sort_key)
-        if active_only:
-            clubs = [c for c in clubs if c.id in active_ids]
-        out = []
-        for c in clubs:
-            desc = ' '.join((c.description or '').split())
-            tagline = desc[:90] + ('…' if len(desc) > 90 else '') \
-                or 'Community rally club.'
-            owner = (c.owner.display_name if c.owner and c.owner.display_name
-                     else (c.owner.username if c.owner else '—'))
-            out.append({
-                'name': c.name,
-                'tagline': tagline,
-                'owner': owner,
-                'members': sum(1 for m in c.members if m.user is not None),
-                'status': club_join_policy(c),
-            })
-        return out or None
+        from .db import db
+        from .models import Club, User
+        from .clubs import club_is_visible_to, club_join_policy, club_role
+        from .results_view import event_profile
+        from .tables import DRIVETRAIN_OPTIONS
+        from .pages.clubs import _club_event_maps, _onoff
     except Exception:
         return None
+    try:
+        user = db.session.get(User, session.get('user_id')) if session.get('user_id') else None
+    except Exception:
+        user = None
+
+    all_clubs = [c for c in Club.query.all() if club_is_visible_to(c, user)]
+    if not all_clubs:
+        return None
+
+    query = (request.args.get('q') or '').strip()
+    if query:
+        q = query.lower()
+        all_clubs = [c for c in all_clubs
+                     if q in c.name.lower() or q in (c.description or '').lower()]
+
+    event_by_club = _club_event_maps(all_clubs, now)
+
+    def sort_key(c):
+        created = c.created_at.timestamp() if c.created_at else 0.0
+        info = event_by_club.get(c.id)
+        if info is None:
+            return (1, 0.0, -created)
+        try:
+            end_ts = datetime.fromisoformat(info['end']).timestamp()
+        except (TypeError, ValueError):
+            end_ts = float('inf')
+        return (0, end_ts, -created)
+
+    all_clubs.sort(key=sort_key)
+
+    args = request.args
+    f_active = args.get('active') == '1'
+    f_hardcore = _onoff(args.get('hardcore'))
+    f_cameras = _onoff(args.get('cameras'))
+    f_assists = _onoff(args.get('assists'))
+    f_drive = (args.get('drivetrain') or '').strip().upper()
+    f_mode = (args.get('mode') or '').strip().lower()
+    if f_drive not in DRIVETRAIN_OPTIONS:
+        f_drive = ''
+    if f_mode not in ('season', 'multi'):
+        f_mode = ''
+
+    tiles = [
+        {'name': 'hardcore', 'title': 'Hardcore damage',
+         'states': ['', 'on', 'off'], 'labels': ['Any', 'On', 'Off'],
+         'value': '' if f_hardcore is None else ('on' if f_hardcore else 'off')},
+        {'name': 'cameras', 'title': 'External cameras allowed',
+         'states': ['', 'on', 'off'], 'labels': ['Any', 'On', 'Off'],
+         'value': '' if f_cameras is None else ('on' if f_cameras else 'off')},
+        {'name': 'assists', 'title': 'Assists allowed',
+         'states': ['', 'on', 'off'], 'labels': ['Any', 'On', 'Off'],
+         'value': '' if f_assists is None else ('on' if f_assists else 'off')},
+        {'name': 'drivetrain', 'title': 'Drivetrain used',
+         'states': ['', '4wd', 'fwd', 'rwd'], 'labels': ['Any', '4WD', 'FWD', 'RWD'],
+         'value': f_drive.lower()},
+        {'name': 'mode', 'title': 'Championship mode',
+         'states': ['', 'season', 'multi'],
+         'labels': ['Any', 'Rally Season', 'Multi-Location'],
+         'value': f_mode},
+    ]
+
+    profiles = {}
+    for c in all_clubs:
+        info = event_by_club.get(c.id)
+        profiles[c.id] = event_profile(info['event'], now) if info else None
+
+    def passes(c):
+        info = event_by_club.get(c.id)
+        prof = profiles[c.id]
+        if f_active and (info is None or not info['live']):
+            return False
+        if (f_hardcore is None and f_cameras is None and f_assists is None
+                and not f_drive and not f_mode):
+            return True
+        if prof is None:
+            return False
+        if f_hardcore is not None and prof['hardcore_damage'] != f_hardcore:
+            return False
+        if f_cameras is not None and prof['external_cameras'] != f_cameras:
+            return False
+        if f_assists is not None and prof['allow_assists'] != f_assists:
+            return False
+        if f_drive and f_drive not in prof['drivetrains']:
+            return False
+        if f_mode and prof['mode'] != f_mode:
+            return False
+        return True
+
+    shown = [c for c in all_clubs if passes(c)]
+
+    roles = {}
+    if user is not None:
+        uname = user.username
+        for c in shown:
+            roles[c.id] = club_role(c, uname)
+
+    clubs_out = []
+    for c in shown:
+        owner_name = (c.owner.display_name or c.owner.username) if c.owner is not None else ''
+        clubs_out.append({
+            'id': c.id,
+            'name': c.name,
+            'description': c.description or '',
+            'owner_name': owner_name,
+            'members': sum(1 for m in c.members if m.user is not None),
+            'join_policy': club_join_policy(c),
+        })
+
+    return {
+        'clubs': clubs_out,
+        'query': query,
+        'logged_in': user is not None,
+        'event_by_club': event_by_club,
+        'active': f_active,
+        'tiles': tiles,
+        'roles': roles,
+    }
 
 
 def _fallback_stats():
@@ -728,13 +824,28 @@ def register():
 @preview_bp.get('/preview/clubs')
 def clubs():
     now = _now()
-    active_only = request.args.get('active') == '1'
-    real = _public_clubs(now, active_only)
-    if real is None and not active_only:
-        real = _CLUBS
-    elif real is None:
-        real = []
-    return render_template('dr2_clubs.html', clubs=real, total=len(real), active=active_only)
+    ctx = _preview_clubs_context(now)
+    if ctx is None:
+        # Empty local DB — fall back to sample fixtures so the preview renders.
+        active_only = request.args.get('active') == '1'
+        query = (request.args.get('q') or '').strip()
+        base = _CLUBS
+        if query:
+            ql = query.lower()
+            base = [c for c in base
+                    if ql in c['name'].lower()
+                    or ql in (c.get('tagline') or '').lower()]
+        clubs_out = [] if active_only else [
+            {'id': 'sample', 'name': c['name'],
+             'description': c.get('tagline') or '',
+             'owner_name': c.get('owner') or '',
+             'members': c['members'], 'join_policy': 'open'}
+            for c in base
+        ]
+        ctx = {'clubs': clubs_out, 'query': query,
+               'logged_in': bool(session.get('user_id')),
+               'event_by_club': {}, 'active': active_only, 'tiles': [], 'roles': {}}
+    return render_template('dr2_clubs.html', **ctx)
 
 
 @preview_bp.get('/preview/club')
