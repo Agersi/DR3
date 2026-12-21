@@ -2747,6 +2747,11 @@ def main() -> int:
     # /leaderboard (times mode). The board keeps one row per driver+car+model,
     # so an unfiltered board shows every model's best; the Physics column
     # appears only when the displayed rows span more than one.
+    _timeago_re = re.compile(r'\d+(?:mo|d|h|m) ago|just now')
+
+    def _no_timeago(page: str) -> str:
+        return _timeago_re.sub('TIMEAGO', page)
+
     lb_phy = client.get('/leaderboard?stage=580').get_data(as_text=True)
     check('site lb physics: unfiltered board keeps every model row + shows the column',
           '<th class="phy-col">Physics</th>' in lb_phy
@@ -2765,7 +2770,7 @@ def main() -> int:
           '2:30.000' in lb_phy_e and '3:15.000' not in lb_phy_e, '')
     lb_phy_b = client.get('/leaderboard?stage=580&physics=bogus').get_data(as_text=True)
     check('site lb physics: unknown model dropped (board identical to unfiltered)',
-          lb_phy_b == lb_phy, '')
+          _no_timeago(lb_phy_b) == _no_timeago(lb_phy), '')
     lb_phy_d = client.get('/leaderboard?mode=distance&physics=orig').get_data(as_text=True)
     check('site lb physics: distance mode ignores the filter + hides the select',
           '<th class="phy-col">' not in lb_phy_d and 'id="lb-phy-label"' in lb_phy_d, '')
