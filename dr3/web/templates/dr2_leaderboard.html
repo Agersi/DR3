@@ -174,7 +174,7 @@
       {% for r in rows %}
       <tr class="board-row">
         <td class="is-pos">{{ r.pos }}</td>
-        <td>{{ flag_img(r.flag_url) }}{{ r.display_name }}</td>
+        <td>{{ flag_img(r.flag_url) }}<a href="{{ url_for('pages.profile', username=r.username) }}">{{ r.display_name }}</a></td>
         <td>{% set cthumb = r.class_thumb_url %}{% if cthumb %}<img class="class-thumb" src="{{ cthumb }}" alt="" loading="lazy" data-tip="{{ r.car_class }}"> {% endif %}{% if r.car_url %}<a href="{{ r.car_url }}">{{ r.car_name }}</a>{% else %}{{ r.car_name }}{% endif %}</td>
         <td class="is-num dr3-al-right">{% if r.degrad_text %}{{ r.degrad_text }}{% else %}<span class="ink">—</span>{% endif %}</td>
         <td class="tyre-cell dr3-al-center" data-tyres="{{ r.tyres|tojson }}" data-td="{{ r.tyre_damage|tojson|forceescape }}" data-cond="{{ r.conditions_label or '' }}" data-at="{{ r.at_text or '' }}"></td>
@@ -203,7 +203,7 @@
       {% for r in rows %}
       <tr class="board-row">
         <td class="is-pos">{{ r.pos }}</td>
-        <td>{{ flag_img(r.flag_url) }}{{ r.display_name }}</td>
+        <td>{{ flag_img(r.flag_url) }}<a href="{{ url_for('pages.profile', username=r.username) }}">{{ r.display_name }}</a></td>
         <td class="is-num">{{ r.stages }}</td>
         <td class="is-num">{{ r.km_text }} km</td>
       </tr>

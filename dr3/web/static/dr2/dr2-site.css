@@ -367,8 +367,8 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-chip--accent { border-color: rgba(255, 0, 57, .5); }
 .dr3-chip--accent b { color: var(--dr2-red); }
 
-.dr3-times .class-thumb { height: calc(16 * var(--px)); width: auto; vertical-align: -0.15em; margin-right: calc(8 * var(--px)); opacity: .9; }
-.dr3-times td a { color: var(--w-100); text-decoration: none; }
+.dr3-times .class-thumb { height: calc(45 * var(--px)); width: auto; vertical-align: -0.15em; margin-right: calc(2 * var(--px)); opacity: 1; }
+.dr3-times td a { color: var(--w-100); text-decoration: none; vertical-align: 0.25em; }
 .dr3-times td a:hover { color: var(--dr2-red); }
 .dr3-times .dash-tip { display: inline-block; width: calc(14 * var(--px)); cursor: help; color: var(--w-60); font-style: normal; }
 .dr3-times td.split-best { color: var(--dr2-green-deep); font-weight: 600; }
