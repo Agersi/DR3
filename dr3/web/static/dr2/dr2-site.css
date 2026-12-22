@@ -289,8 +289,8 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-tiles { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); }
 .dr3-tile { position: relative; box-sizing: border-box; cursor: pointer; display: grid; gap: calc(4 * var(--px)); padding: calc(10 * var(--px)) calc(16 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); flex: 1 1 calc(175 * var(--px)); }
 .dr3-tile input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
-.dr3-tile__title { font: italic var(--fw-display) calc(20 * var(--px))/1 var(--font-display); color: var(--w-60); letter-spacing: .04em; text-transform: uppercase; }
-.dr3-tile__state { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); }
+.dr3-tile__title { font: italic var(--fw-display) calc(20 * var(--px))/1 var(--font-display); color: var(--w-60); letter-spacing: .004em; text-transform: uppercase; font-size: 1.1rem; display: inline-flex; align-items: center; }
+.dr3-tile__state { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); display: inline-flex; align-items: center; }
 .dr3-tile.is-active { border-color: transparent; background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; }
 .dr3-tile.is-active .dr3-tile__title, .dr3-tile.is-active .dr3-tile__state { color: var(--dr2-ink); }
 
