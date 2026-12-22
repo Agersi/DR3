@@ -2917,6 +2917,13 @@ def main() -> int:
     def _no_timeago(page: str) -> str:
         return _timeago_re.sub('TIMEAGO', page)
 
+    _lb_board_re = re.compile(
+        r'<table class="board" id="lb-board-table">.*?</table>', re.S)
+
+    def _lb_board(page: str) -> str:
+        m = _lb_board_re.search(page)
+        return _no_timeago(m.group(0)) if m else 'MISSING-BOARD-TABLE'
+
     lb_phy = client.get('/leaderboard?stage=580').get_data(as_text=True)
     check('site lb physics: unfiltered board keeps every model row + shows the column',
           '<th class="phy-col">Physics</th>' in lb_phy
@@ -2934,8 +2941,10 @@ def main() -> int:
     check('site lb physics: epm filter keeps only the epm row (2:30.000)',
           '2:30.000' in lb_phy_e and '3:15.000' not in lb_phy_e, '')
     lb_phy_b = client.get('/leaderboard?stage=580&physics=bogus').get_data(as_text=True)
+    lb_board_u = _lb_board(lb_phy)
+    lb_board_b = _lb_board(lb_phy_b)
     check('site lb physics: unknown model dropped (board identical to unfiltered)',
-          _no_timeago(lb_phy_b) == _no_timeago(lb_phy), '')
+          lb_board_u != 'MISSING-BOARD-TABLE' and lb_board_b == lb_board_u, '')
     lb_phy_d = client.get('/leaderboard?mode=distance&physics=orig').get_data(as_text=True)
     check('site lb physics: distance mode ignores the filter + hides the select',
           '<th class="phy-col">' not in lb_phy_d and 'id="lb-phy-label"' in lb_phy_d, '')
