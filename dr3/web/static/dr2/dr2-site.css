@@ -196,6 +196,30 @@ a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 .dr3-auth__alt a, .dr3-note a { color: var(--w-100); text-decoration: none; }
 .dr3-auth__alt a:hover, .dr3-note a:hover { color: var(--dr2-red); }
 
+/* account page (profile/password/token forms) */
+.dr3-account-form { margin-top: calc(24 * var(--px)); max-width: calc(820 * var(--px)); }
+.dr3-field textarea {
+  box-sizing: border-box; width: 100%;
+  padding: calc(16 * var(--px)) calc(20 * var(--px));
+  background: var(--k-40); color: var(--w-100);
+  border: max(1px, calc(2 * var(--px))) solid var(--w-30);
+  font: 400 var(--fs-body)/1.35 var(--font-body); outline: none; resize: vertical;
+}
+.dr3-field textarea:focus-visible {
+  background: var(--dr2-dirt), #F2F2F2;
+  background-size: 300px 150px, auto;
+  border-color: transparent; color: var(--dr2-ink);
+}
+.dr3-checks { display: grid; gap: calc(10 * var(--px)); }
+.dr3-check {
+  display: flex; align-items: center; gap: calc(12 * var(--px));
+  font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-80); cursor: pointer;
+}
+.dr3-check input[type="checkbox"] { width: calc(24 * var(--px)); height: calc(24 * var(--px)); accent-color: var(--dr2-red); }
+.dr3-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(16 * var(--px)); margin-top: calc(20 * var(--px)); }
+.dr3-account-actions form { display: inline; margin: 0; }
+.dr3-account-actions .dr3-card__btn { min-width: calc(200 * var(--px)); text-align: center; }
+
 /* linked stat tiles + terminal subtext */
 a.dr3-stat { display: block; text-decoration: none; color: inherit; }
 a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }

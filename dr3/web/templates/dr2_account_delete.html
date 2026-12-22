@@ -1,0 +1,32 @@
+{% extends "dr2_base.html" %}
+{% block title %}Delete account · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Account / Delete</p>
+
+<div class="dr2-header">Delete account</div>
+<p class="dr3-prose">This permanently removes <strong>@{{ user.username }}</strong>, including club memberships, results, time trials and game tokens. This cannot be undone.</p>
+
+<section class="dr3-card">
+  <h2 class="dr3-card__title">What will be removed</h2>
+  <div class="dr3-note">Clubs owned: {{ owned_clubs | map(attribute='name') | join(', ') if owned_clubs else 'None' }}</div>
+  <div class="dr3-note">Other club memberships: {{ other_clubs | length }}</div>
+  <div class="dr3-note">Results: {{ result_count }}</div>
+  <div class="dr3-note">Active game tokens: {{ token_count }}</div>
+</section>
+
+{% if owned_clubs %}
+<section class="dr3-card">
+  <h2 class="dr3-card__title">Cannot delete yet</h2>
+  <p class="dr3-note">You still own clubs — delete those clubs first, then return here.</p>
+  <div class="dr3-account-actions">
+    <a class="dr3-card__btn" href="{{ url_for('preview.account') }}">Back to account</a>
+  </div>
+</section>
+{% else %}
+<form method="post" onsubmit="return confirm('Permanently delete this DR3 account?');" class="dr3-account-actions">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Delete my account</button>
+  <a class="dr3-card__btn" href="{{ url_for('preview.account') }}">Cancel</a>
+</form>
+{% endif %}
+{% endblock %}

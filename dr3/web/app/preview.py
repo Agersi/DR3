@@ -6,8 +6,10 @@ intentionally non-indexable (not in ``INDEXABLE_ENDPOINTS``). Where a page has
 public data in the database it shows that real content (clubs, events, boards,
 driver stats); on an empty local DB each section falls back to clearly-sample
 fixtures so the preview still renders. See ``docs/notes/redesign_plan.md``."""
+from functools import wraps
+
 from flask import (
-    Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
+    Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
     request, session, url_for,
 )
 
@@ -1723,20 +1725,237 @@ def profile(username):
         'dr2_profile.html', target=user, stats=_profile_stats(user))
 
 
-@preview_bp.get('/preview/account')
-def account():
-    # Account page is inherently private — keep it fully sample/synthetic.
-    return render_template(
-        'dr2_account.html',
-        username='Agersi',
-        display_name='Agersi',
-        token=_TOKEN,
-        stats=[
-            {'value': '214', 'label': 'Stages driven'},
-            {'value': '2,860 km', 'label': 'Distance via DR3'},
-            {'value': '2', 'label': 'Clubs'},
-            {'value': '96', 'label': 'Sessions'},
+def _preview_current_user():
+    from .db import db
+    from .models import User
+
+    uid = session.get('user_id')
+    if not uid:
+        return None
+    user = db.session.get(User, uid)
+    if user is None:
+        session.clear()
+    return user
+
+
+def _preview_login_required(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        user = _preview_current_user()
+        if user is None:
+            return redirect(url_for('preview.login', next=request.script_root + request.path))
+        g.preview_user = user
+        return f(*args, **kwargs)
+    return wrapper
+
+
+def _account_context(user):
+    from .models import ClubMember, Notification
+    from ..scoring import VEHICLES
+    from .pages.views import _profile_stats, _vehicle_class_groups
+    from .clubs import club_role
+    from dr2server.game_data import Location
+
+    active_token = next((t for t in user.tokens if t.revoked_at is None), None)
+    stats = _profile_stats(user)
+    stat_tiles = [
+        {'value': f"{stats.get('runs', 0):,}", 'label': 'Stages driven'},
+        {'value': f"{stats.get('distance_km', 0):,.1f} km", 'label': 'Distance via DR3'},
+        {'value': f"{stats.get('pct_completed', 0)}%", 'label': 'Stages completed'},
+        {'value': f"{stats.get('sessions', 0):,}", 'label': 'Sessions'},
+    ]
+    clubs = []
+    for m in ClubMember.query.filter_by(user_id=user.id).all():
+        if m.club is None:
+            continue
+        role = club_role(m.club, user.username) or 'member'
+        clubs.append({
+            'name': m.club.name,
+            'role': role.capitalize(),
+            'url': url_for('preview.club', club_id=m.club.id),
+        })
+    vehicle_ids = set(VEHICLES)
+    locations = sorted(Location, key=lambda loc: loc.display_name.lower())
+    location_ids = {int(loc) for loc in locations}
+    return {
+        'user': user,
+        'verified': user.email_verified,
+        'token': active_token.token if active_token else '',
+        'masked_token': (active_token.token[:4] + '•' * 20) if active_token else '',
+        'unread': Notification.query.filter_by(user_id=user.id, read=False).count(),
+        'stat_tiles': stat_tiles,
+        'clubs': clubs,
+        'vehicle_ids': vehicle_ids,
+        'car_groups': _vehicle_class_groups(),
+        'location_ids': location_ids,
+        'location_groups': [
+            ('Rally', [loc for loc in locations if loc.discipline != 'rallycross']),
+            ('RX', [loc for loc in locations if loc.discipline == 'rallycross']),
         ],
+    }
+
+
+@preview_bp.route('/preview/account', methods=['GET', 'POST'])
+@_preview_login_required
+def account():
+    from .db import db
+    from .models import utcnow
+    from .auth import (
+        PBKDF2_ITERATIONS, check_password, hash_password, issue_game_token,
+        revoke_game_tokens, send_email,
+    )
+
+    user = g.preview_user
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'profile':
+            user.display_name = (request.form.get('display_name') or '').strip() or user.username
+            user.country = (request.form.get('country') or '').strip()
+            user.bio = (request.form.get('bio') or '').strip()
+
+            def _opt_id(key: str):
+                raw = (request.form.get(key) or '').strip()
+                try:
+                    return int(raw) if raw else None
+                except ValueError:
+                    return None
+
+            user.favorite_car_id = _opt_id('favorite_car_id')
+            user.favorite_location_id = _opt_id('favorite_location_id')
+            user.show_device_name = request.form.get('show_device_name') == 'on'
+            user.show_days_played = request.form.get('show_days_played') == 'on'
+            user.show_seconds_played = request.form.get('show_seconds_played') == 'on'
+            user.show_sessions = request.form.get('show_sessions') == 'on'
+            db.session.commit()
+            flash('Profile updated.', 'success')
+            if request.form.get('view_profile'):
+                return redirect(url_for('preview.profile', username=user.username))
+        elif action == 'password':
+            current = request.form.get('current') or ''
+            new = request.form.get('new') or ''
+            if not check_password(current, user):
+                flash('Current password is incorrect.', 'error')
+            elif len(new) < 8:
+                flash('New password must be at least 8 characters.', 'error')
+            else:
+                import secrets as _s
+
+                salt = _s.token_bytes(16)
+                user.salt = salt.hex()
+                user.password_hash = hash_password(new, salt.hex())
+                user.password_iterations = PBKDF2_ITERATIONS
+                revoke_game_tokens(user)
+                issue_game_token(user)
+                db.session.commit()
+                session.clear()
+                session['user_id'] = user.id
+                flash('Password changed. Your game token was reset — copy the new one below.', 'success')
+        elif action == 'resend':
+            if not user.email_verified:
+                import secrets as _s
+
+                from .pages.views import _verify_link
+
+                user.verify_token = _s.token_urlsafe(32)
+                user.verify_token_created_at = utcnow()
+                db.session.commit()
+                send_email(
+                    user.email,
+                    'Verify your DR3 account',
+                    f"Confirm your email to activate your account:\n\n{_verify_link(user)}\n",
+                )
+                flash('Verification email sent.', 'info')
+        elif action in {'token_revoke', 'token_replace', 'token_generate'}:
+            revoke_game_tokens(user)
+            if action == 'token_revoke':
+                db.session.commit()
+                flash('Game token revoked.', 'success')
+            else:
+                issue_game_token(user)
+                db.session.commit()
+                flash(
+                    'Game token replaced — copy the new one below.'
+                    if action == 'token_replace'
+                    else 'Game token generated — copy it below.',
+                    'success',
+                )
+        return redirect(url_for('preview.account'))
+
+    return render_template('dr2_account.html', **_account_context(user))
+
+
+def _delete_preview_account(user):
+    from .db import db
+    from .models import (
+        ChampionshipDraft, Club, ClubInvite, ClubMember, ClubStageState, Result,
+        StageRun, TimeTrialEntry,
+    )
+    from .clubs import (
+        club_admins, clear_cooldown, club_invites, pending_requests,
+        set_club_admins, set_club_invites, set_pending_requests,
+    )
+
+    owned = Club.query.filter_by(created_by=user.id).all()
+    if owned:
+        names = ', '.join(c.name for c in owned)
+        flash(
+            f'You still own {len(owned)} club{"s" if len(owned) != 1 else ""} '
+            f'({names}) — delete those clubs first.',
+            'error',
+        )
+        return redirect(url_for('preview.account_delete'))
+    for club in Club.query.all():
+        admins = club_admins(club)
+        if user.username in admins:
+            set_club_admins(club, [a for a in admins if a != user.username])
+        reqs = pending_requests(club)
+        if any(r.get('username') == user.username for r in reqs):
+            set_pending_requests(
+                club, [r for r in reqs if r.get('username') != user.username])
+        invs = club_invites(club)
+        if any(i.get('username') == user.username for i in invs):
+            set_club_invites(
+                club, [i for i in invs if i.get('username') != user.username])
+        clear_cooldown(club, user.username)
+    for m in ClubMember.query.filter_by(user_id=user.id).all():
+        db.session.delete(m)
+    for r in Result.query.filter_by(username=user.username).all():
+        db.session.delete(r)
+    for s in ClubStageState.query.filter_by(username=user.username).all():
+        db.session.delete(s)
+    for t in TimeTrialEntry.query.filter_by(username=user.username).all():
+        db.session.delete(t)
+    for s in StageRun.query.filter_by(username=user.username).all():
+        db.session.delete(s)
+    for d in ChampionshipDraft.query.filter_by(owner=user.username).all():
+        db.session.delete(d)
+    for inv in ClubInvite.query.filter_by(created_by=user.id).all():
+        db.session.delete(inv)
+    session.pop('user_id', None)
+    db.session.delete(user)
+    db.session.commit()
+    flash('Your account has been deleted.', 'success')
+    return redirect(url_for('preview.login'))
+
+
+@preview_bp.route('/preview/account/delete', methods=['GET', 'POST'])
+@_preview_login_required
+def account_delete():
+    from .models import Club, ClubMember, Result
+
+    user = g.preview_user
+    if request.method == 'POST':
+        return _delete_preview_account(user)
+    memberships = ClubMember.query.filter_by(user_id=user.id).all()
+    owned_ids = {c.id for c in Club.query.filter_by(created_by=user.id).all()}
+    member_clubs = [m.club for m in memberships if m.club is not None]
+    return render_template(
+        'dr2_account_delete.html',
+        user=user,
+        owned_clubs=[c for c in member_clubs if c.id in owned_ids],
+        other_clubs=[c for c in member_clubs if c.id not in owned_ids],
+        result_count=Result.query.filter_by(username=user.username).count(),
+        token_count=len([t for t in user.tokens if t.revoked_at is None]),
     )
 
 

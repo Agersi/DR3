@@ -2,70 +2,203 @@
 {% block title %}Account · DR3{% endblock %}
 {% block content %}
 <p class="dr2-breadcrumb">Account</p>
-<div class="dr2-header">{{ display_name }}</div>
 
-<p class="dr3-note" style="margin-top:calc(16*var(--px))">Illustrative account — the token and stats below are sample data, not a live profile.</p>
-
-<div class="lb-head">
-  <div class="dr2-info">
-    <div class="dr2-info__item"><span class="dr2-info__label">Username</span><span class="dr2-info__value">{{ username }}</span></div>
-    <div class="dr2-info__item"><span class="dr2-info__label">Member since</span><span class="dr2-info__value">Mar 2026</span></div>
-  </div>
+<div class="dr2-header">{{ user.display_name }}</div>
+<div class="dr2-info">
+  <div class="dr2-info__item"><span class="dr2-info__label">Username</span><span class="dr2-info__value">@{{ user.username }}</span></div>
+  {% if user.country %}
+  <div class="dr2-info__item"><span class="dr2-info__label">Country</span><span class="dr2-info__value">{{ flag_img(flag_url(user.country)) }}{{ user.country }}</span></div>
+  {% endif %}
+  {% if user.created_at %}
+  <div class="dr2-info__item"><span class="dr2-info__label">Member since</span><span class="dr2-info__value">{{ user.created_at.strftime('%b %Y') }}</span></div>
+  {% endif %}
+  <div class="dr2-info__item"><span class="dr2-info__label">Email</span><span class="dr2-info__value">{{ 'Verified' if verified else 'Not verified' }}</span></div>
 </div>
 
 <div class="dr3-split">
-  <div class="dr3-split__main dr3-stack">
+  <div class="dr3-stack dr3-split__main">
     <section class="dr3-card">
-      <div class="dr3-card__title">DR3 token</div>
-      <p class="dr3-card__desc">Set this value as your DR3_token inside the LegacyOverhaul mod. It is how the game authenticates you to DR3 — treat it like a password.</p>
-      <div class="dr3-token" style="margin-top:calc(20*var(--px))">
-        <code id="dr3Token">{{ token }}</code>
-        <button type="button" class="dr3-copy" id="dr3Copy">Copy</button>
-      </div>
+      <h2 class="dr3-card__title">Profile</h2>
+      <form method="post" class="dr3-form dr3-account-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="profile">
+
+        <label class="dr3-field"><span>Display name</span><input name="display_name" value="{{ user.display_name }}"></label>
+        <label class="dr3-field"><span>Country</span>
+          <select name="country">
+            <option value="">—</option>
+            {% if user.country and user.country not in countries %}
+            <option value="{{ user.country }}" selected>{{ user.country }}</option>
+            {% endif %}
+            {% for c in countries %}<option value="{{ c }}"{% if c == user.country %} selected{% endif %}>{{ c }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="dr3-field"><span>Bio</span><textarea name="bio" rows="4">{{ user.bio or '' }}</textarea></label>
+
+        <label class="dr3-field"><span>Favorite car</span>
+          <select name="favorite_car_id">
+            <option value="">—</option>
+            {% if user.favorite_car_id and user.favorite_car_id not in vehicle_ids %}
+            <option value="{{ user.favorite_car_id }}" selected>Vehicle {{ user.favorite_car_id }}</option>
+            {% endif %}
+            {% for label, cars in car_groups %}
+            <optgroup label="{{ label }}">
+              {% for vid, name in cars %}<option value="{{ vid }}"{% if user.favorite_car_id == vid %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </label>
+
+        <label class="dr3-field"><span>Favorite location</span>
+          <select name="favorite_location_id">
+            <option value="">—</option>
+            {% if user.favorite_location_id and user.favorite_location_id not in location_ids %}
+            <option value="{{ user.favorite_location_id }}" selected>Location {{ user.favorite_location_id }}</option>
+            {% endif %}
+            {% for label, locs in location_groups %}
+            <optgroup label="{{ label }}">
+              {% for loc in locs %}<option value="{{ loc.value }}"{% if user.favorite_location_id == loc.value %} selected{% endif %}>{{ loc.display_name }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </label>
+
+        <div class="dr3-field">
+          <span>Stats shown on your public profile</span>
+          <div class="dr3-checks">
+            <label class="dr3-check"><input type="checkbox" name="show_device_name" value="on"{% if user.show_device_name %} checked{% endif %}> Device name</label>
+            <label class="dr3-check"><input type="checkbox" name="show_days_played" value="on"{% if user.show_days_played %} checked{% endif %}> Days played</label>
+            <label class="dr3-check"><input type="checkbox" name="show_seconds_played" value="on"{% if user.show_seconds_played %} checked{% endif %}> Time played</label>
+            <label class="dr3-check"><input type="checkbox" name="show_sessions" value="on"{% if user.show_sessions %} checked{% endif %}> Sessions</label>
+          </div>
+        </div>
+
+        <div class="dr3-form__actions dr3-account-actions">
+          <button type="submit" class="dr3-card__btn">Save profile</button>
+          <button type="submit" name="view_profile" value="1" class="dr3-card__btn">View Profile</button>
+        </div>
+      </form>
     </section>
 
     <section class="dr3-card">
-      <div class="dr3-card__title">My clubs</div>
-      <p class="dr3-card__desc">Test Club — Owner. You can manage its championship, members and invites from the club page.</p>
+      <h2 class="dr3-card__title">Password</h2>
+      <form method="post" class="dr3-form dr3-account-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="password">
+        <label class="dr3-field"><span>Current password</span><input type="password" name="current" required></label>
+        <label class="dr3-field"><span>New password (min 8 chars)</span><input type="password" name="new" required></label>
+        <div class="dr3-form__actions dr3-account-actions">
+          <button type="submit" class="dr3-card__btn">Change password</button>
+        </div>
+      </form>
+    </section>
+
+    {% if not verified %}
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Email verification</h2>
+      <p class="dr3-note">Your email is not verified yet.</p>
+      <form method="post" class="dr3-account-actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="resend">
+        <button type="submit" class="dr3-card__btn">Resend verification email</button>
+      </form>
+    </section>
+    {% endif %}
+
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Game token</h2>
+      {% if token %}
+      <div class="dr3-token" data-token="{{ token }}">
+        <code id="dr3TokenValue">{{ masked_token }}</code>
+        <button type="button" class="dr3-card__btn" id="dr3TokenToggle">Show</button>
+        <button type="button" class="dr3-card__btn" id="dr3TokenCopy">Copy</button>
+      </div>
+      <div class="dr3-form__actions dr3-account-actions">
+        <form method="post" onsubmit="return confirm('Revoke this game token?');" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="token_revoke">
+          <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Revoke token</button>
+        </form>
+        <form method="post" onsubmit="return confirm('Replace this game token? The old one stops working immediately.');" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="token_replace">
+          <button type="submit" class="dr3-card__btn">Replace token</button>
+        </form>
+      </div>
+      {% else %}
+      <p class="dr3-note">No game token yet.</p>
+      <form method="post" class="dr3-account-actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="token_generate">
+        <button type="submit" class="dr3-card__btn">Generate game token</button>
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Delete account</h2>
+      <p class="dr3-note">Permanently remove your profile, club memberships, results and game tokens.</p>
+      <div class="dr3-account-actions">
+        <a class="dr3-card__btn dr3-card__btn--danger" href="{{ url_for('preview.account_delete') }}">Delete my account</a>
+      </div>
     </section>
   </div>
 
   <aside class="dr3-split__side">
-    <div class="dr2-panel">
-      <div class="dr2-panel__title">Your stats</div>
-      <div class="dr3-stats" style="margin-top:calc(20*var(--px))">
-        {% for s in stats %}
-        <div class="dr3-stat">
-          <div class="dr3-stat__value">{{ s.value }}</div>
-          <span class="dr3-stat__label">{{ s.label }}</span>
-        </div>
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Your stats</h2>
+      <div class="dr3-stats">
+        {% for s in stat_tiles %}
+        <div class="dr3-stat"><span class="dr3-stat__value">{{ s.value }}</span><span class="dr3-stat__label">{{ s.label }}</span></div>
         {% endfor %}
       </div>
-    </div>
+    </section>
+
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">My clubs</h2>
+      {% if clubs %}
+      <div class="dr3-stack" style="margin-top: 0;">
+        {% for club in clubs %}
+        <a class="dr3-card" href="{{ club.url }}">
+          <div class="dr3-card__title">{{ club.name }}</div>
+          <div class="dr3-card__desc">{{ club.role }}</div>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="dr3-note">No club memberships yet.</p>
+      {% endif %}
+    </section>
   </aside>
 </div>
-{% endblock %}
 
-{% block scripts %}
 <script>
 (function () {
-  var btn = document.getElementById('dr3Copy');
-  if (!btn) return;
-  btn.addEventListener('click', function () {
-    var code = document.getElementById('dr3Token').textContent.trim();
-    function done() {
-      var old = btn.textContent;
-      btn.textContent = 'Copied';
-      setTimeout(function () { btn.textContent = old; }, 1200);
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(code).then(done, function () {});
-    } else {
-      var ta = document.createElement('textarea');
-      ta.value = code; document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); } catch (e) {}
-      document.body.removeChild(ta); done();
-    }
+  var tokenBox = document.getElementById('dr3TokenValue');
+  if (!tokenBox) return;
+  var full = tokenBox.closest('.dr3-token').dataset.token || '';
+  var masked = tokenBox.textContent;
+  var shown = false;
+  var toggle = document.getElementById('dr3TokenToggle');
+  var copy = document.getElementById('dr3TokenCopy');
+
+  function render() {
+    tokenBox.textContent = shown ? full : masked;
+    if (toggle) toggle.textContent = shown ? 'Hide' : 'Show';
+  }
+  if (toggle) toggle.addEventListener('click', function () {
+    shown = !shown;
+    render();
+  });
+  if (copy) copy.addEventListener('click', function () {
+    var label = copy.textContent;
+    navigator.clipboard.writeText(full).then(function () {
+      copy.textContent = 'Copied';
+    }).catch(function () {
+      copy.textContent = 'Copy failed';
+    }).finally(function () {
+      setTimeout(function () { copy.textContent = label; }, 1400);
+    });
   });
 })();
 </script>

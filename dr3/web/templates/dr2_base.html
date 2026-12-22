@@ -71,7 +71,7 @@
     <a href="{{ url_for('preview.vehicles') }}"{% if request.endpoint in ('preview.vehicles', 'preview.drivers') %} class="is-active"{% endif %}>Vehicles</a>
     <a href="{{ url_for('preview.leaderboard') }}"{% if request.endpoint == 'preview.leaderboard' %} class="is-active"{% endif %}>Leaderboard</a>
     {% if session.get('user_id') %}
-    <a href="{{ url_for('preview.account') }}"{% if request.endpoint == 'preview.account' %} class="is-active"{% endif %}>Account</a>
+    <a href="{{ url_for('preview.account') }}"{% if request.endpoint in ('preview.account', 'preview.account_delete') %} class="is-active"{% endif %}>Account</a>
     <form method="post" action="{{ url_for('preview.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit">Log out</button>
