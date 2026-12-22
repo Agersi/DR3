@@ -142,6 +142,12 @@ a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 .dr3-prose p { margin: 0 0 calc(16 * var(--px)); }
 .dr3-prose h3 { font: italic var(--fw-display) var(--fs-heading)/1.1 var(--font-display); color: var(--w-100); margin: calc(28 * var(--px)) 0 calc(12 * var(--px)); }
 
+/* install page: download CTA + feature list (kit .dr2-btn untouched) */
+.dr3-install__cta { margin-top: calc(24 * var(--px)); }
+.dr3-install__more { margin-top: calc(36 * var(--px)); }
+.dr3-featlist { margin: 0 0 calc(16 * var(--px)); padding-left: calc(28 * var(--px)); list-style-type: square; }
+.dr3-featlist li { margin: 0 0 calc(10 * var(--px)); }
+
 /* token display (DR2-styled copy box for the account page) */
 .dr3-token { display: flex; align-items: center; gap: calc(16 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); padding: calc(14 * var(--px)) calc(20 * var(--px)); }
 .dr3-token code { flex: 1; overflow-wrap: anywhere; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: calc(24 * var(--px)); color: var(--w-100); }

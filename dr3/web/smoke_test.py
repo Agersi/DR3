@@ -5744,6 +5744,22 @@ def main() -> int:
         check('preview: championship discard removes the draft row',
               get_draft(draft_id) is None, '')
 
+    # ---- DR2 preview: install page (download CTA + no-auth note + feature list) ----
+    r = client.get('/preview/install')
+    _inst_html = r.get_data(as_text=True)
+    check('preview: install page renders the download CTA',
+          r.status_code == 200
+          and 'class="dr2-btn"' in _inst_html
+          and '>Download<' in _inst_html, f'status={r.status_code}')
+    check('preview: install page explains the no-DR3-auth limitations',
+          'clubs will not work' in _inst_html
+          and 'will not upload' in _inst_html, '')
+    check('preview: install page lists what LO adds',
+          all(item in _inst_html for item in (
+              'Legacy Overhaul adds', '30 new cars', 'Pikes Peak',
+              'Triple screen support', 'Extended graphic settings',
+              'New Physics modes (Revised, Sim, EPM)')), '')
+
     print()
     if failures:
         print(f'{len(failures)} FAILURES: {failures}')
