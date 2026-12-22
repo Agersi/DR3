@@ -64,6 +64,7 @@ body.dr2-backdrop { --dr2-photo: url("splash.png"); }
   padding: calc(30 * var(--px)) var(--margin) calc(44 * var(--px));
   color: var(--w-40);
   font: 400 calc(20 * var(--px))/1.6 var(--font-body);
+  text-align: center;
 }
 .dr2-footer a { color: var(--w-60); text-decoration: none; }
 .dr2-footer a:hover { color: var(--w-100); }
