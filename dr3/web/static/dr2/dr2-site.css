@@ -101,7 +101,7 @@ body.dr2-backdrop { --dr2-photo: url("splash.png"); }
 .dr3-card { box-sizing: border-box; background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10); padding: calc(24 * var(--px)); }
 .dr3-grid .dr3-card { flex: 1 1 calc(350 * var(--px)); min-width: 0; }
 .dr3-card__title { font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display); color: var(--w-100); margin: 0 0 calc(12 * var(--px)); }
-.dr3-card__desc { font: 400 var(--fs-body)/1.4 var(--font-body); color: var(--w-80); font-size: 1.1rem; margin: 0; }
+.dr3-card__desc { font: 400 var(--fs-body)/1.4 var(--font-body); color: var(--w-80); font-size: 1.1rem; margin: 1rem 0; }
 .dr3-card__meta { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); align-items: center; margin-top: calc(16 * var(--px)); }
 a.dr3-card { display: block; text-decoration: none; color: inherit; }
 a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
