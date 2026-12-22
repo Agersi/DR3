@@ -51,9 +51,9 @@
       <tbody id="recent-times-body" data-url="{{ recent_url }}" data-offset="10" data-limit="25"{% if not recent_live %} data-done="1"{% endif %}>
         {% for r in recent %}
         <tr>
-          <td>{{ flag_img(r.driver_flag) }}{{ r.driver }}</td>
-          <td>{{ r.event_label or r.club or '—' }}</td>
-          <td>{{ r.car or '—' }}</td>
+          <td>{% if r.driver_url %}<a href="{{ r.driver_url }}">{{ flag_img(r.driver_flag) }}{{ r.driver }}</a>{% else %}{{ flag_img(r.driver_flag) }}{{ r.driver }}{% endif %}</td>
+          <td>{% if r.event_url %}<a href="{{ r.event_url }}">{{ r.event_label or r.club or '—' }}</a>{% else %}{{ r.event_label or r.club or '—' }}{% endif %}</td>
+          <td>{% if r.class_thumb_url %}<img class="class-thumb" src="{{ r.class_thumb_url }}" alt="" loading="lazy">{% endif %}{% if r.vehicle_url %}<a href="{{ r.vehicle_url }}">{{ r.car or '—' }}</a>{% else %}{{ r.car or '—' }}{% endif %}</td>
           <td class="tyre-cell dr3-al-center" data-tyres="{{ (r.get('tyres') or [])|tojson }}" data-td="{{ (r.get('tyre_damage') or [])|tojson|forceescape }}" data-cond="{{ r.get('conditions_label') or '' }}"></td>
           <td class="spare-cell is-num dr3-al-center" data-spares="{{ '' if r.spares is none else r.spares }}">{{ '-' if r.spares is none else r.spares }}</td>
           <td class="input-cell dr3-al-center" data-input="{{ r.input or '' }}" data-vr="{{ '1' if r.vr else '' }}" data-assists="{{ '1' if r.assists else '' }}"></td>
@@ -194,6 +194,41 @@
     return td;
   }
 
+  function linkCell(href, text) {
+    var td = document.createElement('td');
+    var label = text || '\u2014';
+    if (href) {
+      var a = document.createElement('a');
+      a.href = href;
+      a.textContent = label;
+      td.appendChild(a);
+    } else {
+      td.textContent = label;
+    }
+    return td;
+  }
+
+  function vehicleCell(row) {
+    var td = document.createElement('td');
+    if (row.class_thumb_url) {
+      var img = document.createElement('img');
+      img.className = 'class-thumb';
+      img.src = row.class_thumb_url;
+      img.alt = '';
+      img.loading = 'lazy';
+      td.appendChild(img);
+    }
+    if (row.vehicle_url) {
+      var a = document.createElement('a');
+      a.href = row.vehicle_url;
+      a.textContent = row.car || '\u2014';
+      td.appendChild(a);
+    } else {
+      td.appendChild(document.createTextNode(row.car || '\u2014'));
+    }
+    return td;
+  }
+
   function driverCell(row) {
     var td = document.createElement('td');
     if (row.driver_flag) {
@@ -205,7 +240,14 @@
       td.appendChild(img);
       td.appendChild(document.createTextNode(' '));
     }
-    td.appendChild(document.createTextNode(row.driver || '\u2014'));
+    if (row.driver_url) {
+      var a = document.createElement('a');
+      a.href = row.driver_url;
+      a.textContent = row.driver || '\u2014';
+      td.appendChild(a);
+    } else {
+      td.appendChild(document.createTextNode(row.driver || '\u2014'));
+    }
     return td;
   }
 
@@ -220,8 +262,8 @@
         rows.forEach(function (row) {
           var tr = document.createElement('tr');
           tr.appendChild(driverCell(row));
-          tr.appendChild(cell(row.event_label || row.club || '', ''));
-          tr.appendChild(cell(row.car, ''));
+          tr.appendChild(linkCell(row.event_url, row.event_label || row.club || ''));
+          tr.appendChild(vehicleCell(row));
           tuningCells(row).forEach(function (td) { tr.appendChild(td); });
           tr.appendChild(cell(row.time_text, 'is-num dr3-al-right'));
           tr.appendChild(cell(row.at_text, 'is-num dr3-al-right'));

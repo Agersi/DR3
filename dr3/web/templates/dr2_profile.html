@@ -1,0 +1,89 @@
+{% extends "dr2_base.html" %}
+{% block title %}{% if target %}{{ target.display_name }} · DR3{% else %}Driver not found · DR3{% endif %}{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Profile</p>
+
+{% if target %}
+<div class="dr2-header">{{ target.display_name }}</div>
+<div class="lb-head">
+  <div class="dr2-info">
+    <div class="dr2-info__item"><span class="dr2-info__label">Username</span><span class="dr2-info__value">@{{ target.username }}</span></div>
+    {% if target.country %}
+    <div class="dr2-info__item"><span class="dr2-info__label">Country</span><span class="dr2-info__value">{{ flag_img(flag_url(target.country)) }}{{ target.country }}</span></div>
+    {% endif %}
+  </div>
+</div>
+{% if target.bio %}<p class="dr3-prose">{{ target.bio }}</p>{% endif %}
+
+{% if stats %}
+<div class="dr3-split">
+  <section class="dr3-card dr3-split__main">
+    <h2 class="dr3-card__title">Driving</h2>
+    <div class="dr3-stats">
+      <div class="dr3-stat"><span class="dr3-stat__value">{{ stats.runs }}</span><span class="dr3-stat__label">Stages driven</span></div>
+      <div class="dr3-stat"><span class="dr3-stat__value">{{ stats.pct_completed }}%</span><span class="dr3-stat__label">Completed</span></div>
+      <div class="dr3-stat"><span class="dr3-stat__value">{{ '%.1f'|format(stats.distance_km) }}</span><span class="dr3-stat__label">km via DR3</span></div>
+    </div>
+
+    {% if stats.top_cars or stats.top_locations %}
+    <div class="dr3-split" style="margin-top: calc(28 * var(--px));">
+      {% if stats.top_cars %}
+      <div class="dr3-split__main">
+        <h3 class="dr3-card__title">Most driven cars</h3>
+        <div class="dr3-stack" style="margin-top: 0;">
+          {% for c in stats.top_cars %}
+          <a class="dr3-card" href="{{ url_for('preview.vehicles', vehicle=c.car) }}">
+            <div class="dr3-card__title">{{ c.label }}</div>
+            <div class="dr3-card__desc">{{ '%.1f'|format(c.km) }} km</div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if stats.top_locations %}
+      <div class="dr3-split__main">
+        <h3 class="dr3-card__title">Most driven locations</h3>
+        <div class="dr3-stack" style="margin-top: 0;">
+          {% for l in stats.top_locations %}
+          <div class="dr3-card">
+            <div class="dr3-card__title">{{ l.label }}</div>
+            <div class="dr3-card__desc">{{ '%.1f'|format(l.km) }} km</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% set ns = namespace(play_lines=[]) %}
+    {% if target.show_days_played and stats.days_played %}{% set ns.play_lines = ns.play_lines + ['Days played: ' ~ stats.days_played] %}{% endif %}
+    {% if target.show_seconds_played and stats.seconds_played %}{% set ns.play_lines = ns.play_lines + ['Time played: ' ~ stats.seconds_played] %}{% endif %}
+    {% if target.show_sessions and stats.sessions %}{% set ns.play_lines = ns.play_lines + ['Sessions: ' ~ stats.sessions] %}{% endif %}
+    {% if target.show_device_name and (stats.devices or stats.device) %}
+      {% set device_text = stats.devices | map(attribute='label') | join(', ') if stats.devices else stats.device %}
+      {% set ns.play_lines = ns.play_lines + ['Input: ' ~ device_text] %}
+    {% endif %}
+    {% if ns.play_lines %}
+    <div class="dr3-note">{{ ns.play_lines | join(' · ') }}</div>
+    {% endif %}
+  </section>
+
+  <aside class="dr3-split__side">
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Favorites</h2>
+      <div class="dr3-note">{% if stats.fav_car %}<strong>Car:</strong> {{ stats.fav_car }}{% else %}<strong>Car:</strong> —{% endif %}</div>
+      <div class="dr3-note">{% if stats.fav_location %}<strong>Location:</strong> {{ stats.fav_location }}{% else %}<strong>Location:</strong> —{% endif %}</div>
+    </section>
+  </aside>
+</div>
+{% else %}
+<div class="dr3-panel"><p class="dr3-note">No stage data recorded yet.</p></div>
+{% endif %}
+
+{% else %}
+<div class="dr2-header">Driver not found</div>
+<p class="dr3-prose">This DR3 driver does not exist.</p>
+<a class="dr3-copy" href="{{ url_for('preview.drivers') }}">Back to drivers</a>
+{% endif %}
+{% endblock %}

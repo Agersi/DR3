@@ -245,7 +245,6 @@ def _fallback_stats():
         {'value': '96', 'label': 'Clubs', 'url': url_for('preview.clubs')},
         {'value': '12', 'label': 'Active clubs', 'url': url_for('preview.clubs', active='1')},
         {'value': '512,904', 'label': 'Kilometres driven'},
-        {'value': '978,730', 'label': 'Miles driven'},
         {'value': '18,442', 'label': 'Stages driven'},
         {'value': '94.2%', 'label': 'Survival rate'},
         {'value': '—', 'label': 'Days without a Terminal Damage', 'sub': 'none recorded yet'},
@@ -262,7 +261,6 @@ def _home_context(now):
             {'value': f"{hs['clubs']:,}", 'label': 'Clubs', 'url': url_for('preview.clubs')},
             {'value': f"{hs['active_clubs']:,}", 'label': 'Active clubs', 'url': url_for('preview.clubs', active='1')},
             {'value': f"{hs['total_distance_km']:,.0f}", 'label': 'Kilometres driven'},
-            {'value': f"{hs['total_distance_miles']:,.0f}", 'label': 'Miles driven'},
             {'value': f"{hs['stages_driven']:,}", 'label': 'Stages driven'},
             {'value': hs['survival_rate'], 'label': 'Survival rate'},
             {'value': terminal['days'] if terminal else '—', 'label': 'Days without a Terminal Damage',
@@ -368,6 +366,85 @@ def _camera_text(camera):
     return str(camera or '').replace('_', ' ').title() or '—'
 
 
+def _flat_round_stage(event_id, flat_index):
+    """Map a Result's flat stage ordinal to the club-detail round/stage args."""
+    try:
+        flat_index = int(flat_index)
+    except (TypeError, ValueError):
+        return 0, 0
+    if event_id is None:
+        return 0, max(0, flat_index)
+    cache = getattr(_flat_round_stage, 'cache', None)
+    if cache is None:
+        cache = {}
+        _flat_round_stage.cache = cache
+    entry = cache.get(event_id)
+    if entry is None:
+        try:
+            from .db import db
+            from .models import Event
+            from .results_view import championship_rounds, mode_of
+            from .tables import CHAMP_MODE_SEASON
+
+            ev = db.session.get(Event, str(event_id))
+            event = ev.to_dict() if ev else {}
+            rounds = championship_rounds(event, _now()) if ev else []
+            combined = mode_of(event) != CHAMP_MODE_SEASON
+        except Exception:
+            event, rounds, combined = {}, [], True
+        entry = (event, rounds, combined)
+        cache[event_id] = entry
+    _, rounds, combined = entry
+    if combined:
+        return 0, max(0, flat_index)
+    for rnd in rounds:
+        offset = int(rnd.get('offset', 0) or 0)
+        count = int(rnd.get('count', 0) or 0)
+        if offset <= flat_index < offset + count:
+            return int(rnd.get('index', 0) or 0), flat_index - offset
+    return 0, max(0, flat_index)
+
+
+def _recent_row_links(row):
+    username = row.get('driver_username') or ''
+    row['driver_url'] = url_for('preview.profile', username=username) if username else ''
+
+    try:
+        vid = int(row.get('vehicle_id'))
+    except (TypeError, ValueError):
+        vid = None
+    row['vehicle_url'] = (
+        url_for('preview.vehicles', vehicle=vid) if vid else '')
+    cid = A.dr2_car_class_id(vid) if vid else None
+    if cid is None and vid:
+        try:
+            from .scoring import VEHICLES
+
+            cid = int(VEHICLES[vid].get('class') or 0) or None
+        except Exception:
+            cid = None
+    row['class_thumb_url'] = A.dr2_class_icon(cid, 'small') if cid else ''
+
+    if row.get('club_id') and row.get('event_id'):
+        round_index, stage_local = _flat_round_stage(
+            row.get('event_id'), row.get('flat_stage_index'))
+        row['event_url'] = url_for(
+            'preview.club',
+            club_id=row['club_id'],
+            event=row['event_id'],
+            round=round_index,
+            stage=stage_local,
+        )
+    elif vid:
+        if row.get('track_id'):
+            row['event_url'] = url_for(
+                'preview.leaderboard', stage=row['track_id'], car=vid)
+        else:
+            row['event_url'] = url_for('preview.leaderboard', car=vid)
+    else:
+        row['event_url'] = ''
+
+
 def _preview_recent_times(offset=0, limit=None):
     try:
         import json
@@ -440,6 +517,9 @@ def _preview_recent_times(offset=0, limit=None):
                 'club': '',
                 'club_id': '',
                 'event_label': label,
+                'event_id': run.event_id,
+                'flat_stage_index': run.flat_stage_index,
+                'track_id': run.track_id,
                 'car': car_label({'vehicle_id': run.vehicle_id, 'car': ''}),
                 'vehicle_id': run.vehicle_id,
                 'time_text': format_ms(run.time_ms),
@@ -465,6 +545,8 @@ def _preview_recent_times(offset=0, limit=None):
             return (dt.timestamp() if dt else 0, row.get('driver_username') or '')
 
         rows.sort(key=_sort_key, reverse=True)
+        for row in rows:
+            _recent_row_links(row)
     except Exception:
         return []
     if limit is None:
@@ -1329,9 +1411,13 @@ def recent_times():
         dt = _parse_dt(row.get('at'))
         rows.append({
             'driver': row.get('driver') or '',
+            'driver_url': row.get('driver_url') or '',
             'driver_flag': row.get('driver_flag') or '',
             'event_label': row.get('event_label') or row.get('club') or '',
+            'event_url': row.get('event_url') or '',
             'car': row.get('car') or '',
+            'vehicle_url': row.get('vehicle_url') or '',
+            'class_thumb_url': row.get('class_thumb_url') or '',
             'tyres': row.get('tyres') or [],
             'tyre_damage': row.get('tyre_damage') or [],
             'conditions_label': row.get('conditions_label') or '',
@@ -1603,6 +1689,18 @@ def drivers():
     if ctx is None:
         ctx = {'drivers': _DRIVERS, 'total': len(_DRIVERS)}
     return render_template('dr2_drivers.html', **ctx)
+
+
+@preview_bp.get('/preview/profile/<username>')
+def profile(username):
+    from .models import User
+    from .pages.views import _profile_stats
+
+    user = User.query.filter_by(username=username).first()
+    if user is None:
+        return render_template('dr2_profile.html', target=None, stats={}), 404
+    return render_template(
+        'dr2_profile.html', target=user, stats=_profile_stats(user))
 
 
 @preview_bp.get('/preview/account')

@@ -5,7 +5,6 @@
 <section class="dr3-section dr3-auth">
   <div class="dr2-subtitle">DR3 account</div>
   <h1 class="dr2-header">Log in</h1>
-  <p class="dr2-lead">Use the DR3 account linked to your LegacyOverhaul token.</p>
   <form class="dr3-form" method="post" action="{{ url_for('pages.login', next=next) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="dr3-field" for="login-username">
