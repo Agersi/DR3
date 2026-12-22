@@ -370,12 +370,15 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-fastest .vf-mark { display: inline-block; width: calc(18 * var(--px)); font-style: italic; color: var(--dr2-red); }
 .dr3-fastest .vf-stage { display: none; }
 .dr3-fastest .vf-stage.open { display: table-row; }
-.dr3-fastest .vf-stage td { padding-left: calc(40 * var(--px)); color: var(--w-80); }
+.dr3-fastest .vf-stage td { padding: 0; }
+.dr3-fastest .vf-stage a { display: flex; align-items: center; width: 100%; height: 100%; box-sizing: border-box; padding: 0 calc(9 * var(--px)) 0 calc(40 * var(--px)); color: var(--w-80); text-decoration: none; }
+.dr3-fastest .vf-stage a:hover { color: var(--w-100); background: rgba(255, 255, 255, .04); }
 
 .dr3-distance { margin-top: calc(20 * var(--px)); width: 100%; }
-.dr3-distance td a { color: var(--w-100); text-decoration: none; }
-.dr3-distance td a:hover { color: var(--dr2-red); }
-.dr3-flag { height: 1em; width: auto; vertical-align: -0.18em; margin-right: calc(6 * var(--px)); }
+.dr3-distance td:first-child { padding: 0; }
+.dr3-distance .dr3-distlink { display: flex; align-items: center; gap: calc(6 * var(--px)); width: 100%; height: 100%; box-sizing: border-box; padding: 0 calc(9 * var(--px)); color: var(--w-100); text-decoration: none; }
+.dr3-distance .dr3-distlink:hover { background: rgba(255, 255, 255, .04); }
+.dr3-flag { height: 1em; width: auto; vertical-align: middle; }
 
 /* ---- leaderboard preview (filters + board) ----------------------------- */
 .dr3-lbrow { display: flex; flex-wrap: wrap; gap: calc(16 * var(--px)) calc(24 * var(--px)); align-items: flex-end; margin-top: calc(20 * var(--px)); }
@@ -413,7 +416,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-lbrow[hidden] { display: none; }
 #lb-board-box thead th { position: sticky; top: 0; z-index: 1; background: var(--dr2-bg); }
 /* Leaderboard board: first 16 rows visible (header 44 + 16 x 50 row px + 17 collapsed borders), scrollbar beyond */
-#lb-board-box { max-height: calc(844 * var(--px) + 17 * var(--line)); }
+#lb-board-box, #drivers-board-box { max-height: calc(844 * var(--px) + 17 * var(--line)); }
 
 /* Pager for boards with more than 50 rows (built by JS) */
 .dr3-pager { display: flex; align-items: center; justify-content: center; gap: calc(16 * var(--px)); margin-top: calc(24 * var(--px)); }
@@ -421,7 +424,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-pager__label { font: italic var(--fw-display) var(--fs-button)/1 var(--font-display); color: var(--w-50); text-transform: uppercase; white-space: nowrap; }
 
 /* Wide boards: tables fill the full page column; driver/vehicle columns grow */
-#recent-times-box .dr2-table, #lb-board-box .dr2-table { width: 100%; }
+#recent-times-box .dr2-table, #lb-board-box .dr2-table, #drivers-board-box .dr2-table { width: 100%; }
 #recent-times-box .dr3-al-center, #lb-board-box .dr3-al-center { text-align: center; }
 #recent-times-box .dr3-al-right, #lb-board-box .dr3-al-right { text-align: right; }
 
@@ -445,6 +448,20 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
   white-space: nowrap;
 }
 
+/* Profile page: live-style driving table inside the DR2 kit */
+.dr3-profile__meta { display: flex; flex-wrap: wrap; align-items: center; gap: calc(10 * var(--px)); margin-top: calc(8 * var(--px)); font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-60); }
+.dr3-profile__meta .flag { height: calc(16 * var(--px)); width: auto; vertical-align: middle; margin-right: calc(4 * var(--px)); }
+.dr3-profile { margin-top: calc(30 * var(--px)); }
+.dr3-dim { color: var(--w-40); }
+.dr2-table.dr3-driving { width: 100%; table-layout: fixed; }
+.dr2-table.dr3-driving th, .dr2-table.dr3-driving td { height: auto; padding: calc(14 * var(--px)) calc(9 * var(--px)); vertical-align: top; white-space: normal; line-height: 1.45; }
+.dr2-table.dr3-driving .dr3-statkey { width: calc(260 * var(--px)); font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); text-transform: uppercase; letter-spacing: .05em; }
+.dr3-topline { display: flex; justify-content: space-between; gap: calc(16 * var(--px)); padding: calc(5 * var(--px)) 0; font: 400 var(--fs-body)/1.3 var(--font-body); color: var(--w-80); }
+.dr3-topline + .dr3-topline { border-top: var(--line) solid var(--w-10); }
+.dr3-topline a { color: var(--w-100); text-decoration: none; }
+.dr3-topline a:hover { color: var(--dr2-red); }
+.dr3-chips { display: flex; flex-wrap: wrap; gap: calc(8 * var(--px)); margin-top: calc(20 * var(--px)); }
+
 /* Vehicles page: livery-set toggle (mirrors .dr3-lbmodes) + card grid */
 .dr3-livset { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); margin-bottom: calc(20 * var(--px)); }
 .dr3-livset__label { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-60); text-transform: uppercase; letter-spacing: .05em; }
@@ -458,6 +475,355 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-livcard { margin: 0; background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); }
 .dr3-livcard img { display: block; width: 100%; height: auto; }
 .dr3-livcard__name { padding: calc(8 * var(--px)) calc(12 * var(--px)); font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-80); letter-spacing: .03em; }
+
+/* ==========================================================================
+   Club detail page (.dr3-clubpage) — DR2 restyle of the live club-detail
+   structure. These are site classes used by templates/dr2_club.html; no kit
+   component is re-styled.
+   ========================================================================== */
+.dr3-clubpage { --club-warn: #D8A63C; }
+
+/* headings + intro copy */
+.dr3-clubpage h2 {
+  margin: calc(36 * var(--px)) 0 calc(18 * var(--px));
+  font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display);
+  color: var(--w-100);
+}
+.dr3-clubpage .club-tab h2:first-child { margin-top: 0; }
+.dr3-clubpage > p {
+  margin: calc(18 * var(--px)) 0 0; max-width: calc(96ch);
+  font: 400 var(--fs-body)/1.5 var(--font-body); color: var(--w-80);
+}
+
+/* menu bar */
+.dr3-clubpage nav.club-menu {
+  display: flex; flex-wrap: wrap; align-items: center; gap: calc(28 * var(--px));
+  margin-top: calc(24 * var(--px)); padding-bottom: calc(16 * var(--px));
+  border-bottom: max(1px, calc(2 * var(--px))) solid var(--w-10);
+}
+.dr3-clubpage .club-title {
+  font: italic var(--fw-display) calc(38 * var(--px))/1 var(--font-display);
+  color: var(--w-100); margin-right: calc(12 * var(--px));
+}
+.dr3-clubpage nav.club-menu a {
+  position: relative; padding: calc(8 * var(--px)) 0;
+  font: italic var(--fw-display) calc(24 * var(--px))/1 var(--font-display);
+  text-transform: uppercase; letter-spacing: .05em;
+  color: var(--w-60); text-decoration: none;
+}
+.dr3-clubpage nav.club-menu a:hover { color: var(--w-100); }
+.dr3-clubpage nav.club-menu a.active { color: var(--dr2-red); }
+
+/* status chips */
+.dr3-clubpage .chips-row.club-status {
+  display: flex; flex-wrap: wrap; align-items: center; gap: calc(12 * var(--px));
+  margin-top: calc(20 * var(--px));
+}
+.dr3-clubpage .chip {
+  display: inline-flex; align-items: center; min-height: calc(34 * var(--px));
+  padding: calc(6 * var(--px)) calc(12 * var(--px));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  color: var(--w-80); font: 400 var(--fs-small)/1.1 var(--font-body);
+  text-transform: uppercase; letter-spacing: .05em; white-space: nowrap;
+}
+.dr3-clubpage .chip b { margin-left: calc(8 * var(--px)); font-weight: 600; color: var(--w-100); }
+.dr3-clubpage .chip.chip-ok { background: var(--dr2-green-deep); border-color: transparent; color: #fff; }
+.dr3-clubpage .chip.chip-warn { color: var(--club-warn); border-color: rgb(216 166 60 / .45); }
+.dr3-clubpage .chip.chip-accent {
+  background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto;
+  border-color: transparent; color: var(--dr2-ink); font-weight: 600;
+}
+.dr3-clubpage .club-status-actions { margin-left: auto; display: inline-flex; align-items: center; gap: calc(12 * var(--px)); }
+
+/* buttons (site classes only) */
+.dr3-clubpage button,
+.dr3-clubpage a.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: calc(8 * var(--px));
+  padding: calc(12 * var(--px)) calc(22 * var(--px));
+  font: italic var(--fw-display) calc(22 * var(--px))/1 var(--font-display);
+  text-transform: uppercase; letter-spacing: .05em;
+  color: var(--w-100); text-decoration: none; cursor: pointer;
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-30);
+}
+.dr3-clubpage button:hover,
+.dr3-clubpage a.btn:hover {
+  color: var(--dr2-ink);
+  background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto;
+  border-color: transparent;
+}
+.dr3-clubpage button[disabled] { opacity: .35; cursor: not-allowed; pointer-events: none; }
+.dr3-clubpage button.small,
+.dr3-clubpage a.btn.small { padding: calc(7 * var(--px)) calc(14 * var(--px)); font-size: calc(18 * var(--px)); }
+.dr3-clubpage button.ghost,
+.dr3-clubpage a.btn.ghost { background: none; border-color: var(--w-20); color: var(--w-80); }
+.dr3-clubpage button.warn,
+.dr3-clubpage a.btn.warn { color: var(--club-warn); border-color: rgb(216 166 60 / .45); }
+.dr3-clubpage button.danger,
+.dr3-clubpage a.btn.danger { color: var(--dr2-red); border-color: rgb(255 0 57 / .55); }
+.dr3-clubpage button.warn:hover { color: #fff; background: var(--club-warn); border-color: transparent; }
+.dr3-clubpage button.danger:hover,
+.dr3-clubpage a.btn.danger:hover { color: #fff; background: var(--dr2-red); border-color: transparent; }
+
+/* inline action forms + fields */
+.dr3-clubpage form.inline { display: inline-flex; align-items: center; margin: 0 calc(8 * var(--px)) 0 0; }
+.dr3-clubpage label {
+  display: block; margin-top: calc(18 * var(--px));
+  font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-60);
+  text-transform: uppercase; letter-spacing: .05em;
+}
+.dr3-clubpage input:not([type=checkbox]):not([type=radio]),
+.dr3-clubpage select,
+.dr3-clubpage textarea {
+  box-sizing: border-box; width: 100%; max-width: calc(560 * var(--px));
+  padding: calc(14 * var(--px)) calc(18 * var(--px));
+  background: var(--k-40); color: var(--w-100);
+  border: max(1px, calc(2 * var(--px))) solid var(--w-30);
+  font: 400 var(--fs-body)/1.2 var(--font-body); outline: none;
+}
+.dr3-clubpage input::placeholder { color: var(--w-40); }
+.dr3-clubpage textarea { min-height: calc(96 * var(--px)); resize: vertical; line-height: 1.4; }
+.dr3-clubpage input:focus-visible,
+.dr3-clubpage select:focus-visible,
+.dr3-clubpage textarea:focus-visible {
+  background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto;
+  border-color: transparent; color: var(--dr2-ink);
+}
+
+/* championship selector */
+.dr3-clubpage .champ-selector { display: flex; align-items: center; gap: calc(16 * var(--px)); margin-top: calc(24 * var(--px)); }
+.dr3-clubpage .champ-arrow {
+  width: calc(56 * var(--px)); height: calc(56 * var(--px)); padding: 0;
+  font-size: calc(20 * var(--px)); color: var(--w-60);
+}
+.dr3-clubpage .champ-center {
+  display: flex; align-items: baseline; gap: calc(18 * var(--px)); min-width: 0;
+  padding: calc(10 * var(--px)) calc(20 * var(--px));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+}
+.dr3-clubpage .champ-name {
+  font: italic var(--fw-display) calc(30 * var(--px))/1 var(--font-display);
+  color: var(--w-100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dr3-clubpage .champ-window { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); white-space: nowrap; }
+
+/* round strip */
+.dr3-clubpage .round-strip {
+  display: flex; gap: calc(18 * var(--px)); overflow-x: auto; padding-bottom: calc(10 * var(--px));
+  margin-top: calc(24 * var(--px)); scrollbar-width: thin; scrollbar-color: var(--w-20) transparent;
+}
+.dr3-clubpage .round-strip::-webkit-scrollbar { height: calc(8 * var(--px)); }
+.dr3-clubpage .round-strip::-webkit-scrollbar-thumb { background: var(--w-20); }
+.dr3-clubpage button.round-box {
+  flex: 0 0 auto; width: 32%; min-width: calc(260 * var(--px));
+  display: block; padding: 0; border: none; background: none; text-align: left; cursor: pointer;
+}
+.dr3-clubpage .round-thumb-wrap {
+  position: relative; display: block; width: 100%; overflow: hidden;
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+}
+.dr3-clubpage .round-thumb {
+  display: block; width: 100%; aspect-ratio: 736/347; object-fit: cover;
+  filter: brightness(.55) blur(2px); transition: filter .15s ease;
+}
+.dr3-clubpage button.round-box:hover .round-thumb,
+.dr3-clubpage button.round-box.active .round-thumb { filter: none; }
+.dr3-clubpage button.round-box.active .round-thumb-wrap { border-color: var(--dr2-red); }
+.dr3-clubpage .round-class-thumb {
+  position: absolute; top: calc(12 * var(--px)); left: calc(12 * var(--px));
+  width: min(calc(84 * var(--px)), 22%); opacity: .7; transition: opacity .15s ease;
+}
+.dr3-clubpage button.round-box:hover .round-class-thumb,
+.dr3-clubpage button.round-box.active .round-class-thumb { opacity: 1; }
+.dr3-clubpage .round-loc {
+  position: absolute; left: 0; right: 0; bottom: calc(30 * var(--px));
+  padding: calc(6 * var(--px)) calc(12 * var(--px));
+  font: italic var(--fw-display) calc(22 * var(--px))/1.1 var(--font-display);
+  text-transform: uppercase; color: var(--w-100);
+  background: linear-gradient(transparent, rgb(0 0 0 / .72));
+}
+.dr3-clubpage .round-window {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: calc(6 * var(--px)) calc(12 * var(--px));
+  font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-80);
+  background: rgb(0 0 0 / .68); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* board toggles */
+.dr3-clubpage .board-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: calc(20 * var(--px)); margin-top: calc(24 * var(--px)); }
+.dr3-clubpage .mode-toggle {
+  display: inline-flex; padding: max(1px, calc(2 * var(--px)));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+}
+.dr3-clubpage .mode-btn {
+  padding: calc(10 * var(--px)) calc(24 * var(--px));
+  font: italic var(--fw-display) calc(22 * var(--px))/1 var(--font-display);
+  text-transform: uppercase; letter-spacing: .05em; color: var(--w-60);
+  background: none; border: none;
+}
+.dr3-clubpage .mode-btn + .mode-btn { border-left: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-clubpage .mode-btn.active {
+  color: var(--dr2-ink); background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto;
+}
+.dr3-clubpage .stage-bar { display: flex; flex-wrap: wrap; gap: calc(8 * var(--px)); }
+.dr3-clubpage .stage-btn {
+  padding: calc(8 * var(--px)) calc(14 * var(--px));
+  font: 400 var(--fs-small)/1.1 var(--font-body); color: var(--w-80);
+}
+.dr3-clubpage .stage-btn.active {
+  color: var(--dr2-ink); background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto;
+  border-color: transparent;
+}
+
+/* board info chips */
+.dr3-clubpage .board-info { display: flex; flex-direction: column; gap: calc(10 * var(--px)); margin-top: calc(18 * var(--px)); }
+.dr3-clubpage .board-info-row { display: flex; flex-wrap: wrap; gap: calc(10 * var(--px)); }
+
+/* tables */
+.dr3-clubpage .table-wrap {
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  overflow-x: auto; margin-top: calc(20 * var(--px));
+  scrollbar-width: thin; scrollbar-color: var(--w-20) transparent;
+}
+.dr3-clubpage .table-wrap::-webkit-scrollbar { height: calc(8 * var(--px)); }
+.dr3-clubpage .table-wrap::-webkit-scrollbar-thumb { background: var(--w-20); }
+.dr3-clubpage table { width: 100%; border-collapse: collapse; font: 400 calc(20 * var(--px))/1.2 var(--font-body); color: var(--w-100); }
+.dr3-clubpage th,
+.dr3-clubpage td {
+  height: var(--lead-h, calc(50 * var(--px))); padding: 0 calc(9 * var(--px));
+  border-bottom: max(1px, calc(2 * var(--px))) solid var(--w-10);
+  text-align: left; white-space: nowrap; vertical-align: middle;
+}
+.dr3-clubpage thead th {
+  color: var(--w-50); font: 400 var(--fs-small)/1.1 var(--font-body);
+  text-transform: uppercase; letter-spacing: .05em;
+  border-bottom-color: var(--w-60); background: var(--k-40);
+}
+.dr3-clubpage tbody tr:nth-child(even) td { background: rgb(255 255 255 / .02); }
+.dr3-clubpage tbody tr:last-child td { border-bottom: none; }
+
+/* event board */
+.dr3-clubpage table.board { min-width: calc(1180 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(1),
+.dr3-clubpage table.board td:nth-child(1) { width: calc(48 * var(--px)); text-align: center; color: var(--w-50); }
+.dr3-clubpage table.board th:nth-child(2),
+.dr3-clubpage table.board td:nth-child(2) { min-width: calc(260 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(3),
+.dr3-clubpage table.board td:nth-child(3) { min-width: calc(240 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(4),
+.dr3-clubpage table.board td:nth-child(4),
+.dr3-clubpage table.board th:nth-child(5),
+.dr3-clubpage table.board td:nth-child(5),
+.dr3-clubpage table.board th:nth-child(6),
+.dr3-clubpage table.board td:nth-child(6),
+.dr3-clubpage table.board th:nth-child(7),
+.dr3-clubpage table.board td:nth-child(7) { text-align: center; }
+.dr3-clubpage table.board th:nth-child(4),
+.dr3-clubpage table.board td:nth-child(4) { width: calc(72 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(5),
+.dr3-clubpage table.board td:nth-child(5) { width: calc(56 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(6),
+.dr3-clubpage table.board td:nth-child(6) { width: calc(72 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(7),
+.dr3-clubpage table.board td:nth-child(7) { width: calc(88 * var(--px)); }
+.dr3-clubpage table.board th.num,
+.dr3-clubpage table.board td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.dr3-clubpage table.board th:nth-child(8),
+.dr3-clubpage table.board td:nth-child(8) { width: calc(88 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(9),
+.dr3-clubpage table.board td:nth-child(9) { width: calc(110 * var(--px)); }
+.dr3-clubpage table.board th:nth-child(10),
+.dr3-clubpage table.board td:nth-child(10) { width: calc(110 * var(--px)); }
+.dr3-clubpage .split-col { min-width: calc(76 * var(--px)); text-align: right; font-variant-numeric: tabular-nums; }
+.dr3-clubpage .expand-head,
+.dr3-clubpage .expand-cell { width: calc(48 * var(--px)); text-align: center; }
+.dr3-clubpage .expand-btn,
+.dr3-clubpage #splits-toggle {
+  padding: 0; margin: 0; border: none; background: none;
+  color: var(--dr2-red); font-size: calc(16 * var(--px)); line-height: 1; cursor: pointer;
+}
+.dr3-clubpage .board-empty td { text-align: center; color: var(--w-50); padding: calc(24 * var(--px)); }
+.dr3-clubpage .board-row.dnf td { color: var(--club-warn); }
+.dr3-clubpage .dnf-tag {
+  margin-left: calc(8 * var(--px)); padding: calc(2 * var(--px)) calc(6 * var(--px));
+  border: max(1px, calc(2 * var(--px))) solid var(--club-warn);
+  font-size: calc(14 * var(--px)); color: var(--club-warn);
+}
+.dr3-clubpage td.split-best { color: var(--dr2-green-deep); font-weight: 600; }
+.dr3-clubpage td.split-worse { color: var(--dr2-red); }
+
+/* board cell media */
+.dr3-clubpage .tyre-cell,
+.dr3-clubpage .input-cell,
+.dr3-clubpage .spare-cell { white-space: nowrap; }
+.dr3-clubpage .driver-link { color: var(--w-100); text-decoration: none; font-weight: 500; }
+.dr3-clubpage .driver-link:hover { color: var(--dr2-red); }
+.dr3-clubpage .flag { height: calc(20 * var(--px)); width: auto; vertical-align: -.18em; margin-right: calc(8 * var(--px)); }
+.dr3-clubpage .input-icon img { height: calc(24 * var(--px)); width: auto; vertical-align: middle; }
+.dr3-clubpage .tyre-img img { height: calc(28 * var(--px)); width: auto; vertical-align: middle; }
+.dr3-clubpage .stacked-tyres { display: inline-flex; align-items: center; }
+.dr3-clubpage .stacked-tyres img + img { margin-left: calc(-8 * var(--px)); }
+.dr3-clubpage .input-tip { display: inline-block; height: calc(14 * var(--px)); width: auto; vertical-align: middle; opacity: .55; }
+
+/* championship standings */
+.dr3-clubpage .standings-title { margin-top: calc(40 * var(--px)); }
+.dr3-clubpage table.standings { min-width: calc(760 * var(--px)); }
+.dr3-clubpage table.standings th:nth-child(1),
+.dr3-clubpage table.standings td:nth-child(1) { width: calc(48 * var(--px)); text-align: center; color: var(--w-50); }
+.dr3-clubpage table.standings th:nth-child(2),
+.dr3-clubpage table.standings td:nth-child(2) { min-width: calc(260 * var(--px)); }
+.dr3-clubpage table.standings .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dr3-clubpage table.standings td.strong { color: var(--dr2-red); font-weight: 700; }
+.dr3-clubpage .ps-bonus { color: var(--dr2-red); font-size: .85em; margin-left: calc(4 * var(--px)); }
+.dr3-clubpage .standings-note { margin-top: calc(12 * var(--px)); font: 400 var(--fs-small)/1.3 var(--font-body); color: var(--w-50); }
+
+/* members + championships tables */
+.dr3-clubpage .club-members th:nth-child(2),
+.dr3-clubpage .club-members td:nth-child(2) { width: calc(140 * var(--px)); text-align: center; }
+.dr3-clubpage .club-members th:nth-child(3),
+.dr3-clubpage .club-members td:nth-child(3),
+.dr3-clubpage .club-members th:nth-child(4),
+.dr3-clubpage .club-members td:nth-child(4),
+.dr3-clubpage .club-members th:nth-child(5),
+.dr3-clubpage .club-members td:nth-child(5) { text-align: right; font-variant-numeric: tabular-nums; }
+.dr3-clubpage .club-members td.dim { color: var(--w-30); }
+.dr3-clubpage .club-members td:last-child,
+.dr3-clubpage .club-champs td:last-child { text-align: right; }
+.dr3-clubpage .club-champs th:nth-child(2),
+.dr3-clubpage .club-champs td:nth-child(2) { width: calc(140 * var(--px)); text-align: center; }
+.dr3-clubpage .club-champs th:nth-child(3),
+.dr3-clubpage .club-champs td:nth-child(3),
+.dr3-clubpage .club-champs th:nth-child(4),
+.dr3-clubpage .club-champs td:nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* new championship form */
+.dr3-clubpage .new-champ-intro {
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10);
+  padding: calc(24 * var(--px)); margin-top: calc(24 * var(--px));
+}
+.dr3-clubpage .new-champ-intro p {
+  margin: 0; max-width: none; font: 400 var(--fs-body)/1.5 var(--font-body); color: var(--w-80);
+}
+.dr3-clubpage .champ-actions { display: flex; flex-wrap: wrap; gap: calc(24 * var(--px)); margin-top: calc(28 * var(--px)); }
+.dr3-clubpage .new-champ-intro form {
+  display: flex; flex-direction: column; align-items: flex-start; gap: calc(12 * var(--px));
+  max-width: calc(380 * var(--px));
+}
+.dr3-clubpage .new-champ-intro select { width: auto; max-width: none; margin-top: calc(10 * var(--px)); }
+.dr3-clubpage .new-champ-intro button,
+.dr3-clubpage .new-champ-intro a.btn { margin-top: calc(6 * var(--px)); }
+
+/* invite links + token box */
+.dr2-main .token-box {
+  display: flex; align-items: center; gap: calc(16 * var(--px));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+  padding: calc(14 * var(--px)) calc(20 * var(--px)); margin-top: calc(18 * var(--px));
+}
+.dr2-main .token-value {
+  flex: 1; overflow-wrap: anywhere; color: var(--w-100);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: calc(24 * var(--px));
+}
+.dr3-clubpage .invite-link-row { margin-top: calc(18 * var(--px)); }
 
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {

@@ -439,8 +439,19 @@ def _recent_row_links(row):
         )
     elif vid:
         if row.get('track_id'):
-            row['event_url'] = url_for(
-                'preview.leaderboard', stage=row['track_id'], car=vid)
+            kwargs = {'stage': row['track_id']}
+            if row.get('source_type') in {'timetrial', 'official'}:
+                try:
+                    from dr2server.game_data import Track
+
+                    loc = Track(int(row['track_id'])).location
+                    if loc is not None:
+                        kwargs['loc'] = int(loc)
+                except (TypeError, ValueError):
+                    pass
+            else:
+                kwargs['car'] = vid
+            row['event_url'] = url_for('preview.leaderboard', **kwargs)
         else:
             row['event_url'] = url_for('preview.leaderboard', car=vid)
     else:
@@ -519,6 +530,7 @@ def _preview_recent_times(offset=0, limit=None):
                 'club': '',
                 'club_id': '',
                 'event_label': label,
+                'source_type': run.source_type or '',
                 'event_id': run.event_id,
                 'flat_stage_index': run.flat_stage_index,
                 'track_id': run.track_id,
@@ -590,7 +602,8 @@ def _preview_board_assets(board):
     if not board:
         return board
     for row in board.get('rows') or []:
-        row['driver_url'] = '/preview/drivers'
+        url = row.get('driver_url') or ''
+        row['driver_url'] = '/preview' + url if url.startswith('/profile/') else '/preview/drivers'
         car = row.get('car_url') or ''
         if car.startswith('/vehicles?'):
             row['car_url'] = '/preview' + car
@@ -616,7 +629,8 @@ def _preview_board_assets(board):
 
 def _preview_standings_assets(table):
     for row in (table or {}).get('rows') or []:
-        row['driver_url'] = '/preview/drivers'
+        url = row.get('driver_url') or ''
+        row['driver_url'] = '/preview' + url if url.startswith('/profile/') else '/preview/drivers'
     return table
 
 
@@ -1324,6 +1338,7 @@ def _drivers_context():
     try:
         from .db import db
         from .models import StageRun, User
+        from .countries import flag_url
         from sqlalchemy import func
         agg = (db.session.query(StageRun.username, func.count(StageRun.id),
                                 func.sum(StageRun.distance_m))
@@ -1331,24 +1346,28 @@ def _drivers_context():
         finished = dict(db.session.query(StageRun.username, func.count(StageRun.id))
                         .filter(StageRun.player_finished.is_(True))
                         .group_by(StageRun.username).all())
+        total = User.query.count()
     except Exception:
-        return None
-    if not agg:
         return None
     users = {u.username: u for u in User.query.all()}
     data = []
     for username, stages, dist_m in agg:
+        m = int(dist_m or 0)
+        if m <= 0:
+            continue
         u = users.get(username)
         data.append({
+            'username': username,
             'driver': (u.display_name or username) if u else username,
+            'flag_url': flag_url((u.country or '') if u else ''),
             'stages': int(stages),
             'completed': int(finished.get(username, 0)),
-            '_m': int(dist_m or 0),
+            '_m': m,
         })
     data.sort(key=lambda r: (-r['_m'], r['driver']))
     for r in data:
-        r['distance'] = f"{r.pop('_m') / 1000:,.0f} km"
-    return {'drivers': data[:25], 'total': len(data)}
+        r['distance'] = f"{r.pop('_m') / 1000:,.1f} km"
+    return {'drivers': data, 'total': total}
 
 
 def _drive_icon_url(specs: dict) -> str:
@@ -1375,35 +1394,31 @@ def _car_payload(vid: int) -> dict:
     from .pages.views import _car_page_data
 
     d = _car_page_data(int(vid))
+    for row in d.get('distance') or []:
+        url = row.get('driver_url') or ''
+        row['driver_url'] = '/preview' + url if url.startswith('/profile/') else '/preview/drivers'
     d['image_url'] = A.dr2_car_url(d['vehicle_id']) or d['image_url']
     d['class_icon'] = (A.dr2_class_icon(d['class_id'])
-                       if d.get('class_id') is not None else '')
+                        if d.get('class_id') is not None else '')
     d['drive_icon'] = _drive_icon_url(d.get('specs') or {})
     d['liveries'] = A.dr2_liveries(d['vehicle_id'])
     return d
 
 
 def _vehicles_context():
-    cars = A.dr2_all_cars()
-    by_class: dict[str, list] = {}
-    order: list[str] = []
-    ids: set[str] = set()
-    for c in cars:
-        label = c['class_label'] or 'Unclassified'
-        if label not in by_class:
-            by_class[label] = []
-            order.append(label)
-        by_class[label].append((c['vehicle_id'], c['name']))
-        ids.add(str(c['vehicle_id']))
+    from .leaderboard import car_options
+
+    groups = car_options()
+    ids = {str(vid) for _, opts in groups for vid, _ in opts}
+    first = next((str(vid) for _, opts in groups for vid, _ in opts), '')
 
     sel = request.args.get('vehicle') or request.args.get('car') or ''
     if not sel or str(sel) not in ids:
-        sel = str(cars[0]['vehicle_id']) if cars else ''
+        sel = first
 
     data = _car_payload(int(sel)) if sel else {}
-    return {'groups': [(lbl, by_class[lbl]) for lbl in order],
-            'selected': sel, 'data': data,
-            'total': len(cars), 'class_count': A.dr2_class_count()}
+    return {'groups': groups, 'selected': sel, 'data': data,
+            'total': len(ids), 'class_count': len(groups)}
 
 
 # ── Routes ───────────────────────────────────────────────
@@ -1769,6 +1784,8 @@ def _account_context(user):
         if m.club is None:
             continue
         role = club_role(m.club, user.username) or 'member'
+        if role not in {'owner', 'admin'}:
+            continue
         clubs.append({
             'name': m.club.name,
             'role': role.capitalize(),

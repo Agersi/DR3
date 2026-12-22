@@ -131,7 +131,7 @@
         {% for m in members %}
           {% set p = podiums.get(m.user.username) or {'gold': 0, 'silver': 0, 'bronze': 0} %}
         <tr>
-          <td>{{ flag_img(flag_url(m.user.country)) }}<a class="driver-link" href="{{ url_for('preview.drivers') }}">{{ m.user.display_name or m.user.username }}</a></td>
+          <td>{{ flag_img(flag_url(m.user.country)) }}<a class="driver-link" href="{{ url_for('preview.profile', username=m.user.username) }}">{{ m.user.display_name or m.user.username }}</a></td>
           <td>
             {% if m.role == 'owner' %}<span class="chip chip-accent">Owner</span>
             {% elif m.role == 'admin' %}<span class="chip chip-warn">Admin</span>

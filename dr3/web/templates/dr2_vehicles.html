@@ -93,7 +93,7 @@
     <tbody id="vf-distance-body">
       {% for row in data.distance %}
       <tr>
-        <td>{% if row.flag_url %}<img class="dr3-flag" src="{{ row.flag_url }}" alt="">{% endif %}<a href="{{ row.driver_url }}">{{ row.display_name }}</a></td>
+        <td><a class="dr3-distlink" href="{{ row.driver_url }}">{% if row.flag_url %}<img class="dr3-flag" src="{{ row.flag_url }}" alt="">{% endif %}{{ row.display_name }}</a></td>
         <td class="is-num">{{ row.km_text }} km</td>
       </tr>
       {% else %}
@@ -234,18 +234,18 @@
     rows.forEach(function (r) {
       var tr = document.createElement('tr');
       var td1 = document.createElement('td');
+      var a = document.createElement('a');
+      a.className = 'dr3-distlink';
+      a.href = r.driver_url;
       if (r.flag_url) {
         var img = document.createElement('img');
         img.className = 'dr3-flag';
         img.src = r.flag_url;
         img.alt = '';
         img.loading = 'lazy';
-        td1.appendChild(img);
-        td1.appendChild(document.createTextNode(' '));
+        a.appendChild(img);
       }
-      var a = document.createElement('a');
-      a.href = r.driver_url;
-      a.textContent = r.display_name;
+      a.appendChild(document.createTextNode(r.display_name));
       td1.appendChild(a);
       var td2 = document.createElement('td');
       td2.className = 'is-num';
