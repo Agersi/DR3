@@ -9,6 +9,7 @@
   <summary>Create a club</summary>
   <form method="post" action="{{ url_for('clubs.create_club') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
     <label for="pc_name">Name</label>
     <input id="pc_name" name="name" maxlength="40" required placeholder="e.g. Gravel Gods">
     <label for="pc_desc">Description</label>

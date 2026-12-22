@@ -361,6 +361,18 @@ def _soonest_event_ends(club_ids: set[str], now: datetime) -> dict[str, datetime
 
 # ── Web-session token management ─────────────────────────
 
+def _local_next() -> str | None:
+    """Safe same-origin ``next`` form field for post-action redirects
+    (single leading slash, no scheme; SITE_URL subpath prefix restored)."""
+    nxt = request.form.get('next') or ''
+    if not nxt.startswith('/') or nxt.startswith('//') or '\\' in nxt or '://' in nxt:
+        return None
+    root = request.script_root.rstrip('/')
+    if root and not nxt.startswith(root + '/'):
+        nxt = root + nxt
+    return nxt
+
+
 @game_api_bp.route('/api/token/generate', methods=['POST'])
 @login_required
 def api_token_generate():
@@ -369,7 +381,7 @@ def api_token_generate():
             gt.revoked_at = utcnow()
     gt = issue_game_token(g.user)
     session['new_game_token'] = gt.token
-    return redirect(url_for('pages.dashboard'))
+    return redirect(_local_next() or url_for('pages.dashboard'))
 
 
 @game_api_bp.route('/api/token/revoke', methods=['POST'])
@@ -381,7 +393,7 @@ def api_token_revoke():
             gt.revoked_at = utcnow()
     db.session.commit()
     flash('Game token revoked.', 'info')
-    return redirect(url_for('pages.dashboard'))
+    return redirect(_local_next() or url_for('pages.dashboard'))
 
 
 # ── Game API (Bearer dr3_ token; legacy df_ tokens valid) ──

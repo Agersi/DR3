@@ -1,0 +1,28 @@
+{% extends "dr2_base.html" %}
+{% block title %}Invitation to {{ club.name }} — DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb"><a href="{{ url_for('preview.clubs') }}">Clubs</a> / Invitation</p>
+
+<div class="dr2-header">You've been invited</div>
+<p class="dr3-prose">Join <strong>{{ club.name }}</strong>.</p>
+
+<section class="dr3-card">
+  <h2 class="dr3-card__title">{{ club.name }}</h2>
+  <div class="dr3-note">{% if visibility == 'public' %}Public{% else %}Private{% endif %} · {% if club.join_policy == 'approval' %}Approval to join{% else %}Open join{% endif %}</div>
+  {% if club.description %}<p class="dr3-prose">{{ club.description }}</p>{% endif %}
+
+  {% if not current_user_obj %}
+  <p class="dr3-note">Sign in to accept this invite.</p>
+  <a class="dr3-card__btn" href="{{ url_for('preview.login', next=url_for('preview.club_invite_landing', club_id=club.id, token=token)) }}">Log in</a>
+  {% elif not current_user_obj.email_verified %}
+  <p class="dr3-note">Please verify your email before joining clubs.</p>
+  <a class="dr3-card__btn" href="{{ url_for('preview.account') }}">Go to account settings</a>
+  {% else %}
+  <form method="post" action="{{ url_for('clubs.join_via_invite_link', club_id=club.id, token=token) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
+    <button type="submit" class="dr3-card__btn">Accept invite and join {{ club.name }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

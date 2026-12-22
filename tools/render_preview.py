@@ -1,31 +1,49 @@
-"""Render-check the DR2 design-preview pages without a running server.
+"""Post-swap render check: the DR2 site owns the root, the old design lives under /old.
 
 Boots the Flask app against a throwaway SQLite DB using the same env as
-smoke_test.py, then GETs each given page path and prints the HTTP status plus
-whether the expected DR2 markers are present. Reusable as more DR2 preview
-pages are ported (Phase 1+ of the redesign).
+smoke_test.py, then verifies:
+  * every root DR2 page renders with the dr2-backdrop body class,
+  * every /old/* page renders the old design (style.css link, no dr2 backdrop),
+  * legacy /preview/* URLs 301-redirect to their new root locations.
 
 Usage:
-    python tools/render_preview.py [PATH ...]
-    # default PATH = every /preview/* route below
+    python tools/render_preview.py [PATH ...]   # default = the full swap matrix
 """
 import os
 import sys
 
-DEFAULT_PATHS = [
-    '/preview',
-    '/preview/home',
-    '/preview/login',
-    '/preview/register',
-    '/preview/clubs',
-    '/preview/club',
-    '/preview/event',
-    '/preview/leaderboard',
-    '/preview/vehicles',
-    '/preview/drivers',
-    '/preview/account',
-    '/preview/install',
-    '/preview/about',
+# (path, expected status) for pages that must render in place (no redirect).
+DR2_ROOT_PAGES = [
+    ('/', 200),
+    ('/login', 200),
+    ('/register', 200),
+    ('/forgot_password', 200),
+    ('/clubs', 200),
+    ('/leaderboard', 200),
+    ('/vehicles', 200),
+    ('/drivers', 200),
+    ('/install', 200),
+    ('/about', 200),
+]
+
+OLD_PAGES = [
+    ('/old/', 200),
+    ('/old/clubs', 200),
+    ('/old/login', 200),
+    ('/old/register', 200),
+    ('/old/install', 200),
+    ('/old/about', 200),
+    ('/old/leaderboard', 200),
+    ('/old/vehicles', 200),
+    ('/old/drivers', 200),
+]
+
+# Legacy pre-swap preview URLs -> where they must 301.
+LEGACY_REDIRECTS = [
+    ('/preview', '/'),
+    ('/preview/home', '/'),
+    ('/preview/forgot_password', '/forgot_password'),
+    ('/preview/api/recent-times', '/api/home/recent-times'),
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,9 +62,9 @@ def _env() -> None:
 
 
 def main(argv):
-    paths = argv[1:] or DEFAULT_PATHS
+    paths = argv[1:] or [p for p, _ in DR2_ROOT_PAGES + OLD_PAGES]
     _env()
-    if DB_PATH.endswith('.db') and os.path.exists(DB_PATH):
+    if os.path.exists(DB_PATH):
         os.unlink(DB_PATH)
     sys.path.insert(0, WEB)
     from app import create_app  # noqa: E402
@@ -58,10 +76,21 @@ def main(argv):
         r = client.get(p, follow_redirects=True)
         body = r.get_data(as_text=True)
         has_backdrop = 'dr2-backdrop' in body
-        has_table = 'dr2-table' in body
-        print(f'{p}: {r.status_code} backdrop={has_backdrop} table={has_table}')
-        if r.status_code != 200 or not has_backdrop:
-            ok = False
+        has_old_css = 'css/style.css' in body
+        print(f'{p}: {r.status_code} backdrop={has_backdrop} old-css={has_old_css}')
+        if p.startswith('/old/'):
+            good = r.status_code == 200 and has_old_css and not has_backdrop
+        else:
+            good = r.status_code == 200 and has_backdrop
+        ok = ok and good
+
+    for src, want in LEGACY_REDIRECTS:
+        r = client.get(src, follow_redirects=False)
+        loc = r.headers.get('Location', '')
+        good = r.status_code == 301 and loc.split('?')[0] == want
+        print(f'{src}: {r.status_code} -> {loc} (want 301 -> {want})')
+        ok = ok and good
+
     return 0 if ok else 1
 
 

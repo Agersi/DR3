@@ -73,7 +73,7 @@ def main() -> int:
     r = client.get('/register')
     reg_html = r.get_data(as_text=True)
     check('register page has country select menu',
-          '<select id="country"' in reg_html
+          '<select id="register-country"' in reg_html
           and 'value="Denmark"' in reg_html and 'value="United States"' in reg_html
           and 'value="Wales"' in reg_html and 'value="Scotland"' in reg_html,
           f'status={r.status_code}')
@@ -87,24 +87,24 @@ def main() -> int:
         check('new signup auto-joined the configured club',
               m is not None and m.role == 'member')
 
-    # 2. verify email
+    # 2. verify email (root DR2 twin — lands on the account page)
     r = client.get(f'/verify_email/{verify_token}', follow_redirects=True)
-    check('verify email lands on dashboard', '/dashboard' in r.request.path, r.request.path)
+    check('verify email lands on account', '/account' in r.request.path, r.request.path)
 
-    # 3. login (fresh session)
+    # 3. login (fresh session; root DR2 handler redirects to home)
     client.post('/logout')
     r = client.post('/login', data={'username': 'smokedriver', 'password': 'password123'},
                     follow_redirects=False)
-    check('login redirects to dashboard', r.status_code == 302 and '/dashboard' in r.headers.get('Location', ''),
+    check('login redirects to home', r.status_code == 302 and r.headers.get('Location', '').rstrip('/') in ('', '/'),
           f"loc={r.headers.get('Location')}")
 
     # 3b. account page: country select preselects the stored value (backlog #40)
-    r = client.get('/account')
+    r = client.get('/old/account')
     acc_html = r.get_data(as_text=True)
     check('account page country select preselects current country',
           '<option value="Sweden" selected' in acc_html, f'status={r.status_code}')
 
-    r = client.get('/profile/smokedriver')
+    r = client.get('/old/profile/smokedriver')
     prof_html = r.get_data(as_text=True)
     check('profile page shows country flag',
           'sweden-flag.png' in prof_html and 'Sweden' in prof_html,
@@ -1771,7 +1771,7 @@ def main() -> int:
     # Leaderboard: the producing run's snapshot rides on its row — stage 0 has
     # no start state; stage 1 carries stage 0's snapshot with fresh per-tyre
     # fields (compound changed at service).
-    lb0 = client.get('/leaderboard?stage=620&car=566').get_data(as_text=True)
+    lb0 = client.get('/old/leaderboard?stage=620&car=566').get_data(as_text=True)
     # The attribute content is HTML-escaped JSON (quotes as &#34;/&quot;), so
     # unescape before parsing.
     _td0 = re.search(r'data-td="([^"]*)"', lb0)
@@ -1780,7 +1780,7 @@ def main() -> int:
           and json.loads(_html.unescape(_td0.group(1)))
           == [{'s': 0, 'd': _dmg_a, 'd0': None}],
           f'td={_td0.group(1) if _td0 else None}')
-    lb1 = client.get('/leaderboard?stage=621&car=566').get_data(as_text=True)
+    lb1 = client.get('/old/leaderboard?stage=621&car=566').get_data(as_text=True)
     _td1 = re.search(r'data-td="([^"]*)"', lb1)
     check('leaderboard: official stage-1 row carries start state with fresh tyres',
           _td1 is not None
@@ -1808,13 +1808,13 @@ def main() -> int:
         for _e in _at_rows:
             _e.submitted_at = utcnow() - timedelta(hours=3)
         db.session.commit()
-    lb_at = client.get('/leaderboard?stage=620&car=566').get_data(as_text=True)
+    lb_at = client.get('/old/leaderboard?stage=620&car=566').get_data(as_text=True)
     check('leaderboard: tyre cell carries the time-set timestamp for the popup',
           bool(_at_rows) and 'data-at="3h ago"' in lb_at,
           f'rows={len(_at_rows)}')
 
     # Account page: favorite pickers + profile stat visibility checkboxes.
-    r = client.get('/account')
+    r = client.get('/old/account')
     acc_html = r.get_data(as_text=True)
     check('account page has favorite car/location selects',
           '<select id="favorite_car_id"' in acc_html
@@ -1839,7 +1839,7 @@ def main() -> int:
               'show_device_name', 'show_days_played',
               'show_seconds_played', 'show_sessions')))
 
-    r = client.post('/account', data={
+    r = client.post('/old/account', data={
         'action': 'profile', 'display_name': 'Smoke Driver',
         'country': 'Sweden', 'bio': '',
         'favorite_car_id': '565', 'favorite_location_id': '4',
@@ -1848,7 +1848,7 @@ def main() -> int:
     check('account profile save with favorites redirects',
           r.status_code == 302, f'status={r.status_code}')
 
-    r = client.post('/account', data={
+    r = client.post('/old/account', data={
         'action': 'profile', 'display_name': 'Smoke Driver',
         'country': 'Sweden', 'bio': '',
         'favorite_car_id': '565', 'favorite_location_id': '4',
@@ -1856,10 +1856,10 @@ def main() -> int:
         'view_profile': '1',
     }, follow_redirects=False)
     check('account View Profile saves and redirects to the profile page',
-          r.status_code == 302 and '/profile/smokedriver' in (r.headers.get('Location') or ''),
+          r.status_code == 302 and '/old/profile/smokedriver' in (r.headers.get('Location') or ''),
           f'status={r.status_code} loc={r.headers.get("Location")}')
 
-    r = client.get('/profile/smokedriver')
+    r = client.get('/old/profile/smokedriver')
     prof_html = r.get_data(as_text=True)
     check('profile shows driving stats panel',
           'Driving' in prof_html and 'Stages driven' in prof_html
@@ -1888,7 +1888,7 @@ def main() -> int:
           f'status={r.status_code}')
 
     # Play counters render as chip-warn chips on one row after the table.
-    r = client.post('/account', data={
+    r = client.post('/old/account', data={
         'action': 'profile', 'display_name': 'Smoke Driver',
         'country': 'Sweden', 'bio': '',
         'favorite_car_id': '565', 'favorite_location_id': '4',
@@ -1897,7 +1897,7 @@ def main() -> int:
     }, follow_redirects=False)
     check('account profile save with play counters visible redirects',
           r.status_code == 302, f'status={r.status_code}')
-    prof_chips = client.get('/profile/smokedriver').get_data(as_text=True)
+    prof_chips = client.get('/old/profile/smokedriver').get_data(as_text=True)
     check('profile: play counters are chip-warn chips in one row after the table',
           '<div class="chips-row play-chips">' in prof_chips
           and prof_chips.count('<span class="chip chip-warn">') == 3
@@ -1909,7 +1909,7 @@ def main() -> int:
           f'status={r.status_code}')
 
     # home recent-times rows carry the driver's flag url (backlog #40)
-    r = client.get('/api/home/recent-times?offset=0&limit=25')
+    r = client.get('/old/api/home/recent-times?offset=0&limit=25')
     j = r.get_json() or {}
     rows = j.get('rows') or []
     check('home recent-times row carries driver flag url',
@@ -2425,7 +2425,7 @@ def main() -> int:
             ver_file.unlink()
 
     # 7c. home recent-times endpoint (front page infinite-scroll source)
-    r = client.get('/api/home/recent-times?offset=0&limit=25')
+    r = client.get('/old/api/home/recent-times?offset=0&limit=25')
     j = r.get_json() or {}
     rows = j.get('rows') or []
     check('recent-times returns the posted stage time',
@@ -2440,10 +2440,10 @@ def main() -> int:
           and rows[0].get('tyre_damage') == [],
           str(rows)[:300])
     check('recent-times row carries driver/car links (no club on this event)',
-          rows[0].get('driver_url') == '/profile/smokedriver'
-          and rows[0].get('car_url') == '/vehicles?vehicle=1'
+          rows[0].get('driver_url') == '/old/profile/smokedriver'
+          and rows[0].get('car_url') == '/old/vehicles?vehicle=1'
           and rows[0].get('club_url') == '', str(rows)[:300])
-    r = client.get('/api/home/recent-times?offset=1&limit=25')
+    r = client.get('/old/api/home/recent-times?offset=1&limit=25')
     j = r.get_json() or {}
     check('recent-times short page signals end of list',
           (j.get('rows') or []) == [], str(j))
@@ -2538,14 +2538,14 @@ def main() -> int:
             flat_stage_index=1, comp_damage_json=json.dumps(_link_dmg1)))
         db.session.commit()
 
-    r = client.get('/api/home/recent-times?offset=0&limit=25')
+    r = client.get('/old/api/home/recent-times?offset=0&limit=25')
     rows = (r.get_json() or {}).get('rows') or []
     link = next((x for x in rows if x.get('club_url')), None)
     check('recent-times row links driver/club/car pages',
           link is not None
-          and link['driver_url'] == '/profile/smokedriver'
-          and link['club_url'] == '/clubs/smoke-link-club'
-          and link['car_url'] == '/vehicles?vehicle=565'
+          and link['driver_url'] == '/old/profile/smokedriver'
+          and link['club_url'] == '/old/clubs/smoke-link-club'
+          and link['car_url'] == '/old/vehicles?vehicle=565'
           and link['car'] == 'Porsche 911 RGT Rally Spec', str(link or rows)[:300])
     check('recent-times row carries tuning fields (run detail + stage entry)',
           link is not None
@@ -2571,6 +2571,49 @@ def main() -> int:
                                          'd0': {**_link_dmg0, 'wheels_wear': 0,
                                                 'wheels_impact': 0}}],
           str(row2_1)[:300])
+
+    # 7c-2b. root DR2 recent-times endpoint (new contract): driver/vehicle/class
+    # links + a per-row event link (club board or leaderboard). Structural
+    # checks only — the row set depends on every earlier fixture.
+    r = client.get('/api/home/recent-times?offset=0&limit=100')
+    j = r.get_json() or {}
+    rows = j.get('rows') or []
+    check('root recent-times returns 200 with rows',
+          r.status_code == 200 and len(rows) >= 1, str(j)[:300])
+    _rt_keys = {'driver', 'driver_url', 'driver_flag', 'event_label', 'event_url',
+                'car', 'vehicle_url', 'class_thumb_url', 'tyres', 'tyre_damage',
+                'conditions_label', 'spares', 'input', 'vr', 'camera', 'assists',
+                'time_text', 'at', 'at_text', 'tyres_text', 'input_text',
+                'camera_text'}
+    check('root recent-times rows carry the full DR2 key set',
+          all(_rt_keys <= set(row) for row in rows), str(rows)[:300])
+    _ats = [row.get('at') or '' for row in rows]
+
+    def _rt_dt(v):
+        from datetime import datetime as _dt
+        try:
+            return _dt.fromisoformat(v.replace(' ', 'T', 1))
+        except ValueError:
+            return _dt.min
+
+    _dt_vals = [_rt_dt(a) for a in _ats]
+    check('root recent-times sorted newest first',
+          _dt_vals == sorted(_dt_vals, reverse=True), str(_ats)[:200])
+    sm_row = next((x for x in rows if x.get('driver') == 'Smoke Driver'), None)
+    check('root recent-times Smoke Driver row links profile + vehicle page',
+          sm_row is not None
+          and sm_row['driver_url'] == '/profile/smokedriver'
+          and sm_row['vehicle_url'].startswith('/vehicles?vehicle=')
+          and sm_row['time_text'] and sm_row['at_text'], str(sm_row)[:300])
+    club_row = next((x for x in rows if x.get('event_label') == 'Smoke Link Club'), None)
+    check('root recent-times club row links the club event board',
+          club_row is not None
+          and club_row['event_url'] == '/club/smoke-link-club?event=smoke-link-event&round=0&stage=0'
+          and club_row['driver_url'] == '/profile/smokedriver', str(club_row)[:300])
+    tt_row = next((x for x in rows if x.get('event_label') in ('Timetrial', 'Official')), None)
+    check('root recent-times non-club row links a leaderboard board',
+          tt_row is not None and tt_row['event_url'].startswith('/leaderboard?'),
+          str(tt_row)[:300])
 
     # 7c-3. Vehicle page: /vehicles?vehicle=<id> preselects the vehicle, the old
     # /cars URLs redirect there. Fastest stages come from best_times (the site
@@ -2616,7 +2659,7 @@ def main() -> int:
         ])
         db.session.commit()
 
-    r = client.get('/vehicles?vehicle=565')
+    r = client.get('/old/vehicles?vehicle=565')
     html = r.get_data(as_text=True)
     check('car page preselects the ?vehicle= vehicle and shows name + class + tabs',
           r.status_code == 200 and 'Porsche 911 RGT Rally Spec' in html
@@ -2642,15 +2685,15 @@ def main() -> int:
           and 'id="car-fastest-overall-body"' in html
           and 'Fastest in class' in html and 'Fastest overall' in html
           and 'class="fastest-row"' in html
-          and '<div class="fd-inner"><a class="driver-link" href="/leaderboard?stage=437&amp;car=class-107">Sweet Lamb</a></div>' in html
-          and '<div class="fd-inner"><a class="driver-link" href="/leaderboard?stage=437">Sweet Lamb</a></div>' in html, '')
+          and '<div class="fd-inner"><a class="driver-link" href="/old/leaderboard?stage=437&amp;car=class-107">Sweet Lamb</a></div>' in html
+          and '<div class="fd-inner"><a class="driver-link" href="/old/leaderboard?stage=437">Sweet Lamb</a></div>' in html, '')
     # (exact totals are not asserted: earlier fixtures also drive car 565 —
     # cardriver's 5.2 km is exact because only our row uses that username)
     check('car page distance table: Smoke Driver first, Car Driver exactly 5.2 km',
           'Smoke Driver' in html and 'Car Driver' in html
           and '5.2 km' in html
           and html.find('Smoke Driver') < html.find('Car Driver'), '')
-    r = client.get('/api/vehicles/data?vehicle=565')
+    r = client.get('/old/api/vehicles/data?vehicle=565')
     j = r.get_json() or {}
     fs_overall = j.get('fastest_overall') or []
     fs_class = j.get('fastest_class') or []
@@ -2678,7 +2721,7 @@ def main() -> int:
     check('cars data API: distance table — Smoke Driver first, Car Driver exactly 5.2 km',
           dist and dist[0].get('username') == 'smokedriver'
           and card is not None and card.get('km') == 5.2
-          and card.get('driver_url') == '/profile/cardriver', str(dist)[:300])
+          and card.get('driver_url') == '/old/profile/cardriver', str(dist)[:300])
     check('cars data API: specs + terminal stats (DNF share of the car\'s runs)',
           j.get('specs', {}).get('engine_placement') == 'rear'
           and j.get('specs', {}).get('drivetrain') == 'rear'
@@ -2693,7 +2736,7 @@ def main() -> int:
                                   ['Terminal damage', '44.4% (4 of 9)']], str(j)[:300])
     _img = {}
     for _vid in (469, 514, 567, 587, 566, 581, 502, 580):
-        _img[_vid] = ((client.get(f'/api/vehicles/data?vehicle={_vid}')
+        _img[_vid] = ((client.get(f'/old/api/vehicles/data?vehicle={_vid}')
                        .get_json() or {}).get('image_url') or '')
     check('car matching: per-class optimal (near-names + duplicate names across classes)',
           _img[469] == '/static/cars/H2_RWD/renault_a110_1600_s.png'      # "Alpine Renault A110..." superset name
@@ -2704,26 +2747,26 @@ def main() -> int:
           and _img[566] == '/static/cars/Supercars/s1_eks_rx_quattro.png'
           and _img[580] == '/static/cars/Supercars_2019/208_wrx.png'
           and _img[502] == '/static/cars/Supercars/208_wrx.png', str(_img))
-    r = client.get('/api/vehicles/data?vehicle=999999')
+    r = client.get('/old/api/vehicles/data?vehicle=999999')
     check('cars data API 404 for unknown car id', r.status_code == 404,
           f'status={r.status_code}')
-    r = client.get('/cars/565')
+    r = client.get('/old/cars/565')
     check('old /cars/<id> URL redirects to the ?vehicle= page',
           r.status_code == 302 and r.headers.get('Location', '').endswith('/vehicles?vehicle=565'),
           f'status={r.status_code} loc={r.headers.get("Location")}')
-    r = client.get('/cars/1')
+    r = client.get('/old/cars/1')
     check('unknown car id redirects to the ?vehicle= page (falls back server-side)',
           r.status_code == 302 and r.headers.get('Location', '').endswith('/vehicles?vehicle=1'),
           f'status={r.status_code}')
-    r = client.get('/cars')
+    r = client.get('/old/cars')
     check('legacy /cars URL redirects to /vehicles',
-          r.status_code == 302 and r.headers.get('Location', '').endswith('/vehicles'),
+          r.status_code == 302 and r.headers.get('Location', '').endswith('/old/vehicles'),
           f'status={r.status_code} loc={r.headers.get("Location")}')
-    r = client.get('/vehicles/565')
+    r = client.get('/old/vehicles/565')
     check('/vehicles/<id> redirects to the ?vehicle= page',
           r.status_code == 302 and r.headers.get('Location', '').endswith('/vehicles?vehicle=565'),
           f'status={r.status_code} loc={r.headers.get("Location")}')
-    r = client.get('/vehicles')
+    r = client.get('/old/vehicles')
     html = r.get_data(as_text=True)
     check('/vehicles default: first catalog car selected (DS Automobiles DS 21)',
           r.status_code == 200 and 'DS Automobiles DS 21' in html
@@ -2924,7 +2967,7 @@ def main() -> int:
         m = _lb_board_re.search(page)
         return _no_timeago(m.group(0)) if m else 'MISSING-BOARD-TABLE'
 
-    lb_phy = client.get('/leaderboard?stage=580').get_data(as_text=True)
+    lb_phy = client.get('/old/leaderboard?stage=580').get_data(as_text=True)
     check('site lb physics: unfiltered board keeps every model row + shows the column',
           '<th class="phy-col">Physics</th>' in lb_phy
           and lb_phy.count('<td class="phy-col">') == 3
@@ -2932,20 +2975,20 @@ def main() -> int:
           and '<td class="phy-col">Original</td>' in lb_phy, '')
     check('site lb physics: unfiltered board shows each model best (2:30.000 epm + 2:40.000 orig)',
           '2:30.000' in lb_phy and '2:40.000' in lb_phy, '')
-    lb_phy_o = client.get('/leaderboard?stage=580&physics=orig').get_data(as_text=True)
+    lb_phy_o = client.get('/old/leaderboard?stage=580&physics=orig').get_data(as_text=True)
     check('site lb physics: orig filter scopes the board (column hidden when uniform)',
           '<th class="phy-col">' not in lb_phy_o
           and '2:40.000' in lb_phy_o and '3:15.000' in lb_phy_o
           and '2:30.000' not in lb_phy_o, '')
-    lb_phy_e = client.get('/leaderboard?stage=580&physics=epm').get_data(as_text=True)
+    lb_phy_e = client.get('/old/leaderboard?stage=580&physics=epm').get_data(as_text=True)
     check('site lb physics: epm filter keeps only the epm row (2:30.000)',
           '2:30.000' in lb_phy_e and '3:15.000' not in lb_phy_e, '')
-    lb_phy_b = client.get('/leaderboard?stage=580&physics=bogus').get_data(as_text=True)
+    lb_phy_b = client.get('/old/leaderboard?stage=580&physics=bogus').get_data(as_text=True)
     lb_board_u = _lb_board(lb_phy)
     lb_board_b = _lb_board(lb_phy_b)
     check('site lb physics: unknown model dropped (board identical to unfiltered)',
           lb_board_u != 'MISSING-BOARD-TABLE' and lb_board_b == lb_board_u, '')
-    lb_phy_d = client.get('/leaderboard?mode=distance&physics=orig').get_data(as_text=True)
+    lb_phy_d = client.get('/old/leaderboard?mode=distance&physics=orig').get_data(as_text=True)
     check('site lb physics: distance mode ignores the filter + hides the select',
           '<th class="phy-col">' not in lb_phy_d and 'id="lb-phy-label"' in lb_phy_d, '')
 
@@ -3026,12 +3069,13 @@ def main() -> int:
     # ── Clubs flow (client is logged in as smokedriver) ───────────────
     from app.models import Club, ClubMember, Event
 
-    # 12. create a club
-    r = client.post('/clubs', data={
+    # 12. create a club (the DR2 form posts to the old handler with next=/clubs)
+    r = client.post('/old/clubs', data={
         'name': 'Smoke Crew', 'description': 'test club',
         'visibility': 'public', 'join_policy': 'approval',
+        'next': '/clubs',
     }, follow_redirects=False)
-    check('create club redirects to detail', r.status_code == 302 and '/clubs/club-' in r.headers.get('Location', ''),
+    check('create club honors next and redirects to the DR2 clubs list', r.status_code == 302 and r.headers.get('Location') == '/clubs',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         club = Club.query.filter_by(name='Smoke Crew').first()
@@ -3039,7 +3083,7 @@ def main() -> int:
               club is not None and any(m.user_id == user.id for m in club.members), '')
         club_id = club.id if club else ''
 
-    r = client.get(f'/clubs/{club_id}')
+    r = client.get(f'/old/clubs/{club_id}')
     check('club detail renders for owner', r.status_code == 200 and b'Smoke Crew' in r.data, f'status={r.status_code}')
     check('club detail: menu bar with Events/Members + admin/owner tabs',
           b'class="club-menu"' in r.data
@@ -3055,7 +3099,7 @@ def main() -> int:
           b'<th class="num">Gold</th><th class="num">Silver</th><th class="num">Bronze</th>' in r.data, f'status={r.status_code}')
     check('club detail: status merged into chips-row (no separate Your status panel)',
           b'class="chips-row club-status"' in r.data and b'Your status' not in r.data, f'status={r.status_code}')
-    owner_actions = ('/clubs/%s/leave' % club_id).encode()
+    owner_actions = ('/old/clubs/%s/leave' % club_id).encode()
     check('club detail: owner sees no join/leave action',
           b'Join club' not in r.data and b'Request to join' not in r.data
           and b'/join"' not in r.data and owner_actions not in r.data, f'status={r.status_code}')
@@ -3094,11 +3138,11 @@ def main() -> int:
         })
         check(f'stage-detail secondpilot vid {_vid} ok',
               (r.get_json() or {}).get('ok') is True, str(r.get_json()))
-    prof3 = client2.get('/profile/secondpilot').get_data(as_text=True)
+    prof3 = client2.get('/old/profile/secondpilot').get_data(as_text=True)
     check('profile: most driven cars list by distance, class parens only for shared names',
-          '<span class="top-name"><a class="driver-link" href="/vehicles?vehicle=566">Audi S1 EKS RX Quattro (RX Supercars)</a></span>' in prof3
-          and '<span class="top-name"><a class="driver-link" href="/vehicles?vehicle=580">Peugeot 208 WRX (RX Supercars 2019)</a></span>' in prof3
-          and '<span class="top-name"><a class="driver-link" href="/vehicles?vehicle=565">Porsche 911 RGT Rally Spec</a></span>' in prof3
+          '<span class="top-name"><a class="driver-link" href="/old/vehicles?vehicle=566">Audi S1 EKS RX Quattro (RX Supercars)</a></span>' in prof3
+          and '<span class="top-name"><a class="driver-link" href="/old/vehicles?vehicle=580">Peugeot 208 WRX (RX Supercars 2019)</a></span>' in prof3
+          and '<span class="top-name"><a class="driver-link" href="/old/vehicles?vehicle=565">Porsche 911 RGT Rally Spec</a></span>' in prof3
           and prof3.index('Audi S1 EKS RX Quattro') < prof3.index('Peugeot 208 WRX')
           < prof3.index('Porsche 911 RGT Rally Spec'),
           f'status={r.status_code}')
@@ -3107,16 +3151,16 @@ def main() -> int:
           and '<span class="top-name">Spain</span>' in prof3
           and '<span class="top-name">Finland</span>' in prof3, '')
     check('profile: top-list rows — name left / distance right (flex li), no parens, cars left col / locations right col',
-          '<li><span class="top-name"><a class="driver-link" href="/vehicles?vehicle=566">Audi S1 EKS RX Quattro (RX Supercars)</a></span>'
+          '<li><span class="top-name"><a class="driver-link" href="/old/vehicles?vehicle=566">Audi S1 EKS RX Quattro (RX Supercars)</a></span>'
           '<span class="top-km num">30.0 km</span></li>' in prof3
           and '<li><span class="top-name">Monte Carlo</span>'
           '<span class="top-km num">30.0 km</span></li>' in prof3
           and '(30.0 km)' not in prof3
-          and prof3.index('Most driven cars</div>') < prof3.index('<li><span class="top-name"><a class="driver-link" href="/vehicles?vehicle=566">Audi S1')
+          and prof3.index('Most driven cars</div>') < prof3.index('<li><span class="top-name"><a class="driver-link" href="/old/vehicles?vehicle=566">Audi S1')
           and prof3.index('Most driven locations</div>') < prof3.index('<li><span class="top-name">Monte Carlo'),
           '')
 
-    r = client2.get(f'/clubs/{club_id}')
+    r = client2.get(f'/old/clubs/{club_id}')
     check('club detail visible to non-member (public)', r.status_code == 200, f'status={r.status_code}')
     check('club detail: non-member sees only Events/Members tabs',
           b'data-tab="events"' in r.data and b'data-tab="members"' in r.data
@@ -3124,7 +3168,7 @@ def main() -> int:
           and b'data-tab="invites"' not in r.data
           and b'data-tab="management"' not in r.data, f'status={r.status_code}')
 
-    r = client2.post(f'/clubs/{club_id}/request', follow_redirects=False)
+    r = client2.post(f'/old/clubs/{club_id}/request', follow_redirects=False)
     check('join request enqueued', r.status_code == 302, f'status={r.status_code}')
     with app.app_context():
         club = db.session.get(Club, club_id)
@@ -3132,19 +3176,19 @@ def main() -> int:
         check('pending request stored', any(x.get('username') == 'secondpilot' for x in reqs), str(reqs))
 
     # 14. owner approves the request
-    r = client.post(f'/clubs/{club_id}/requests/secondpilot/approve', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/requests/secondpilot/approve', follow_redirects=False)
     check('approve redirects', r.status_code == 302, f'status={r.status_code}')
     with app.app_context():
         m = ClubMember.query.filter_by(club_id=club_id, user_id=u2.id).first()
         check('approved user is now a member', m is not None, '')
 
     # 15. promote then demote an admin (owner only)
-    r = client.post(f'/clubs/{club_id}/admins/secondpilot/promote', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/admins/secondpilot/promote', follow_redirects=False)
     with app.app_context():
         club = db.session.get(Club, club_id)
         admins = json.loads(club.admins_json or '[]')
         check('promote adds admin', 'secondpilot' in admins, str(admins))
-    r = client.post(f'/clubs/{club_id}/admins/secondpilot/demote', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/admins/secondpilot/demote', follow_redirects=False)
     with app.app_context():
         club = db.session.get(Club, club_id)
         admins = json.loads(club.admins_json or '[]')
@@ -3162,28 +3206,28 @@ def main() -> int:
         v3 = u3.verify_token if u3 else ''
     client3.get(f'/verify_email/{v3}', follow_redirects=True)
 
-    r = client.post(f'/clubs/{club_id}/invite', data={'username': 'invitee'}, follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/invite', data={'username': 'invitee'}, follow_redirects=False)
     with app.app_context():
         club = db.session.get(Club, club_id)
         invs = json.loads(club.invites_json or '[]')
         check('invite stored', any(i.get('username') == 'invitee' for i in invs), str(invs))
 
-    r = client3.get('/notifications')
+    r = client3.get('/old/notifications')
     check('invitee sees readable club_invite notification + action link',
           r.status_code == 200
           and b'smokedriver invited you to join Smoke Crew' in r.data
-          and f'/clubs/{club_id}'.encode() in r.data
+          and f'/old/clubs/{club_id}'.encode() in r.data
           and b'Review invite' in r.data, f'status={r.status_code}')
     check('invitee notification does not render raw payload JSON',
           b'"club_id"' not in r.data, '')
 
-    r = client3.post(f'/clubs/{club_id}/invite/accept', follow_redirects=False)
+    r = client3.post(f'/old/clubs/{club_id}/invite/accept', follow_redirects=False)
     with app.app_context():
         m3 = ClubMember.query.filter_by(club_id=club_id, user_id=u3.id).first()
         check('invite accepted -> member', m3 is not None, '')
 
     # 17. invite link (shareable) flow
-    r = client.post(f'/clubs/{club_id}/invite-link', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/invite-link', follow_redirects=False)
     with app.app_context():
         from app.models import ClubInvite
         link = ClubInvite.query.filter_by(club_id=club_id).first()
@@ -3191,13 +3235,13 @@ def main() -> int:
     check('invite link created', bool(link_token), '')
 
     base = app.config['SITE_URL'].rstrip('/')
-    r = client.get(f'/clubs/{club_id}')
-    expected_copy = f'data-copy="{base}/clubs/{club_id}/join/{link_token}"'
+    r = client.get(f'/old/clubs/{club_id}')
+    expected_copy = f'data-copy="{base}/old/clubs/{club_id}/join/{link_token}"'
     check('invite link shows full URL in copy box',
           r.status_code == 200 and expected_copy.encode() in r.data, '')
     check('create button hidden while a link is active',
           b'Create invite link' not in r.data, '')
-    client.post(f'/clubs/{club_id}/invite-link', follow_redirects=False)
+    client.post(f'/old/clubs/{club_id}/invite-link', follow_redirects=False)
     with app.app_context():
         active_count = (ClubInvite.query.filter_by(club_id=club_id)
                         .filter(ClubInvite.revoked_at.is_(None)).count())
@@ -3215,19 +3259,19 @@ def main() -> int:
         v4 = u4.verify_token if u4 else ''
     client4.get(f'/verify_email/{v4}', follow_redirects=True)
 
-    r = client4.get(f'/clubs/{club_id}/join/{link_token}')
+    r = client4.get(f'/old/clubs/{club_id}/join/{link_token}')
     check('invite landing renders for logged-in user', r.status_code == 200 and b'Accept invite' in r.data, f'status={r.status_code}')
-    r = client4.post(f'/clubs/{club_id}/join/{link_token}', follow_redirects=False)
+    r = client4.post(f'/old/clubs/{club_id}/join/{link_token}', follow_redirects=False)
     with app.app_context():
         m4 = ClubMember.query.filter_by(club_id=club_id, user_id=u4.id).first()
         check('invite link join -> member', m4 is not None, '')
 
-    r = client.post(f'/clubs/{club_id}/invite-link/{link_token}/revoke', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/invite-link/{link_token}/revoke', follow_redirects=False)
     with app.app_context():
         link_row = ClubInvite.query.filter_by(club_id=club_id, token=link_token).first()
     check('invite link revoked in place',
           link_row is not None and link_row.revoked_at is not None, '')
-    r = client.get(f'/clubs/{club_id}')
+    r = client.get(f'/old/clubs/{club_id}')
     check('create button returns after revocation',
           r.status_code == 200 and b'Create invite link' in r.data, '')
 
@@ -3241,7 +3285,7 @@ def main() -> int:
             'club_name': 'Smoke Club',
         })
         db.session.commit()
-    r = client.get('/notifications')
+    r = client.get('/old/notifications')
     check('notification times render as local-time <time> markup',
           r.status_code == 200 and b'time class="js-local"' in r.data, '')
 
@@ -3260,10 +3304,10 @@ def main() -> int:
          if vehicle_class_id_for_label(c) in CONFIRMED_VEHICLE_CLASS_IDS), None)
 
     # 19. championship builder (multi mode): new -> generate -> edit -> preview -> submit
-    r = client.get(f'/clubs/{club_id}/championship/new')
+    r = client.get(f'/old/clubs/{club_id}/championship/new')
     check('championship new page renders', r.status_code == 200, f'status={r.status_code}')
 
-    r = client.post(f'/clubs/{club_id}/championship/new', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
         'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
@@ -3273,7 +3317,7 @@ def main() -> int:
 
     # Draft editor defaults: 7-day rally duration + a pre-selected conditions
     # pick (the per-location Daytime/Clear/Dry default, or its nearest twin).
-    r = client.get(f'/clubs/{club_id}/championship/{draft_id}')
+    r = client.get(f'/old/clubs/{club_id}/championship/{draft_id}')
     conds_html = ''
     m = re.search(r'name="events\[0\]\[stages\]\[0\]\[conditions\]".*?</select>',
                   r.data.decode(), re.S)
@@ -3303,10 +3347,10 @@ def main() -> int:
         edit_form['events[0][stages][0][surface_deg]'] = 'Medium'
         edit_form['events[0][stages][0][service_area]'] = 'Medium'
 
-    r = client.post(f'/clubs/{club_id}/championship/{draft_id}', data=edit_form, follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{draft_id}', data=edit_form, follow_redirects=False)
     check('championship preview redirect', r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
-    r = client.get(f'/clubs/{club_id}/championship/{draft_id}/preview')
+    r = client.get(f'/old/clubs/{club_id}/championship/{draft_id}/preview')
     check('championship preview renders', r.status_code == 200, f'status={r.status_code}')
     check('preview advanced defaults: hardcore + cockpit on, unexpected + assists off',
           b'name="adv_hardcore_damage" value="1" checked' in r.data
@@ -3315,14 +3359,14 @@ def main() -> int:
           and b'name="adv_allow_assists" value="1" checked' not in r.data, f'status={r.status_code}')
 
     future_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 3600))
-    r = client.post(f'/clubs/{club_id}/championship/{draft_id}/submit', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/{draft_id}/submit', data={
         'start_at': future_iso,
         'adv_hardcore_damage': '1',
         'adv_unexpected_moments': '1',
         'adv_allow_assists': '1',
     }, follow_redirects=False)
     check('championship submit redirects to club detail',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         champ = (Event.query.filter_by(club_id=club_id)
@@ -3335,7 +3379,7 @@ def main() -> int:
         _all_physics = json.loads(champ.settings_json or '{}').get('physics') if champ else None
         check('all physics models checked stores empty (all allowed) list',
               _all_physics == [], f"physics={_all_physics!r}")
-    r = client.get(f'/clubs/{club_id}')
+    r = client.get(f'/old/clubs/{club_id}')
     check('selector window cells render as local-time <time> markup',
           r.status_code == 200 and b'time class="js-local"' in r.data, '')
     check('local-time helpers defined before content scripts run',
@@ -3343,7 +3387,7 @@ def main() -> int:
           and r.data.find(b'window.dr3WindowText') < r.data.find(b'id="board-state"'), '')
 
     # 19b. rally season: per-event durations, staggered back-to-back windows
-    r = client.post(f'/clubs/{club_id}/championship/new', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/new', data={
         'num_events': '2', 'num_stages': '1', 'mode': 'season',
         'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
@@ -3365,25 +3409,25 @@ def main() -> int:
             season_form[f'events[{i}][stages][0][surface_deg]'] = 'Medium'
             season_form[f'events[{i}][stages][0][service_area]'] = 'Medium'
 
-    r = client.post(f'/clubs/{club_id}/championship/{season_draft}', data=season_form, follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{season_draft}', data=season_form, follow_redirects=False)
     check('season championship preview redirect',
           r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
-    r = client.get(f'/clubs/{club_id}/championship/{season_draft}/preview')
+    r = client.get(f'/old/clubs/{club_id}/championship/{season_draft}/preview')
     check('season preview renders with window column',
           r.status_code == 200 and b'Window (from start)' in r.data, f'status={r.status_code}')
 
     # Start after the multi championship's 1-day window so the one-per-club
     # conflict check passes.
     season_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 26 * 3600))
-    r = client.post(f'/clubs/{club_id}/championship/{season_draft}/submit', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/{season_draft}/submit', data={
         'start_at': season_iso,
         'adv_hardcore_damage': '1',
         'adv_unexpected_moments': '1',
         'adv_allow_assists': '1',
     }, follow_redirects=False)
     check('season championship submit redirects to club detail',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         season = (Event.query.filter_by(club_id=club_id)
@@ -3410,7 +3454,7 @@ def main() -> int:
     rx_conds = stage_conditions_for_location(rxloc) if rxloc else []
     rx_routes = STAGE_ROUTES.get(rxloc, []) if rxloc else []
     if rxloc and rx_conds and rx_routes:
-        r = client.post(f'/clubs/{club_id}/championship/new', data={
+        r = client.post(f'/old/clubs/{club_id}/championship/new', data={
             'num_events': '1', 'num_stages': '2', 'mode': 'multi',
             'physics': ['orig', 'rev', 'sim', 'epm'],
         }, follow_redirects=False)
@@ -3429,15 +3473,15 @@ def main() -> int:
             rx_form[f'events[0][stages][{i}][conditions]'] = str(rx_conds[0])
             rx_form[f'events[0][stages][{i}][surface_deg]'] = 'Medium'
             rx_form[f'events[0][stages][{i}][service_area]'] = 'Medium'
-        r = client.post(f'/clubs/{club_id}/championship/{rx_draft}', data=rx_form, follow_redirects=False)
+        r = client.post(f'/old/clubs/{club_id}/championship/{rx_draft}', data=rx_form, follow_redirects=False)
         check('rx championship preview redirect',
               r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
               f"loc={r.headers.get('Location')}")
-        r = client.get(f'/clubs/{club_id}/championship/{rx_draft}/preview')
+        r = client.get(f'/old/clubs/{club_id}/championship/{rx_draft}/preview')
         check('rx preview shows laps column with value',
               r.status_code == 200 and b'Laps' in r.data and b'>5<' in r.data,
               f'status={r.status_code}')
-        r = client.get(f'/clubs/{club_id}/championship/{rx_draft}')
+        r = client.get(f'/old/clubs/{club_id}/championship/{rx_draft}')
         check('event editor offers rally + rallycross classes on any track',
               r.status_code == 200
               and (qrxclass or '').encode() in r.data
@@ -3446,7 +3490,7 @@ def main() -> int:
         # RX auto-pick: an RX location has exactly one verified route, so the
         # editor pre-selects it even when the stage carries no route yet.
         rx_tid = str(rx_routes[0][0])
-        r = client.post(f'/clubs/{club_id}/championship/{rx_draft}', data={
+        r = client.post(f'/old/clubs/{club_id}/championship/{rx_draft}', data={
             'events[0][location]': rxloc,
             'events[0][car_class]': qrxclass or '',
             'events[0][duration_days]': '1',
@@ -3458,21 +3502,21 @@ def main() -> int:
             'events[0][stages][0][service_area]': 'Medium',
             'action': 'save',
         }, follow_redirects=False)
-        r = client.get(f'/clubs/{club_id}/championship/{rx_draft}')
+        r = client.get(f'/old/clubs/{club_id}/championship/{rx_draft}')
         check('rx editor auto-picks the single route',
               r.status_code == 200 and f'value="{rx_tid}" selected'.encode() in r.data,
               f'status={r.status_code}')
-        client.post(f'/clubs/{club_id}/championship/{rx_draft}', data=rx_form,
+        client.post(f'/old/clubs/{club_id}/championship/{rx_draft}', data=rx_form,
                     follow_redirects=False)
         rx_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 3 * 86400))
-        r = client.post(f'/clubs/{club_id}/championship/{rx_draft}/submit', data={
+        r = client.post(f'/old/clubs/{club_id}/championship/{rx_draft}/submit', data={
             'start_at': rx_iso,
             'adv_hardcore_damage': '1',
             'adv_unexpected_moments': '1',
             'adv_allow_assists': '1',
         }, follow_redirects=False)
         check('rx championship submit redirects to club detail',
-              r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+              r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
               f"loc={r.headers.get('Location')}")
         with app.app_context():
             rx_event = (Event.query.filter_by(club_id=club_id)
@@ -3533,7 +3577,7 @@ def main() -> int:
     check('codemasters points: field-size scale, dnf takes position points',
           championship_points(fake_event, fake_entries) == {'A': 5, 'B': 3, 'C': 4},
           f"points={championship_points(fake_event, fake_entries)}")
-    r = client.get(f'/clubs/{club_id}/championship/new')
+    r = client.get(f'/old/clubs/{club_id}/championship/new')
     check('new screen offers scoring systems + power stage',
           r.status_code == 200 and b'name="scoring" value="wrc" checked' in r.data
           and b'name="scoring" value="groupb"' in r.data
@@ -3554,13 +3598,13 @@ def main() -> int:
           and b'name="physics" value="rev" checked' in r.data
           and b'name="physics" value="sim" checked' in r.data
           and b'name="physics" value="epm" checked' in r.data, f'status={r.status_code}')
-    r = client.post(f'/clubs/{club_id}/championship/new', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
     }, follow_redirects=False)
     check('zero physics selections rejected (no draft created)',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}/championship/new',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}/championship/new',
           f"loc={r.headers.get('Location')}")
-    r = client.post(f'/clubs/{club_id}/championship/new', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
         'scoring': 'codemasters', 'power_stage': '1',
         'physics': ['orig'],
@@ -3582,11 +3626,11 @@ def main() -> int:
         sc_form['events[0][stages][0][conditions]'] = str(stage_conditions_for_location(qloc)[0])
         sc_form['events[0][stages][0][surface_deg]'] = 'Medium'
         sc_form['events[0][stages][0][service_area]'] = 'Medium'
-    r = client.post(f'/clubs/{club_id}/championship/{sc_draft}', data=sc_form, follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{sc_draft}', data=sc_form, follow_redirects=False)
     check('scoring championship preview redirect',
           r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
-    r = client.get(f'/clubs/{club_id}/championship/{sc_draft}/preview')
+    r = client.get(f'/old/clubs/{club_id}/championship/{sc_draft}/preview')
     check('preview shows codemasters + power stage enabled',
           r.status_code == 200 and b'Codemasters' in r.data
           and b'power stage points enabled' in r.data, f'status={r.status_code}')
@@ -3594,14 +3638,14 @@ def main() -> int:
           r.status_code == 200 and b'Physics model: <strong>Original</strong>' in r.data,
           f'status={r.status_code}')
     sc_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 5 * 86400))
-    r = client.post(f'/clubs/{club_id}/championship/{sc_draft}/submit', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/{sc_draft}/submit', data={
         'start_at': sc_iso,
         'adv_hardcore_damage': '1',
         'adv_unexpected_moments': '1',
         'adv_allow_assists': '1',
     }, follow_redirects=False)
     check('scoring championship submit redirects to club detail',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         sc_event = (Event.query.filter_by(club_id=club_id)
@@ -3633,7 +3677,7 @@ def main() -> int:
             ))
         db.session.commit()
     if eid2 and nstages:
-        r = client.get(f'/clubs/{club_id}')
+        r = client.get(f'/old/clubs/{club_id}')
         det = r.get_data(as_text=True)
         check('club detail renders events board shell + embedded board state',
               r.status_code == 200
@@ -3775,7 +3819,7 @@ def main() -> int:
             db.session.commit()
 
         api = client.get(
-            f'/clubs/{club_id}/event-board?event={eid2}&round=0&mode=overall')
+            f'/old/clubs/{club_id}/event-board?event={eid2}&round=0&mode=overall')
         check('event-board API: overall returns 200 JSON',
               api.status_code == 200 and api.is_json,
               f'status={api.status_code}')
@@ -3812,7 +3856,7 @@ def main() -> int:
                   f"info={info}")
 
         api_cum0 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=overall')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=overall')
         bcum = api_cum0.get_json() or {}
         by_name0 = {row['username']: row for row in bcum.get('rows') or []}
         check('event-board API: overall stage 1 shows the first stage only',
@@ -3821,7 +3865,7 @@ def main() -> int:
               and by_name0.get('secondpilot', {}).get('time_text') == format_ms(200000),
               f"rows={[(n, r.get('time_text')) for n, r in by_name0.items()]}")
         api_cum1 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=overall&stage=1')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=overall&stage=1')
         bcum1 = api_cum1.get_json() or {}
         by_name1 = {row['username']: row for row in bcum1.get('rows') or []}
         check('event-board API: overall stage 2 is cumulative (stages 1+2)',
@@ -3862,7 +3906,7 @@ def main() -> int:
               and by_name1.get('secondpilot', {}).get('tyre_damage') == [{'s': 0, 'd': D_CUM2, 'd0': None}, {'s': 1, 'd': None, 'd0': D_CUM2_FRESH}],
               f"td={[(n, r.get('tyre_damage')) for n, r in {**by_name0, **by_name1}.items()]}")
         api_cum_s0 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=stage&stage=0')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=stage&stage=0')
         bs0 = {row['username']: row for row in (api_cum_s0.get_json() or {}).get('rows') or []}
         check("event-board API: stage-mode rows carry the selected stage's damage snapshot + previous-stage start state",
               api_cum_s0.status_code == 200
@@ -3878,7 +3922,7 @@ def main() -> int:
               api_cum_s0.status_code == 200 and i_cum.get('track_id') == str(routes[0][0]),
               f"info={i_cum}")
         api_cum_s1 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=stage&stage=1')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-cum&round=0&mode=stage&stage=1')
         bs1 = {row['username']: row for row in (api_cum_s1.get_json() or {}).get('rows') or []}
         check("event-board API: stage mode zeroes the start state's per-tyre fields after a set change",
               api_cum_s1.status_code == 200
@@ -3996,10 +4040,10 @@ def main() -> int:
             db.session.commit()
 
         api_s0 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-season&round=0&mode=overall&stage=0')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-season&round=0&mode=overall&stage=0')
         bs0s = {row['username']: row for row in (api_s0.get_json() or {}).get('rows') or []}
         api_s1 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-season&round=1&mode=overall&stage=0')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-season&round=1&mode=overall&stage=0')
         bs1s = {row['username']: row for row in (api_s1.get_json() or {}).get('rows') or []}
         check("event-board API: season overall round-2 first stage starts from zero (not round 1's end state)",
               api_s1.status_code == 200
@@ -4007,7 +4051,7 @@ def main() -> int:
               and bs1s.get('smokedriver', {}).get('tyre_damage') == [{'s': 0, 'd': D_S1, 'd0': None}],
               f"td={[(n, r.get('tyre_damage')) for n, r in {**bs0s, **bs1s}.items()]}")
         api_ss1 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-season&round=1&mode=stage&stage=0')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-season&round=1&mode=stage&stage=0')
         bss1 = {row['username']: row for row in (api_ss1.get_json() or {}).get('rows') or []}
         check("event-board API: season stage mode round-2 first stage starts from zero",
               api_ss1.status_code == 200
@@ -4030,21 +4074,21 @@ def main() -> int:
                 _ub('smokedriver', 565, track_id, '26', 97000, run_id=sr.id)
             db.session.commit()
 
-        lb_multi = client.get('/leaderboard?stage=524&car=565')
+        lb_multi = client.get('/old/leaderboard?stage=524&car=565')
         check('leaderboard: club best links to the producing club board (multi -> combined stage 4)',
               lb_multi.status_code == 200
-              and f'<a class="chip" href="/clubs/{club_id}?event=evt-smoke-board-multi&amp;round=0&amp;stage=3">Club</a>' in lb_multi.get_data(as_text=True),
+              and f'<a class="chip" href="/old/clubs/{club_id}?event=evt-smoke-board-multi&amp;round=0&amp;stage=3">Club</a>' in lb_multi.get_data(as_text=True),
               'missing multi deep link')
-        lb_season = client.get('/leaderboard?stage=525&car=565')
+        lb_season = client.get('/old/leaderboard?stage=525&car=565')
         check('leaderboard: club best links to the producing club board (season -> round 2 stage 1)',
               lb_season.status_code == 200
-              and f'<a class="chip" href="/clubs/{club_id}?event=evt-smoke-board-season&amp;round=1&amp;stage=0">Club</a>' in lb_season.get_data(as_text=True),
+              and f'<a class="chip" href="/old/clubs/{club_id}?event=evt-smoke-board-season&amp;round=1&amp;stage=0">Club</a>' in lb_season.get_data(as_text=True),
               'missing season deep link')
 
         for url, want_ev, want_round, want_stage in (
-                (f'/clubs/{club_id}?event=evt-smoke-board-multi&round=0&stage=3',
+                (f'/old/clubs/{club_id}?event=evt-smoke-board-multi&round=0&stage=3',
                  'evt-smoke-board-multi', 0, 3),
-                (f'/clubs/{club_id}?event=evt-smoke-board-season&round=1&stage=0',
+                (f'/old/clubs/{club_id}?event=evt-smoke-board-season&round=1&stage=0',
                  'evt-smoke-board-season', 1, 0)):
             r = client.get(url)
             m = re.search(r'id="board-state">(.*?)</script>', r.get_data(as_text=True), re.S)
@@ -4057,7 +4101,7 @@ def main() -> int:
                   f"state={ {k: bs.get(k) for k in ('event_id', 'round_index', 'stage')} }")
 
         # A club run whose event row is missing (legacy ingest) stays a plain chip.
-        lb_legacy = client.get('/leaderboard?stage=636&car=565')
+        lb_legacy = client.get('/old/leaderboard?stage=636&car=565')
         check('leaderboard: club best without a stored event keeps the plain chip',
               lb_legacy.status_code == 200
               and '<span class="chip">Club</span>' in lb_legacy.get_data(as_text=True)
@@ -4065,7 +4109,7 @@ def main() -> int:
               'expected plain chip only')
 
         api2 = client.get(
-            f'/clubs/{club_id}/event-board?event={eid2}&round=0&mode=stage&stage=0')
+            f'/old/clubs/{club_id}/event-board?event={eid2}&round=0&mode=stage&stage=0')
         check('event-board API: stage mode returns info + rows',
               api2.status_code == 200 and (api2.get_json() or {}).get('info'),
               f'status={api2.status_code}')
@@ -4077,7 +4121,7 @@ def main() -> int:
                   f"info={i2}")
 
         api_m0 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-multi&round=0&mode=overall')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-multi&round=0&mode=overall')
         bm0 = api_m0.get_json() or {}
         check('event-board API: multi board is combined with a flat 4-stage bar',
               api_m0.status_code == 200 and bm0.get('combined') is True
@@ -4089,7 +4133,7 @@ def main() -> int:
               and by_name_m0.get('secondpilot', {}).get('time_text') == format_ms(90000),
               f"rows={[(n, r.get('time_text')) for n, r in by_name_m0.items()]}")
         api_m3 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-multi&round=0&mode=overall&stage=3')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-multi&round=0&mode=overall&stage=3')
         bm3 = api_m3.get_json() or {}
         by_name_m3 = {row['username']: row for row in bm3.get('rows') or []}
         check('event-board API: combined overall accumulates across legs (stages 1-4)',
@@ -4111,7 +4155,7 @@ def main() -> int:
               and (bm3.get('info') or {}).get('location') == (qloc or ''),
               f"info={bm3.get('info')}")
         api_m2 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-smoke-board-multi&round=0&mode=stage&stage=2')
+            f'/old/clubs/{club_id}/event-board?event=evt-smoke-board-multi&round=0&mode=stage&stage=2')
         bm2 = api_m2.get_json() or {}
         rows_m2 = {r['username']: r for r in bm2.get('rows') or []}
         check('event-board API: combined stage mode shows the selected leg stage (flat 2)',
@@ -4124,14 +4168,14 @@ def main() -> int:
               f"rows={[(r.get('username'), r.get('tyre_damage')) for r in bm2.get('rows') or []]}")
 
         api3 = client.get(
-            f'/clubs/{club_id}/event-board?event=evt-doesnotexist&round=0&mode=overall')
+            f'/old/clubs/{club_id}/event-board?event=evt-doesnotexist&round=0&mode=overall')
         check('event-board API: unknown event id rejected',
               api3.status_code == 404, f'status={api3.status_code}')
 
         # Season boards stay per-round (not combined).
         if season is not None:
             api_s = client.get(
-                f'/clubs/{club_id}/event-board?event={season.id}&round=0&mode=overall')
+                f'/old/clubs/{club_id}/event-board?event={season.id}&round=0&mode=overall')
             bs = api_s.get_json() or {}
             check('event-board API: season board stays per-round (not combined)',
                   api_s.status_code == 200 and bs.get('combined') is False
@@ -4151,7 +4195,7 @@ def main() -> int:
               and med.get('secondpilot') == {'gold': 0, 'silver': 1, 'bronze': 0},
               f"medals={med}")
         api_mst = client.get(
-            f'/clubs/{club_id}/championship-standings?event=evt-smoke-board-multi')
+            f'/old/clubs/{club_id}/championship-standings?event=evt-smoke-board-multi')
         m_st = api_mst.get_json() or {}
         m_st_by_name = {row['username']: row for row in m_st.get('rows') or []}
         check('championship-standings API: multi event scores ONE whole-event round, not per location',
@@ -4173,7 +4217,7 @@ def main() -> int:
         r = client.get(f'/event/{eid2}')
         check('old event page removed: GET /event/<id> -> 404',
               r.status_code == 404, f'status={r.status_code}')
-        api_st = client.get(f'/clubs/{club_id}/championship-standings?event={eid2}')
+        api_st = client.get(f'/old/clubs/{club_id}/championship-standings?event={eid2}')
         st = api_st.get_json() or {}
         st_by_name = {row['username']: row for row in st.get('rows') or []}
         check('championship-standings API: per-round cells + total, faster driver on top',
@@ -4252,7 +4296,7 @@ def main() -> int:
                   .order_by(Event.start_time.desc()).first())
         latest_legs = json.loads(latest.legs_json or '[]') if latest else []
         latest_settings = json.loads(latest.settings_json or '{}') if latest else {}
-    r = client.post(f'/clubs/{club_id}/championship/load-previous', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/load-previous', follow_redirects=False)
     check('load-previous redirects to a fresh draft editor',
           r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
@@ -4262,7 +4306,7 @@ def main() -> int:
     check('load-previous created a new draft (not an existing one)',
           prev_draft.startswith('champ-draft-') and prev_draft not in known_drafts,
           f"prev_draft={prev_draft} known={known_drafts}")
-    r = client.get(f'/clubs/{club_id}/championship/{prev_draft}')
+    r = client.get(f'/old/clubs/{club_id}/championship/{prev_draft}')
     check('loaded draft editor renders', r.status_code == 200, f'status={r.status_code}')
     with app.app_context():
         pd = db.session.get(_CD, prev_draft)
@@ -4278,17 +4322,17 @@ def main() -> int:
               f"pdata={json.dumps(pdata)[:300]}")
         check('loaded draft has a blank start (owner picks a new window)',
               pdata.get('start_at') == '', f"start_at={pdata.get('start_at')!r}")
-    r = client.post(f'/clubs/{club_id}/championship/{prev_draft}/save-permanent', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{prev_draft}/save-permanent', follow_redirects=False)
     check('save-permanent redirects back to preview',
           r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         pd = db.session.get(_CD, prev_draft)
         check('draft marked permanent', pd is not None and pd.permanent is True, '')
-    r = client.get(f'/clubs/{club_id}/championship/{prev_draft}/preview')
+    r = client.get(f'/old/clubs/{club_id}/championship/{prev_draft}/preview')
     check('preview shows the permanent state',
           r.status_code == 200 and b'Permanent draft' in r.data, f'status={r.status_code}')
-    r = client.get(f'/clubs/{club_id}')
+    r = client.get(f'/old/clubs/{club_id}')
     detail_html = r.get_data(as_text=True)
     check('club detail lists the user\'s draft (permanent marked)',
           r.status_code == 200 and f'value="{prev_draft}"' in detail_html
@@ -4297,20 +4341,20 @@ def main() -> int:
           b'>Load from Draft<' in r.data and b'name="draft_id"' in r.data
           and r.data.index(b'>Load from Draft<') < r.data.index(b'name="draft_id"'),
           f'status={r.status_code}')
-    r = client.post(f'/clubs/{club_id}/championship/load-draft',
+    r = client.post(f'/old/clubs/{club_id}/championship/load-draft',
                     data={'draft_id': prev_draft}, follow_redirects=False)
     check('load-draft resumes the picked draft editor',
           r.status_code == 302 and r.headers.get('Location', '').rstrip('/').endswith(prev_draft),
           f"loc={r.headers.get('Location')}")
-    r = client.post(f'/clubs/{club_id}/championship/load-draft',
+    r = client.post(f'/old/clubs/{club_id}/championship/load-draft',
                     data={'draft_id': 'champ-draft-deadbeef'}, follow_redirects=False)
     check('load-draft rejects a foreign draft id',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
           f"loc={r.headers.get('Location')}")
 
     # Permanent drafts survive submit (reusable templates) — fresh one-shot
     # flow: generate -> fill -> save-permanent -> submit -> still there.
-    r = client.post(f'/clubs/{club_id}/championship/new', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
         'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
@@ -4328,34 +4372,34 @@ def main() -> int:
         perm_form['events[0][stages][0][conditions]'] = str(stage_conditions_for_location(qloc)[0])
         perm_form['events[0][stages][0][surface_deg]'] = 'Medium'
         perm_form['events[0][stages][0][service_area]'] = 'Medium'
-    client.post(f'/clubs/{club_id}/championship/{perm_draft}', data=perm_form, follow_redirects=False)
-    r = client.post(f'/clubs/{club_id}/championship/{perm_draft}/save-permanent', follow_redirects=False)
+    client.post(f'/old/clubs/{club_id}/championship/{perm_draft}', data=perm_form, follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{perm_draft}/save-permanent', follow_redirects=False)
     check('fresh draft saved as permanent', r.status_code == 302, f'status={r.status_code}')
     perm_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 6 * 86400))
-    r = client.post(f'/clubs/{club_id}/championship/{perm_draft}/submit', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/{perm_draft}/submit', data={
         'start_at': perm_iso,
         'adv_hardcore_damage': '1',
     }, follow_redirects=False)
     check('permanent draft submit redirects to club detail',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         pd = db.session.get(_CD, perm_draft)
         check('permanent draft survives submit (reusable template)',
               pd is not None and pd.permanent is True, '')
-    r = client.post(f'/clubs/{club_id}/championship/{perm_draft}/discard', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{perm_draft}/discard', follow_redirects=False)
     with app.app_context():
         check('permanent draft discard still deletes it', db.session.get(_CD, perm_draft) is None, '')
 
     # Load-previous guard: a club without championships gets the greyed button
     # and an error flash instead of a redirect into a phantom editor.
-    r = client.post('/clubs', data={
+    r = client.post('/old/clubs', data={
         'name': 'Draft Lab', 'description': '',
         'visibility': 'public', 'join_policy': 'open',
     }, follow_redirects=False)
     check('draft lab club created', r.status_code == 302, f'status={r.status_code}')
     lab_id = r.headers.get('Location', '').rstrip('/').split('/')[-1]
-    r = client.get(f'/clubs/{lab_id}')
+    r = client.get(f'/old/clubs/{lab_id}')
     check('load-previous greyed out without a championship',
           r.status_code == 200
           and b'disabled title="This club has no championship to load yet"' in r.data,
@@ -4366,18 +4410,18 @@ def main() -> int:
           and b'>Load Previous<' in r.data
           and b'>Load from Draft<' in r.data,
           f'status={r.status_code}')
-    r = client.post(f'/clubs/{lab_id}/championship/load-previous', follow_redirects=True)
+    r = client.post(f'/old/clubs/{lab_id}/championship/load-previous', follow_redirects=True)
     check('load-previous on an empty club flashes an error',
           r.status_code == 200 and b'no championship to load' in r.data, f'status={r.status_code}')
 
     # Cross-club draft loading (#45 follow-up): a user's drafts are available
     # from every club they admin; loading one made in another club clones it.
-    r = client.get(f'/clubs/{lab_id}')
+    r = client.get(f'/old/clubs/{lab_id}')
     lab_html = r.get_data(as_text=True)
     check('drafts from other clubs are listed with their source',
           r.status_code == 200 and f'value="{prev_draft}"' in lab_html
           and '— from Smoke Crew' in lab_html, f'status={r.status_code}')
-    r = client.post(f'/clubs/{lab_id}/championship/load-draft',
+    r = client.post(f'/old/clubs/{lab_id}/championship/load-draft',
                     data={'draft_id': prev_draft}, follow_redirects=False)
     clone_loc = r.headers.get('Location', '')
     clone_id = clone_loc.rstrip('/').split('/')[-1]
@@ -4393,7 +4437,7 @@ def main() -> int:
               and src is not None and src.club_id == club_id
               and json.loads(dst.data_json or '{}') == json.loads(src.data_json or '{}'),
               '')
-    r = client.get(f'/clubs/{lab_id}/championship/{clone_id}')
+    r = client.get(f'/old/clubs/{lab_id}/championship/{clone_id}')
     check('cloned draft editor renders in the target club',
           r.status_code == 200, f'status={r.status_code}')
 
@@ -4409,28 +4453,28 @@ def main() -> int:
                                     comp_damage_json=json.dumps({'wheels_wear': [1, 1, 1, 1]})))
         db.session.commit()
     for eid in champ_ids:
-        r = client.get(f'/clubs/{club_id}/championship/{eid}/delete')
+        r = client.get(f'/old/clubs/{club_id}/championship/{eid}/delete')
         check(f'championship delete confirm renders ({eid})', r.status_code == 200, f'status={r.status_code}')
-        r = client.post(f'/clubs/{club_id}/championship/{eid}/delete', follow_redirects=False)
+        r = client.post(f'/old/clubs/{club_id}/championship/{eid}/delete', follow_redirects=False)
         with app.app_context():
             check(f'championship deleted ({eid})', db.session.get(Event, eid) is None, '')
             check(f'stage states deleted with championship ({eid})',
                   _CSS.query.filter_by(event_id=eid).count() == 0, '')
 
     # 21. discard a fresh draft
-    r = client.post(f'/clubs/{club_id}/championship/new', data={
+    r = client.post(f'/old/clubs/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1',
         'physics': ['orig'],
     }, follow_redirects=False)
     disc_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
-    r = client.post(f'/clubs/{club_id}/championship/{disc_draft}/discard', follow_redirects=False)
+    r = client.post(f'/old/clubs/{club_id}/championship/{disc_draft}/discard', follow_redirects=False)
     check('draft discard redirects to club detail',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/clubs/{club_id}',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/old/clubs/{club_id}',
           f"status={r.status_code} loc={r.headers.get('Location')}")
 
     # 21b. club list ordering: soonest-expiring championship first
     for cname in ('Order Alpha', 'Order Beta', 'Order Season'):
-        r = client.post('/clubs', data={
+        r = client.post('/old/clubs', data={
             'name': cname, 'description': '',
             'visibility': 'public', 'join_policy': 'open',
         }, follow_redirects=False)
@@ -4549,11 +4593,11 @@ def main() -> int:
           and s_med.get('secondpilot') == {'gold': 2, 'silver': 1, 'bronze': 0}
           and s_med.get('thirdgear') == {'gold': 0, 'silver': 0, 'bronze': 1},
           f"medals={s_med}")
-    r = client.get('/clubs')
+    r = client.get('/old/clubs')
     html = r.get_data(as_text=True)
     check('club list renders with ordering fixtures', r.status_code == 200, f'status={r.status_code}')
     import re as _re
-    cards = _re.findall(r'title-link" href="/clubs/[^"]+">([^<]+)<', html)
+    cards = _re.findall(r'title-link" href="/old/clubs/[^"]+">([^<]+)<', html)
     check('soonest-expiring club listed first (season by current leg)',
           all(n in cards for n in ('Order Alpha', 'Order Beta', 'Order Season'))
           and cards.index('Order Beta') < cards.index('Order Season') < cards.index('Order Alpha'),
@@ -4612,7 +4656,7 @@ def main() -> int:
         alpha_id = alpha_row.id if alpha_row else ''
 
     def _card(html_text, cid):
-        pos = html_text.find(f'href="/clubs/{cid}"')
+        pos = html_text.find(f'href="/old/clubs/{cid}"')
         if pos < 0:
             return ''
         start = html_text.rfind('<div class="club-card', 0, pos)
@@ -4625,7 +4669,7 @@ def main() -> int:
     _tables.CLASS_DRIVETRAINS['Group A'] = frozenset({'4WD'})
     _tables.CLASS_DRIVETRAINS['Rally GT'] = frozenset({'RWD'})
 
-    r = client.get('/clubs')
+    r = client.get('/old/clubs')
     html = r.get_data(as_text=True)
     check('create-club panel is a collapsed details block',
           '<details class="panel create-club">' in html and 'Create a club' in html)
@@ -4634,53 +4678,53 @@ def main() -> int:
                                               'assists', 'drivetrain', 'mode')))
     check('non-member cards tinted red with Join button',
           'club-card out' in _card(html, fr_id)
-          and f'action="/clubs/{fr_id}/join"' in _card(html, fr_id))
+          and f'action="/old/clubs/{fr_id}/join"' in _card(html, fr_id))
     check('owner cards tinted green without join/leave buttons',
-          'club-card in' in html and f'action="/clubs/{alpha_id}/join"' not in html)
+          'club-card in' in html and f'action="/old/clubs/{alpha_id}/join"' not in html)
     check('approval-policy club offers Request to join',
           'Request to join' in _card(html, fs_id))
 
-    r = client.get('/clubs?active=1')
+    r = client.get('/old/clubs?active=1')
     html = r.get_data(as_text=True)
     check('active-only filter hides eventless clubs',
-          f'/clubs/{fe_id}' not in html and f'/clubs/{fr_id}' in html)
+          f'/old/clubs/{fe_id}' not in html and f'/old/clubs/{fr_id}' in html)
 
-    r = client.get('/clubs?drivetrain=4wd')
+    r = client.get('/old/clubs?drivetrain=4wd')
     html = r.get_data(as_text=True)
     check('drivetrain filter matches the active leg class (4WD)',
-          f'/clubs/{fr_id}' in html and f'/clubs/{fs_id}' not in html)
+          f'/old/clubs/{fr_id}' in html and f'/old/clubs/{fs_id}' not in html)
 
-    r = client.get('/clubs?mode=season')
+    r = client.get('/old/clubs?mode=season')
     html = r.get_data(as_text=True)
     check('mode filter isolates Rally Seasons',
-          f'/clubs/{fs_id}' in html and f'/clubs/{fr_id}' not in html)
+          f'/old/clubs/{fs_id}' in html and f'/old/clubs/{fr_id}' not in html)
 
-    r = client.get('/clubs?hardcore=off&cameras=on&assists=on')
+    r = client.get('/old/clubs?hardcore=off&cameras=on&assists=on')
     html = r.get_data(as_text=True)
     check('settings filters match the live championship',
-          f'/clubs/{fr_id}' in html and f'/clubs/{fs_id}' not in html)
+          f'/old/clubs/{fr_id}' in html and f'/old/clubs/{fs_id}' not in html)
 
-    r = client.post(f'/clubs/{fr_id}/join', data={'next': '/clubs?active=1'},
+    r = client.post(f'/old/clubs/{fr_id}/join', data={'next': '/clubs?active=1'},
                     follow_redirects=False)
     check('join from list redirects back to the filtered list',
           r.status_code == 302 and r.headers.get('Location') == '/clubs?active=1',
           f"loc={r.headers.get('Location')}")
-    r = client.get('/clubs?active=1')
+    r = client.get('/old/clubs?active=1')
     html = r.get_data(as_text=True)
     check('joined club tinted green with Leave button',
           'club-card in' in _card(html, fr_id)
-          and f'action="/clubs/{fr_id}/leave"' in _card(html, fr_id))
+          and f'action="/old/clubs/{fr_id}/leave"' in _card(html, fr_id))
 
-    r = client.post(f'/clubs/{fr_id}/leave', data={'next': '/clubs'},
+    r = client.post(f'/old/clubs/{fr_id}/leave', data={'next': '/clubs'},
                     follow_redirects=False)
     check('leave from list redirects back to the list',
           r.status_code == 302 and r.headers.get('Location') == '/clubs',
           f"loc={r.headers.get('Location')}")
-    r = client.get('/clubs')
+    r = client.get('/old/clubs')
     html = r.get_data(as_text=True)
     check('left club tinted red with Join button again',
           'club-card out' in _card(html, fr_id)
-          and f'action="/clubs/{fr_id}/join"' in _card(html, fr_id))
+          and f'action="/old/clubs/{fr_id}/join"' in _card(html, fr_id))
 
     _tables.CLASS_DRIVETRAINS.clear()
     _tables.CLASS_DRIVETRAINS.update(saved_dt)
@@ -4696,7 +4740,7 @@ def main() -> int:
           < game_names.index('Order Alpha'), str(game_names))
 
     # 21d. dashboard: live events show championship mode, clubs link out (#46)
-    r = client.get('/dashboard')
+    r = client.get('/old/dashboard')
     html = r.get_data(as_text=True)
     check('dashboard renders', r.status_code == 200, f'status={r.status_code}')
     check('dashboard live-events Type column shows championship mode',
@@ -4704,12 +4748,12 @@ def main() -> int:
           and '<span class="chip">Multi-Location</span>' in html
           and 'Multi-Location Rally' not in html)
     check('dashboard my-clubs names link to club detail pages',
-          all(f'href="/clubs/{cid}"' in html for cid in order_club_ids))
+          all(f'href="/old/clubs/{cid}"' in html for cid in order_club_ids))
     # My-clubs panel is owner/admin-only: smokedriver's own clubs show, the
     # foreign-owned club where smokedriver is a promoted admin shows, and the
     # foreign-owned club with a plain membership does not.
     check('dashboard my-clubs lists an admin club of another owner',
-          'href="/clubs/club-order-managed"' in html)
+          'href="/old/clubs/club-order-managed"' in html)
     check('dashboard my-clubs hides a plain-membership club',
           'Order Plain' not in html and 'club-order-plain' not in html)
     # Order Alpha ends +5d → "4d 23h" at render time (fixture created seconds ago).
@@ -4750,7 +4794,7 @@ def main() -> int:
           'dot-yellow' in html and 'dot-green' in html and 'dot-red' in html)
 
     # 23. home page: site stats + footer social links (backlog #25-#29)
-    r = client.get('/')
+    r = client.get('/old/')
     html = r.get_data(as_text=True)
     check('home renders', r.status_code == 200, f'status={r.status_code}')
     check('footer links: github/ko-fi/twitch/discord',
@@ -4791,9 +4835,9 @@ def main() -> int:
           'Smoke Driver' in html and '6:59.000' in html)
     # stat cards link out; distance/stages cards stay static
     check('home stat cards: drivers link + combined clubs card (top all, bottom active)',
-          '<a class="stat-card stat-drivers" href="/drivers">' in html
-          and '<a class="stat-link" href="/clubs">' in html
-          and '<a class="stat-link" href="/clubs?active=1">' in html
+          '<a class="stat-card stat-drivers" href="/old/drivers">' in html
+          and '<a class="stat-link" href="/old/clubs">' in html
+          and '<a class="stat-link" href="/old/clubs?active=1">' in html
           and 'Kilometers Driven' in html
           and 'Miles Driven' in html
           and 'Days without a Terminal Damage' in html)
@@ -4823,20 +4867,20 @@ def main() -> int:
         check('home terminal-damage card empty state',
               'none recorded yet' in days_card, '')
     # /drivers lists every registered driver with stats + profile links
-    r = client.get('/drivers')
+    r = client.get('/old/drivers')
     dhtml = r.get_data(as_text=True)
     with app.app_context():
         all_users = User.query.all()
     check('drivers page renders every registered driver',
           r.status_code == 200
-          and all(f'href="/profile/{u.username}"' in dhtml for u in all_users),
+          and all(f'href="/old/profile/{u.username}"' in dhtml for u in all_users),
           f'status={r.status_code}')
     check('drivers page: Stages completed column, no Clubs column',
           '<th class="num">Stages driven</th><th class="num">Stages completed</th><th class="num">Distance</th>' in dhtml
           and '<th>Clubs</th>' not in dhtml, '')
 
     # 24. club delete: confirm page, owner-only, destructive cascade
-    r = client.post('/clubs', data={
+    r = client.post('/old/clubs', data={
         'name': 'Doomed Club', 'description': '',
         'visibility': 'public', 'join_policy': 'open',
     }, follow_redirects=False)
@@ -4855,17 +4899,17 @@ def main() -> int:
         db.session.add(_CSS(event_id='evt-smoke-doomed', username='smokedriver',
                             flat_stage_index=0, tuning_setup_b64='dGVzdA=='))
         db.session.commit()
-    r = client.get(f'/clubs/{doomed_id}/delete')
+    r = client.get(f'/old/clubs/{doomed_id}/delete')
     check('club delete confirm renders',
           r.status_code == 200 and b'Delete Club' in r.data and b'Doomed Club' in r.data,
           f'status={r.status_code}')
     client2.post('/login', data={'username': 'secondpilot', 'password': 'password123'},
                  follow_redirects=False)
-    r = client2.get(f'/clubs/{doomed_id}/delete')
+    r = client2.get(f'/old/clubs/{doomed_id}/delete')
     check('non-owner club delete rejected', r.status_code == 403, f'status={r.status_code}')
-    r = client.post(f'/clubs/{doomed_id}/delete', follow_redirects=False)
+    r = client.post(f'/old/clubs/{doomed_id}/delete', follow_redirects=False)
     check('club delete redirects to club list',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == '/clubs',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == '/old/clubs',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         check('club row deleted', db.session.get(Club, doomed_id) is None, '')
@@ -4874,8 +4918,8 @@ def main() -> int:
         check('club stage states deleted', _CSS.query.filter_by(event_id='evt-smoke-doomed').count() == 0, '')
         check('club members removed', ClubMember.query.filter_by(club_id=doomed_id).count() == 0, '')
     # The name still appears in the success flash, so assert on the card link.
-    r = client.get('/clubs')
-    check('deleted club gone from list', f'/clubs/{doomed_id}' not in r.get_data(as_text=True))
+    r = client.get('/old/clubs')
+    check('deleted club gone from list', f'/old/clubs/{doomed_id}' not in r.get_data(as_text=True))
 
     # 25. account delete: confirm page, owner-block, full cascade
     client5 = app.test_client()
@@ -4890,7 +4934,7 @@ def main() -> int:
         pilot_uid = u5.id if u5 else 0
     client5.get(f'/verify_email/{v5}', follow_redirects=True)
 
-    r = client5.post('/clubs', data={
+    r = client5.post('/old/clubs', data={
         'name': 'Pilot Club', 'description': '',
         'visibility': 'public', 'join_policy': 'open',
     }, follow_redirects=False)
@@ -4912,29 +4956,29 @@ def main() -> int:
         db.session.add(_Draft(id='draft-smoke-pilot', club_id=club_id, owner='doomedpilot',
                               data_json='{}'))
         db.session.commit()
-    r = client5.post(f'/clubs/{club_id}/join', follow_redirects=False)
+    r = client5.post(f'/old/clubs/{club_id}/join', follow_redirects=False)
     check('account-delete fixture joined main club', r.status_code == 302, f'status={r.status_code}')
 
-    r = client5.get('/account/delete')
+    r = client5.get('/old/account/delete')
     html = r.get_data(as_text=True)
     check('account delete confirm renders',
           r.status_code == 200 and 'Delete Account' in html and 'Pilot Club' in html,
           f'status={r.status_code}')
 
-    r = client5.post('/account/delete', follow_redirects=False)
+    r = client5.post('/old/account/delete', follow_redirects=False)
     check('delete blocked while owning a club',
-          r.status_code == 302 and '/account/delete' in r.headers.get('Location', ''),
+          r.status_code == 302 and '/old/account/delete' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         check('user still exists after blocked delete',
               User.query.filter_by(username='doomedpilot').first() is not None, '')
 
-    r = client5.post(f'/clubs/{pilot_id}/delete', follow_redirects=False)
+    r = client5.post(f'/old/clubs/{pilot_id}/delete', follow_redirects=False)
     check('owned club deleted first', r.status_code == 302, f'status={r.status_code}')
 
-    r = client5.post('/account/delete', follow_redirects=False)
+    r = client5.post('/old/account/delete', follow_redirects=False)
     check('account delete redirects to login',
-          r.status_code == 302 and '/login' in r.headers.get('Location', ''),
+          r.status_code == 302 and r.headers.get('Location') == '/old/login',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         check('user row deleted', User.query.filter_by(username='doomedpilot').first() is None, '')
@@ -4969,10 +5013,24 @@ def main() -> int:
     check('subpath: sitemap loc URLs keep a single /rally',
           b'byagersi.com/rally/rally' not in r.data
           and b'<loc>https://byagersi.com/rally/</loc>' in r.data, '')
-    r = c2.post('/login', data={'username': 'smokedriver', 'password': 'wrongpass'},
+    # The DR2 root login re-renders on failure (no redirect), so pin the
+    # prefixed-redirect contract with a flow that always redirects: the
+    # forgot-password POST lands back on /login via url_for.
+    r = c2.post('/forgot_password', data={'email': 'nobody-subpath@example.com'},
                 follow_redirects=False)
     check('subpath: redirects are /rally-prefixed',
-          r.headers.get('Location', '').startswith('/rally/'), f"loc={r.headers.get('Location')}")
+          r.status_code == 302 and r.headers.get('Location') == '/rally/login',
+          f"loc={r.headers.get('Location')}")
+    # Legacy pre-swap /preview/* URLs 301 to their new root locations; the raw
+    # redirect target must get the subpath prefix restored (Flask does not).
+    r = c2.get('/preview/forgot_password', follow_redirects=False)
+    check('subpath: legacy /preview redirects are /rally-prefixed',
+          r.status_code == 301 and r.headers.get('Location') == '/rally/forgot_password',
+          f"loc={r.headers.get('Location')}")
+    r = c2.get('/preview/home?x=1', follow_redirects=False)
+    check('subpath: legacy /preview keeps query + prefix on root target',
+          r.status_code == 301 and r.headers.get('Location') == '/rally/?x=1',
+          f"loc={r.headers.get('Location')}")
 
     # 22b. login "next" carries the subpath prefix (request.path excludes it),
     #      and legacy unprefixed next values are restored on post
@@ -4982,16 +5040,16 @@ def main() -> int:
         db.session.add(_Club22(id='club-subpath', name='Subpath Club', description='',
                                created_by=owner.id))
         db.session.commit()
-    r = c2.get('/clubs/club-subpath')
+    r = c2.get('/old/clubs/club-subpath')
     html = r.get_data(as_text=True)
     check('subpath: club login link next is /rally-prefixed',
-          'next=/rally/clubs/club-subpath' in html,
+          'next=/rally/old/clubs/club-subpath' in html,
           re.search(r'href="[^"]*login[^"]*next[^"]*"', html).group(0) if 'next=' in html else html[:400])
-    r = c2.post('/login?next=/clubs/club-subpath',
+    r = c2.post('/login?next=/old/clubs/club-subpath',
                 data={'username': 'smokedriver', 'password': 'password123'},
                 follow_redirects=False)
     check('subpath: legacy unprefixed next restored on login',
-          r.headers.get('Location') == '/rally/clubs/club-subpath',
+          r.headers.get('Location') == '/rally/old/clubs/club-subpath',
           f"loc={r.headers.get('Location')}")
     r = c2.post('/login?next=https%3A%2F%2Fevil.example.com%2Fx',
                 data={'username': 'smokedriver', 'password': 'password123'},
@@ -5008,9 +5066,9 @@ def main() -> int:
         db.session.add(_ClubInvite22(token='subpathinvite', club_id='club-subpath',
                                      created_by=owner.id))
         db.session.commit()
-    html = c2.get('/clubs/club-subpath').get_data(as_text=True)
+    html = c2.get('/old/clubs/club-subpath').get_data(as_text=True)
     check('subpath: invite link URL carries a single /rally prefix',
-          'https://byagersi.com/rally/clubs/club-subpath/join/subpathinvite' in html
+          'https://byagersi.com/rally/old/clubs/club-subpath/join/subpathinvite' in html
           and 'byagersi.com/rally/rally' not in html, '')
 
     # 22c. DNF close-out: once a round's window has ended, the cron sweep flags
@@ -5149,7 +5207,7 @@ def main() -> int:
 
     # SEO: meta description / canonical / OG card, noindex on private pages,
     # robots.txt + sitemap.xml.
-    home_html = client.get('/').get_data(as_text=True)
+    home_html = client.get('/old/').get_data(as_text=True)
     check('seo: home has description, canonical + og card',
           'name="description"' in home_html and 'rel="canonical"' in home_html
           and '/static/og-card.png' in home_html
@@ -5163,12 +5221,12 @@ def main() -> int:
           and 'noindex' not in client.get('/clubs').get_data(as_text=True), '')
     client.post('/login', data={'username': 'smokedriver', 'password': 'password123'})
     check('seo: dashboard noindex when logged in',
-          'noindex' in client.get('/dashboard').get_data(as_text=True), '')
+          'noindex' in client.get('/old/dashboard').get_data(as_text=True), '')
     with app.app_context():
         _seo_club = _AjClub.query.filter_by(id='club-autojoin-test').first()
         _seo_club.description = 'Smoke club for testing auto-join.'
         db.session.commit()
-    cd_html = client.get('/clubs/club-autojoin-test').get_data(as_text=True)
+    cd_html = client.get('/old/clubs/club-autojoin-test').get_data(as_text=True)
     check('seo: club page meta description uses the club description',
           'name="description" content="Smoke club for testing auto-join."' in cd_html, '')
     r = client.get('/robots.txt')
@@ -5180,7 +5238,7 @@ def main() -> int:
     sm = r.get_data(as_text=True)
     check('seo: sitemap lists main pages, clubs + vehicles',
           r.status_code == 200 and '<urlset' in sm and '</urlset>' in sm
-          and '/clubs/club-autojoin-test</loc>' in sm
+          and '/club/club-autojoin-test</loc>' in sm
           and '/leaderboard</loc>' in sm and 'vehicles?vehicle=' in sm,
           f'status={r.status_code}')
 
@@ -5527,7 +5585,7 @@ def main() -> int:
               '~/.config/dr3/certs/dr2server-cert.pem' in _cert_sh
               and 'certutil -addstore Root' in _cert_sh, '')
 
-        _install_html = client.get('/install').get_data(as_text=True)
+        _install_html = client.get('/old/install').get_data(as_text=True)
         check('docs: install manual panel points at the app cert dir + scripts',
               '%APPDATA%\\DR3\\certs' in _install_html
               and 'dr2server-cert.pem' in _install_html
@@ -5559,10 +5617,10 @@ def main() -> int:
           and 'dist/DR3-windows.zip' in _m_buildsec.group(1),
           f'req={_m_req.group(0) if _m_req else None}')
 
-    # ---- DR2 preview: vehicles page livery pane ----
-    _pv = client.get('/preview/vehicles')
+    # ---- DR2: vehicles page livery pane ----
+    _pv = client.get('/vehicles')
     _pv_html = _pv.get_data(as_text=True)
-    check('preview: /preview/vehicles renders Liveries tab + Stock/LO toggle',
+    check('DR2: /vehicles renders Liveries tab + Stock/LO toggle',
           _pv.status_code == 200
           and 'data-tab="liveries"' in _pv_html
           and ('name="vf-livset"' in _pv_html or 'No vehicles are staged yet.' in _pv_html), '')
@@ -5576,52 +5634,54 @@ def main() -> int:
             _liv_ok = isinstance(_lv, dict) and (not _lv or {'stock', 'lo'} <= set(_lv))
         except ValueError:
             _liv_ok = False
-    check('preview: /preview/vehicles livery payload is valid JSON (empty or stock+lo)',
+    check('DR2: /vehicles livery payload is valid JSON (empty or stock+lo)',
           'No vehicles are staged yet.' in _pv_html or _liv_ok, '')
 
-    # ---- DR2 preview: authenticated account page ----
+    # ---- DR2: authenticated account page ----
     client.post('/logout')
     r = client.post('/login', data={'username': 'smokedriver', 'password': 'password123'},
                     follow_redirects=False)
-    check('preview: login for account check redirects', r.status_code == 302, f'status={r.status_code}')
-    r = client.get('/preview/account')
+    check('DR2: login for account check redirects', r.status_code == 302, f'status={r.status_code}')
+    r = client.get('/account')
     _acc_html = r.get_data(as_text=True)
-    check('preview: /preview/account renders authenticated controls',
+    check('DR2: /account renders authenticated controls',
           r.status_code == 200
           and 'Game token' in _acc_html
           and 'Delete my account' in _acc_html, f'status={r.status_code}')
-    r = client.get('/preview/account/delete')
+    r = client.get('/account/delete')
     _del_html = r.get_data(as_text=True)
-    check('preview: /preview/account/delete renders confirmation or owned-club guard',
+    check('DR2: /account/delete renders confirmation or owned-club guard',
           r.status_code == 200
           and ('Delete my account' in _del_html or 'Cannot delete yet' in _del_html),
           f'status={r.status_code}')
 
-    # ---- DR2 preview: forgot password + link targets ----
+    # ---- DR2: forgot password + link targets ----
     client.post('/logout')
-    r = client.get('/preview/login')
+    r = client.get('/login')
     _login_html = r.get_data(as_text=True)
-    check('preview: login page links to the preview forgot-password page',
-          r.status_code == 200 and '/preview/forgot_password' in _login_html,
+    check('DR2: login page links to the forgot-password page',
+          r.status_code == 200 and '/forgot_password' in _login_html,
           f'status={r.status_code}')
-    r = client.get('/preview/forgot_password')
+    r = client.get('/forgot_password')
     _forgot_html = r.get_data(as_text=True)
-    check('preview: /preview/forgot_password renders the reset form',
+    check('DR2: /forgot_password renders the reset form',
           r.status_code == 200
-          and 'action="/preview/forgot_password"' in _forgot_html
+          and 'action="/forgot_password"' in _forgot_html
           and 'name="email"' in _forgot_html, f'status={r.status_code}')
-    r = client.post('/preview/forgot_password',
+    r = client.post('/forgot_password',
                     data={'email': 'nobody-preview@example.com'},
                     follow_redirects=False)
-    check('preview: forgot-password POST redirects to the preview login page',
-          r.status_code == 302 and '/preview/login' in r.headers.get('Location', ''),
+    check('DR2: forgot-password POST redirects to the login page',
+          r.status_code == 302 and '/login' in r.headers.get('Location', ''),
           f'status={r.status_code}')
 
-    _lb_html = client.get('/preview/leaderboard').get_data(as_text=True)
-    check('preview: leaderboard driver names link to preview profiles',
-          'href="/profile/' not in _lb_html, '')
-    _drv_html = client.get('/preview/drivers').get_data(as_text=True)
-    check('preview: drivers board includes zero-distance registered users',
+    # The default view targets the first catalog stage (no smoke data there),
+    # so query a stage with board rows to pin the profile links.
+    _lb_html = client.get('/leaderboard?stage=620&car=566').get_data(as_text=True)
+    check('DR2: leaderboard driver names link to profiles',
+          'href="/profile/' in _lb_html, '')
+    _drv_html = client.get('/drivers').get_data(as_text=True)
+    check('DR2: drivers board includes zero-distance registered users',
           '0.0 km' in _drv_html, '')
 
     with app.test_request_context():
@@ -5631,78 +5691,78 @@ def main() -> int:
         _recent_row_links(_tt_row)
         _other_row = {'vehicle_id': 2, 'track_id': 572, 'source_type': 'other'}
         _recent_row_links(_other_row)
-    check('preview: recent time-trial links carry mode=times + stage + loc',
+    check('DR2: recent time-trial links carry mode=times + stage + loc',
           'mode=times' in _tt_row['event_url']
           and 'stage=572' in _tt_row['event_url']
           and 'loc=' in _tt_row['event_url']
           and 'car=' not in _tt_row['event_url'],
           f"url={_tt_row.get('event_url')}")
-    check('preview: recent non-time-trial links keep car + stage',
+    check('DR2: recent non-time-trial links keep car + stage',
           'car=2' in _other_row['event_url']
           and 'stage=572' in _other_row['event_url']
           and 'mode=' not in _other_row['event_url'],
           f"url={_other_row.get('event_url')}")
 
-    # ---- DR2 preview: championship builder (preview twin of the live flow) ----
+    # ---- DR2: championship builder (root twin of the live flow) ----
     client.post('/logout')
     r = client.post('/login', data={'username': 'smokedriver', 'password': 'password123'},
                     follow_redirects=False)
-    check('preview: login for championship builder redirects', r.status_code == 302,
+    check('DR2: login for championship builder redirects', r.status_code == 302,
           f'status={r.status_code}')
 
-    # Anonymous visitors bounce to the preview login; members without admin
+    # Anonymous visitors bounce to the DR2 login; members without admin
     # rights get a hard 403 (smokedriver owns Smoke Crew, linkjoiner is a
     # plain member of it).
     _anon = app.test_client()
-    r = _anon.get(f'/preview/club/{club_id}/championship/new', follow_redirects=False)
-    check('preview: championship builder gates anonymous users to /preview/login',
-          r.status_code == 302 and '/preview/login' in r.headers.get('Location', ''),
+    r = _anon.get(f'/club/{club_id}/championship/new', follow_redirects=False)
+    check('DR2: championship builder gates anonymous users to /login',
+          r.status_code == 302 and '/login' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
     _member = app.test_client()
     _member.post('/login', data={'username': 'linkjoiner', 'password': 'password123'},
                  follow_redirects=False)
-    r = _member.get(f'/preview/club/{club_id}/championship/new', follow_redirects=False)
-    check('preview: championship builder 403s non-admin members', r.status_code == 403,
+    r = _member.get(f'/club/{club_id}/championship/new', follow_redirects=False)
+    check('DR2: championship builder 403s non-admin members', r.status_code == 403,
           f'status={r.status_code}')
 
-    # The club page's New Championship tab points at the preview endpoints.
-    r = client.get(f'/preview/club/{club_id}')
+    # The club page's New Championship tab points at the root endpoints.
+    r = client.get(f'/club/{club_id}')
     _club_html = r.get_data(as_text=True)
-    check('preview: club New Championship tab links to the preview builder',
+    check('DR2: club New Championship tab links to the builder',
           r.status_code == 200
-          and f'href="/preview/club/{club_id}/championship/new"' in _club_html
-          and f'action="/preview/club/{club_id}/championship/load-previous"' in _club_html
-          and f'action="/preview/club/{club_id}/championship/load-draft"' in _club_html,
+          and f'href="/club/{club_id}/championship/new"' in _club_html
+          and f'action="/club/{club_id}/championship/load-previous"' in _club_html
+          and f'action="/club/{club_id}/championship/load-draft"' in _club_html,
           f'status={r.status_code}')
 
-    r = client.get(f'/preview/club/{club_id}/championship/new')
+    r = client.get(f'/club/{club_id}/championship/new')
     _new_html = r.get_data(as_text=True)
-    check('preview: championship new page renders option cards + number tiles',
+    check('DR2: championship new page renders option cards + number tiles',
           r.status_code == 200
           and 'dr3-champ-opt' in _new_html
           and 'name="mode" value="season"' in _new_html
           and 'name="scoring" value="wrc"' in _new_html
           and 'dr3-numtiles' in _new_html
-          and f'action="/preview/club/{club_id}/championship/new"' in _new_html,
+          and f'action="/club/{club_id}/championship/new"' in _new_html,
           f'status={r.status_code}')
 
-    r = client.post(f'/preview/club/{club_id}/championship/new', data={
+    r = client.post(f'/club/{club_id}/championship/new', data={
         'num_events': '1', 'num_stages': '1', 'mode': 'multi',
         'physics': ['orig', 'rev', 'sim', 'epm'],
     }, follow_redirects=False)
-    check('preview: championship generate redirects to the preview editor',
+    check('DR2: championship generate redirects to the editor',
           r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
           f"loc={r.headers.get('Location')}")
     draft_id = r.headers.get('Location', '').rstrip('/').split('/')[-1]
 
-    r = client.get(f'/preview/club/{club_id}/championship/{draft_id}')
+    r = client.get(f'/club/{club_id}/championship/{draft_id}')
     _edit_html = r.get_data(as_text=True)
-    check('preview: championship editor renders event panel + stage rows',
+    check('DR2: championship editor renders event panel + stage rows',
           r.status_code == 200
           and 'dr3-champ__event' in _edit_html
           and 'champ-stage-row' in _edit_html
           and 'name="events[0][location]"' in _edit_html
-          and f'action="/preview/club/{club_id}/championship/{draft_id}"' in _edit_html,
+          and f'action="/club/{club_id}/championship/{draft_id}"' in _edit_html,
           f'status={r.status_code}')
 
     routes = STAGE_ROUTES.get(qloc, []) if qloc else []
@@ -5719,42 +5779,43 @@ def main() -> int:
         edit_form['events[0][stages][0][conditions]'] = str(stage_conditions_for_location(qloc)[0])
         edit_form['events[0][stages][0][surface_deg]'] = 'Medium'
         edit_form['events[0][stages][0][service_area]'] = 'Medium'
-    r = client.post(f'/preview/club/{club_id}/championship/{draft_id}', data=edit_form,
+    r = client.post(f'/club/{club_id}/championship/{draft_id}', data=edit_form,
                     follow_redirects=False)
-    check('preview: championship editor action=preview redirects to the preview page',
-          r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
+    check('DR2: championship editor action=preview redirects to the preview page',
+          r.status_code == 302
+          and r.headers.get('Location', '').rstrip('/') == f'/club/{club_id}/championship/{draft_id}/preview',
           f"loc={r.headers.get('Location')}")
 
-    r = client.get(f'/preview/club/{club_id}/championship/{draft_id}/preview')
+    r = client.get(f'/club/{club_id}/championship/{draft_id}/preview')
     _prev_html = r.get_data(as_text=True)
-    check('preview: championship preview renders summary + start-time form',
+    check('DR2: championship preview renders summary + start-time form',
           r.status_code == 200
           and 'dr3-champ__event' in _prev_html
           and 'name="start_at_epoch"' in _prev_html
-          and f'action="/preview/club/{club_id}/championship/{draft_id}/submit"' in _prev_html,
+          and f'action="/club/{club_id}/championship/{draft_id}/submit"' in _prev_html,
           f'status={r.status_code}')
 
-    r = client.post(f'/preview/club/{club_id}/championship/{draft_id}/discard',
+    r = client.post(f'/club/{club_id}/championship/{draft_id}/discard',
                     follow_redirects=False)
-    check('preview: championship discard returns to the preview club page',
-          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/preview/club/{club_id}',
+    check('DR2: championship discard returns to the club page',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/club/{club_id}',
           f"loc={r.headers.get('Location')}")
     with app.app_context():
         from app.clubs import get_draft
-        check('preview: championship discard removes the draft row',
+        check('DR2: championship discard removes the draft row',
               get_draft(draft_id) is None, '')
 
-    # ---- DR2 preview: install page (download CTA + no-auth note + feature list) ----
-    r = client.get('/preview/install')
+    # ---- DR2: install page (download CTA + no-auth note + feature list) ----
+    r = client.get('/install')
     _inst_html = r.get_data(as_text=True)
-    check('preview: install page renders the download CTA',
+    check('DR2: install page renders the download CTA',
           r.status_code == 200
           and 'class="dr2-btn"' in _inst_html
           and '>Download<' in _inst_html, f'status={r.status_code}')
-    check('preview: install page explains the no-DR3-auth limitations',
+    check('DR2: install page explains the no-DR3-auth limitations',
           'clubs will not work' in _inst_html
           and 'will not upload' in _inst_html, '')
-    check('preview: install page lists what LO adds',
+    check('DR2: install page lists what LO adds',
           all(item in _inst_html for item in (
               'Legacy Overhaul adds', '30 new cars', 'Pikes Peak',
               'Triple screen support', 'Extended graphic settings',

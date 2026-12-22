@@ -9,8 +9,8 @@ fixtures so the preview still renders. See ``docs/notes/redesign_plan.md``."""
 from functools import wraps
 
 from flask import (
-    Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template,
-    request, session, url_for,
+    Blueprint, Response, abort, current_app, flash, g, jsonify, redirect,
+    render_template, request, session, url_for,
 )
 
 from . import dr2_assets as A
@@ -1438,19 +1438,17 @@ def _vehicles_context():
 
 
 # ── Routes ───────────────────────────────────────────────
+# The DR2-kit site owns the root paths (the legacy dark-rally design moved
+# under /old with its blueprint prefix). Old /preview/* URLs keep working via
+# the 301 catch-all at the bottom of this file.
 
-@preview_bp.get('/preview')
-def index():
-    return redirect(url_for('preview.home'))
-
-
-@preview_bp.get('/preview/home')
+@preview_bp.get('/')
 def home():
     ctx = _home_context(_now())
     return render_template('dr2_home.html', **ctx)
 
 
-@preview_bp.get('/preview/api/recent-times')
+@preview_bp.get('/api/home/recent-times')
 def recent_times():
     try:
         offset = max(0, int(request.args.get('offset', 0)))
@@ -1489,12 +1487,53 @@ def recent_times():
     return jsonify({'ok': True, 'rows': rows})
 
 
-@preview_bp.get('/preview/login')
+def _local_next(nxt: str) -> str | None:
+    """Validate a post-login ``next`` (local path only, subpath prefix restored)."""
+    if not nxt.startswith('/') or nxt.startswith('//') or '://' in nxt:
+        return None
+    root = request.script_root.rstrip('/')
+    if root and nxt != root and not nxt.startswith(root + '/'):
+        nxt = root + nxt
+    return nxt
+
+
+@preview_bp.route('/login', methods=['GET', 'POST'])
 def login():
+    if request.method == 'POST':
+        from .auth import check_password
+        from .db import db
+        from .models import User
+        from .ratelimit import limiter
+
+        username = (request.form.get('username') or '').strip()
+        password = request.form.get('password') or ''
+        nxt = _local_next(request.args.get('next') or '')
+        home = url_for('preview.home')
+
+        def _fail():
+            return render_template('dr2_login.html', next=nxt or home)
+
+        ip = request.remote_addr or '?'
+        login_max = current_app.config['RATE_LIMIT_LOGIN_MAX']
+        login_window = current_app.config['RATE_LIMIT_LOGIN_WINDOW_S']
+        if not limiter.hit(f'login:ip:{ip}', login_max, login_window):
+            flash('Too many login attempts — please wait a few minutes.', 'error')
+            return _fail()
+        user = User.query.filter(db.func.lower(User.username) == username.lower()).first()
+        if (user is not None
+                and not limiter.hit(f'login:user:{username.lower()}', login_max, login_window)):
+            flash('Too many login attempts — please wait a few minutes.', 'error')
+            return _fail()
+        if user is None or not check_password(password, user):
+            flash('Invalid username or password.', 'error')
+            return _fail()
+        db.session.commit()  # persist any legacy password-hash upgrade
+        session['user_id'] = user.id
+        return redirect(nxt or home)
     return render_template('dr2_login.html', next=request.args.get('next') or url_for('preview.home'))
 
 
-@preview_bp.route('/preview/forgot_password', methods=['GET', 'POST'])
+@preview_bp.route('/forgot_password', methods=['GET', 'POST'])
 def forgot_password():
     if request.method == 'POST':
         from .auth import send_email
@@ -1528,13 +1567,13 @@ def forgot_password():
     return render_template('dr2_forgot_password.html')
 
 
-@preview_bp.post('/preview/logout')
+@preview_bp.post('/logout')
 def logout():
     session.clear()
     return redirect(url_for('preview.home'))
 
 
-@preview_bp.route('/preview/register', methods=['GET', 'POST'])
+@preview_bp.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
         import re
@@ -1606,11 +1645,11 @@ def register():
                   'Check your inbox to verify your email.', 'info')
         else:
             flash('Account created. Check your inbox to verify your email.', 'info')
-        return redirect(url_for('pages.login', next=url_for('preview.home')))
+        return redirect(url_for('preview.login'))
     return render_template('dr2_register.html')
 
 
-@preview_bp.get('/preview/clubs')
+@preview_bp.get('/clubs')
 def clubs():
     now = _now()
     ctx = _preview_clubs_context(now)
@@ -1637,7 +1676,7 @@ def clubs():
     return render_template('dr2_clubs.html', **ctx)
 
 
-@preview_bp.get('/preview/club')
+@preview_bp.get('/club')
 def club_index():
     """Bare club detail — bounce to the first visible club (or sample-0)."""
     try:
@@ -1653,7 +1692,7 @@ def club_index():
     return redirect(url_for('preview.club', club_id='sample-0'))
 
 
-@preview_bp.get('/preview/club/<path:club_id>')
+@preview_bp.get('/club/<path:club_id>')
 def club(club_id):
     out = _preview_club_detail_context(club_id)
     if out.get('status') == 'ok':
@@ -1661,7 +1700,7 @@ def club(club_id):
     return render_template('dr2_club.html', **_sample_club_context(club_id))
 
 
-@preview_bp.get('/preview/club/<path:club_id>/event-board')
+@preview_bp.get('/club/<path:club_id>/event-board')
 def club_event_board(club_id):
     """Preview twin of the live event-board JSON (driver/car links point at
     the preview pages). Query args mirror the live endpoint."""
@@ -1705,7 +1744,7 @@ def club_event_board(club_id):
     return jsonify(board)
 
 
-@preview_bp.get('/preview/club/<path:club_id>/championship-standings')
+@preview_bp.get('/club/<path:club_id>/championship-standings')
 def club_championship_standings(club_id):
     """Preview twin of the live championship-standings JSON."""
     try:
@@ -1773,7 +1812,7 @@ def _preview_require_draft(club_id: str, draft_id: str) -> dict:
     return draft
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/new', methods=['GET'])
+@preview_bp.route('/club/<path:club_id>/championship/new', methods=['GET'])
 @_preview_champ_admin
 def champ_new(club_id):
     from .leaderboard import physics_options
@@ -1793,7 +1832,7 @@ def champ_new(club_id):
         max_events=MAX_CHAMP_EVENTS, max_stages=MAX_STAGES_PER_EVENT)
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/new', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/new', methods=['POST'])
 @_preview_champ_admin
 def champ_generate(club_id):
     import secrets
@@ -1847,7 +1886,7 @@ def champ_generate(club_id):
     return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft['id']))
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>', methods=['GET'])
+@preview_bp.route('/club/<path:club_id>/championship/<draft_id>', methods=['GET'])
 @_preview_champ_admin
 def champ_edit(club_id, draft_id):
     from .pages.clubs import _championship_edit_context
@@ -1857,7 +1896,7 @@ def champ_edit(club_id, draft_id):
     return render_template('dr2_championship_edit.html', **_championship_edit_context(club, draft))
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/<draft_id>', methods=['POST'])
 @_preview_champ_admin
 def champ_action(club_id, draft_id):
     from .clubs import save_draft
@@ -1919,7 +1958,7 @@ def champ_action(club_id, draft_id):
     return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft_id) + anchor)
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/preview', methods=['GET'])
+@preview_bp.route('/club/<path:club_id>/championship/<draft_id>/preview', methods=['GET'])
 @_preview_champ_admin
 def champ_preview(club_id, draft_id):
     from datetime import datetime, timedelta
@@ -1992,7 +2031,7 @@ def champ_preview(club_id, draft_id):
     )
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/submit', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/<draft_id>/submit', methods=['POST'])
 @_preview_champ_admin
 def champ_submit(club_id, draft_id):
     import json
@@ -2117,7 +2156,7 @@ def champ_submit(club_id, draft_id):
     return redirect(url_for('preview.club', club_id=club.id))
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/discard', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/<draft_id>/discard', methods=['POST'])
 @_preview_champ_admin
 def champ_discard(club_id, draft_id):
     from .clubs import delete_draft
@@ -2129,7 +2168,7 @@ def champ_discard(club_id, draft_id):
     return redirect(url_for('preview.club', club_id=club.id))
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/load-previous', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/load-previous', methods=['POST'])
 @_preview_champ_admin
 def champ_load_previous(club_id):
     """Seed a fresh draft from the club's most recent championship."""
@@ -2148,7 +2187,7 @@ def champ_load_previous(club_id):
     return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft['id']))
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/load-draft', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/load-draft', methods=['POST'])
 @_preview_champ_admin
 def champ_load_draft(club_id):
     """Load one of the user's drafts. A draft of this club is resumed as-is;
@@ -2179,7 +2218,7 @@ def champ_load_draft(club_id):
     return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=clone['id']))
 
 
-@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/save-permanent', methods=['POST'])
+@preview_bp.route('/club/<path:club_id>/championship/<draft_id>/save-permanent', methods=['POST'])
 @_preview_champ_admin
 def champ_save_permanent(club_id, draft_id):
     """Mark a draft permanent so it survives submit and can be reloaded."""
@@ -2195,7 +2234,7 @@ def champ_save_permanent(club_id, draft_id):
     return redirect(url_for('preview.champ_preview', club_id=club.id, draft_id=draft_id))
 
 
-@preview_bp.get('/preview/event')
+@preview_bp.get('/event')
 def event():
     ctx = _event_context(_now())
     if ctx is None:
@@ -2205,17 +2244,17 @@ def event():
     return render_template('dr2_event.html', **ctx)
 
 
-@preview_bp.get('/preview/leaderboard')
+@preview_bp.get('/leaderboard')
 def leaderboard():
     return render_template('dr2_leaderboard.html', **_leaderboard_context())
 
 
-@preview_bp.get('/preview/vehicles')
+@preview_bp.get('/vehicles')
 def vehicles():
     return render_template('dr2_vehicles.html', **_vehicles_context())
 
 
-@preview_bp.get('/preview/api/vehicles/data')
+@preview_bp.get('/api/vehicles/data')
 def vehicles_data():
     from .scoring import VEHICLES
 
@@ -2231,7 +2270,7 @@ def vehicles_data():
         'fastest_overall', 'distance', 'liveries')}})
 
 
-@preview_bp.get('/preview/drivers')
+@preview_bp.get('/drivers')
 def drivers():
     ctx = _drivers_context()
     if ctx is None:
@@ -2239,7 +2278,7 @@ def drivers():
     return render_template('dr2_drivers.html', **ctx)
 
 
-@preview_bp.get('/preview/profile/<username>')
+@preview_bp.get('/profile/<username>')
 def profile(username):
     from .models import User
     from .pages.views import _profile_stats
@@ -2323,7 +2362,7 @@ def _account_context(user):
     }
 
 
-@preview_bp.route('/preview/account', methods=['GET', 'POST'])
+@preview_bp.route('/account', methods=['GET', 'POST'])
 @_preview_login_required
 def account():
     from .db import db
@@ -2466,7 +2505,7 @@ def _delete_preview_account(user):
     return redirect(url_for('preview.login'))
 
 
-@preview_bp.route('/preview/account/delete', methods=['GET', 'POST'])
+@preview_bp.route('/account/delete', methods=['GET', 'POST'])
 @_preview_login_required
 def account_delete():
     from .models import Club, ClubMember, Result
@@ -2487,12 +2526,217 @@ def account_delete():
     )
 
 
-@preview_bp.get('/preview/install')
+@preview_bp.get('/install')
 def install():
     # Blank DR2 shell only — real LO-mod + DR3_token instructions pending.
     return render_template('dr2_install.html')
 
 
-@preview_bp.get('/preview/about')
+@preview_bp.get('/about')
 def about():
     return render_template('dr2_about.html')
+
+
+# ── DR2 twins for old-design confirm/landing pages ───────
+# The mutations stay in clubs_bp (now under /old); these routes only re-render
+# the confirmation screens in the DR2 design. Their forms post back to the
+# real handlers with a ``next`` field so the final redirect lands on the DR2
+# page instead of its /old twin.
+
+@preview_bp.get('/club/<path:club_id>/join/<token>')
+def club_invite_landing(club_id: str, token: str):
+    """DR2 twin of the shareable-invite landing page."""
+    from .clubs import club_visibility, find_invite_link
+    from .db import db
+    from .models import Club, User
+
+    club = db.session.get(Club, club_id)
+    if club is None or find_invite_link(club.id, token) is None:
+        abort(404)
+    user_id = session.get('user_id')
+    user = db.session.get(User, user_id) if user_id else None
+    return render_template(
+        'dr2_club_invite_landing.html', club=club, token=token,
+        current_user_obj=user, visibility=club_visibility(club),
+    )
+
+
+@preview_bp.get('/club/<path:club_id>/championship/<event_id>/delete')
+def champ_delete_confirm(club_id: str, event_id: str):
+    """DR2 twin of the championship delete confirm."""
+    from .clubs import user_is_admin
+    from .db import db
+    from .events import entries_for_event, event_is_active, get_event
+    from .models import Club
+
+    club = db.session.get(Club, club_id)
+    if club is None:
+        abort(404)
+    user = _preview_current_user()
+    if user is None:
+        return redirect(url_for('preview.login', next=request.script_root + request.path))
+    if not user.email_verified:
+        flash('Please verify your email before managing championships.', 'warning')
+        return redirect(url_for('preview.account'))
+    if not user_is_admin(club, user.username):
+        abort(403)
+    event = get_event(event_id)
+    if not event or event.get('club_id') != club_id:
+        abort(404)
+    entries = entries_for_event(event_id)
+    drivers = {e.get('username') for e in entries if e.get('username')}
+    return render_template(
+        'dr2_championship_delete.html', club=club, event=event,
+        driver_count=len(drivers), is_live=event_is_active(event),
+    )
+
+
+@preview_bp.get('/club/<path:club_id>/delete')
+def club_delete_confirm(club_id: str):
+    """DR2 twin of the club delete confirm."""
+    from .clubs import user_is_owner
+    from .db import db
+    from .events import entries_for_event, event_is_active, get_all_events
+    from .models import Club
+
+    club = db.session.get(Club, club_id)
+    if club is None:
+        abort(404)
+    user = _preview_current_user()
+    if user is None:
+        return redirect(url_for('preview.login', next=request.script_root + request.path))
+    if not user.email_verified:
+        flash('Please verify your email before managing clubs.', 'warning')
+        return redirect(url_for('preview.account'))
+    if not user_is_owner(club, user.username):
+        abort(403)
+    events = [e for e in get_all_events() if e.get('club_id') == club_id]
+    drivers: set[str] = set()
+    for e in events:
+        for entry in entries_for_event(e['id']):
+            if entry.get('username'):
+                drivers.add(entry['username'])
+    return render_template(
+        'dr2_club_delete.html', club=club,
+        member_count=len(club.members),
+        event_count=len(events),
+        driver_count=len(drivers),
+        is_live=any(event_is_active(e) for e in events),
+    )
+
+
+# ── Root-level email links ───────────────────────────────
+# _verify_link/_reset_link build raw SITE_URL + '/verify_email/<token>' /
+# '/reset_password/<token>' strings (no blueprint prefix), so the DR2 site
+# must serve them at the root. The legacy copies stay under /old via the
+# pages_bp prefix.
+
+@preview_bp.get('/verify_email/<token>')
+def verify_email(token: str):
+    from .db import db
+    from .models import User
+    from .pages.views import _token_expired, _VERIFY_TOKEN_TTL
+
+    user = User.query.filter_by(verify_token=token).first()
+    if (user is None or user.email_verified
+            or _token_expired(user.verify_token_created_at, _VERIFY_TOKEN_TTL)):
+        flash('That verification link is invalid, expired or already used.', 'error')
+        return redirect(url_for('preview.login'))
+    user.email_verified = True
+    user.verify_token = None
+    db.session.commit()
+    session['user_id'] = user.id
+    flash('Email verified — welcome!', 'success')
+    return redirect(url_for('preview.account'))
+
+
+@preview_bp.route('/reset_password/<token>', methods=['GET', 'POST'])
+def reset_password(token: str):
+    from .auth import PBKDF2_ITERATIONS, hash_password, revoke_game_tokens
+    from .db import db
+    from .models import User
+    from .pages.views import _token_expired, _RESET_TOKEN_TTL
+
+    user = User.query.filter_by(reset_token=token).first()
+    if user is None or _token_expired(user.reset_token_created_at, _RESET_TOKEN_TTL):
+        flash('That reset link is invalid or expired.', 'error')
+        return redirect(url_for('preview.login'))
+    if request.method == 'POST':
+        password = request.form.get('password') or ''
+        confirm = request.form.get('confirm') or ''
+        if len(password) < 8:
+            flash('Password must be at least 8 characters.', 'error')
+            return render_template('dr2_reset_password.html')
+        if password != confirm:
+            flash('Passwords do not match.', 'error')
+            return render_template('dr2_reset_password.html')
+        import secrets as _s
+
+        salt = _s.token_bytes(16)
+        user.salt = salt.hex()
+        user.password_hash = hash_password(password, salt.hex())
+        user.password_iterations = PBKDF2_ITERATIONS
+        user.reset_token = None
+        user.reset_token_created_at = None
+        # A password reset assumes the old credentials are compromised — kill
+        # every active game token (same contract as the legacy handler).
+        revoke_game_tokens(user)
+        db.session.commit()
+        flash('Password updated. Sign in with your new password.', 'success')
+        return redirect(url_for('preview.login'))
+    return render_template('dr2_reset_password.html')
+
+
+# ── SEO (root site) ──────────────────────────────────────
+
+@preview_bp.get('/robots.txt')
+def robots_txt():
+    from .config import split_site_url
+
+    base, root = split_site_url(current_app.config['SITE_URL'], request.script_root)
+    body = ('User-agent: *\nAllow: /\n\n'
+            f'Sitemap: {base}{root}/sitemap.xml\n')
+    return Response(body, mimetype='text/plain')
+
+
+@preview_bp.get('/sitemap.xml')
+def sitemap_xml():
+    """Indexable pages of the DR2 site: the static ones, every publicly
+    visible club and every catalog vehicle (?vehicle= views carry unique
+    content)."""
+    from .clubs import club_is_visible_to
+    from .config import split_site_url
+    from .models import Club
+    from .scoring import VEHICLES
+
+    base, root = split_site_url(current_app.config['SITE_URL'], request.script_root)
+    urls = ['/', '/clubs', '/leaderboard', '/vehicles', '/drivers',
+            '/install', '/about']
+    urls += [f'/club/{c.id}' for c in Club.query.all()
+             if club_is_visible_to(c, None)]
+    urls += [f'/vehicles?vehicle={vid}' for vid in sorted(VEHICLES)]
+    body = ''.join(f'<url><loc>{base}{root}{u}</loc></url>\n' for u in urls)
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                    + body + '</urlset>', mimetype='application/xml')
+
+
+# ── Legacy /preview/* redirects (pre-swap URLs) ──────────
+
+_LEGACY_PREVIEW_MAP = {
+    'home': '/',
+    'api/recent-times': '/api/home/recent-times',
+}
+
+
+@preview_bp.get('/preview')
+def legacy_preview_index():
+    return redirect(url_for('preview.home'), code=301)
+
+
+@preview_bp.get('/preview/<path:rest>')
+def legacy_preview(rest: str):
+    target = _LEGACY_PREVIEW_MAP.get(rest, '/' + rest)
+    query = f'?{request.query_string.decode()}' if request.query_string else ''
+    # Raw string redirect — Flask won't prepend script_root, so restore it.
+    return redirect(_local_next(target) + query, code=301)

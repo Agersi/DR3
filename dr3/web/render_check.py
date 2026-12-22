@@ -39,45 +39,51 @@ def main() -> int:
         if not cond:
             failures.append(name)
 
-    anon_pages = [('/', 200), ('/events', 404), ('/clubs', 200), ('/install', 200),
-                  ('/about', 200), ('/login', 200), ('/register', 200),
-                  ('/forgot_password', 200), ('/vehicles', 200), ('/cars', 302), ('/leaderboard', 200),
+    # The old design now lives under /old (the DR2 site owns the root), so
+    # every page pin below targets the prefixed routes; static files and the
+    # root-level 404 stay at their current paths.
+    anon_pages = [('/old/', 200), ('/old/events', 404), ('/old/clubs', 200), ('/old/install', 200),
+                  ('/old/about', 200), ('/old/login', 200), ('/old/register', 200),
+                  ('/old/forgot_password', 200), ('/old/vehicles', 200), ('/old/cars', 302), ('/old/leaderboard', 200),
                   ('/static/css/style.css', 200),
                   ('/static/logo.png', 200), ('/static/og-card.png', 200),
-                  ('/robots.txt', 200), ('/sitemap.xml', 200), ('/nope', 404)]
+                  ('/old/robots.txt', 200), ('/old/sitemap.xml', 200), ('/nope', 404)]
     for path, want in anon_pages:
         r = client.get(path)
         check(f'anon GET {path}', r.status_code == want, f'status={r.status_code}')
 
-    r = client.get('/preview/forgot_password')
-    check('anon GET /preview/forgot_password', r.status_code == 200, f'status={r.status_code}')
+    # Pre-swap /preview/* URLs 301 to their new root locations.
+    r = client.get('/preview/forgot_password', follow_redirects=False)
+    check('anon GET /preview/forgot_password -> 301 to root',
+          r.status_code == 301 and r.headers.get('Location') == '/forgot_password',
+          f"status={r.status_code} loc={r.headers.get('Location')}")
 
     # leaderboard: filter form + server-rendered board with data-* hydration
-    lb_html = client.get('/leaderboard').get_data(as_text=True)
+    lb_html = client.get('/old/leaderboard').get_data(as_text=True)
     check('leaderboard: filter form + times board headers + hydration script',
           '<form class="panel lb-filters" method="get"' in lb_html
           and 'id="lb-board-table"' in lb_html
           and           '<th class="car-col">Vehicle</th><th class="deg-col">Deg.</th><th>Tyres</th><th>Spares</th><th>Input</th><th>Camera</th><th class="src-cell">Source</th>' in lb_html
           and "tbody.querySelectorAll('tr').forEach(applyTuning);" in lb_html, '')
     check('site nav: vehicles link between clubs and leaderboard',
-          '<a href="/vehicles">Vehicles</a>' in lb_html
-          and '<a href="/leaderboard">Leaderboard</a>' in lb_html
-          and lb_html.find('/clubs">Clubs') < lb_html.find('/vehicles">Vehicles') < lb_html.find('/leaderboard">Leaderboard'), '')
+          '<a href="/old/vehicles">Vehicles</a>' in lb_html
+          and '<a href="/old/leaderboard">Leaderboard</a>' in lb_html
+          and lb_html.find('/old/clubs">Clubs') < lb_html.find('/old/vehicles">Vehicles') < lb_html.find('/old/leaderboard">Leaderboard'), '')
     # stage=11 has smokedriver bests: car 2 with splits [101.0, 100.5], car 9
     # without — exercises both the value cells and the club-board fallback.
-    lb_rows = client.get('/leaderboard?stage=11').get_data(as_text=True)
+    lb_rows = client.get('/old/leaderboard?stage=11').get_data(as_text=True)
     check('leaderboard: splits columns always after Diff 1st (club-board fallback)',
           '<th class="num diff-col">Diff 1st</th><th class="num split-col">Split #1</th>' in lb_rows
           and '<td class="num split-col">101.00</td>' in lb_rows
           and '<span class="dash-tip" data-tip="Configure Telemetry">-</span>' in lb_rows, '')
     check('leaderboard: degradation column before tyres — percent for run-backed rows, dash for legacy',
           '<td class="num deg-col"><span class="ink">—</span></td>' in lb_rows
-          and client.get('/leaderboard?stage=636&car=565').get_data(as_text=True)
+          and client.get('/old/leaderboard?stage=636&car=565').get_data(as_text=True)
           .find('<td class="num deg-col">0%</td>') != -1, '')
     # stage=13 has a Rally GT car (565) — the vehicle cell carries the class thumbnail.
-    _lb_cls = client.get('/leaderboard?stage=13').get_data(as_text=True)
+    _lb_cls = client.get('/old/leaderboard?stage=13').get_data(as_text=True)
     check('leaderboard: class image in front of the vehicle name + car page link (hover tip = class name)',
-          '<td class="car-cell car-col"><img class="class-thumb" src="/static/classes/rally-gt.png" alt="" loading="lazy" data-tip="Rally GT"> <a class="driver-link" href="/vehicles?vehicle=565">Porsche 911 RGT Rally Spec</a></td>' in _lb_cls, '')
+          '<td class="car-cell car-col"><img class="class-thumb" src="/static/classes/rally-gt.png" alt="" loading="lazy" data-tip="Rally GT"> <a class="driver-link" href="/old/vehicles?vehicle=565">Porsche 911 RGT Rally Spec</a></td>' in _lb_cls, '')
     check('leaderboard: tyre cell carries damage payload + weather for the popup',
           'data-td="' in lb_rows and 'data-cond="' in lb_rows
           and "dmg.className = 'dmg-popup'" in lb_rows
@@ -89,7 +95,7 @@ def main() -> int:
           and '<option value="">All cars</option>' in lb_html
           and 'id="lb-more-btn"' in lb_html
           and 'class="lb-extra-inner"' in lb_html
-          and '<th class="car-col">Vehicle</th>' in client.get('/leaderboard?car=999999').get_data(as_text=True), '')
+          and '<th class="car-col">Vehicle</th>' in client.get('/old/leaderboard?car=999999').get_data(as_text=True), '')
     check('leaderboard: physics model selector (Tier 2 item D) after the compound filter',
           '<label id="lb-phy-label">Physics' in lb_html
            and '<option value="orig">Original</option>' in lb_html
@@ -102,17 +108,17 @@ def main() -> int:
     check('leaderboard: class options select every car of the class',
           'value="class-' in lb_html
           and '(all cars)' in lb_html
-          and client.get('/leaderboard?car=class-999999').status_code == 200
-          and '<th class="car-col">Vehicle</th>' in client.get(f'/leaderboard?car=class-{_cls_cid}').get_data(as_text=True), '')
+          and client.get('/old/leaderboard?car=class-999999').status_code == 200
+          and '<th class="car-col">Vehicle</th>' in client.get(f'/old/leaderboard?car=class-{_cls_cid}').get_data(as_text=True), '')
     # strict tag equality: a stray char after `selected` (e.g. `selected}`)
     # silently kills the default selection in browsers
     check('leaderboard: car/class selection renders a clean selected attribute',
-          '<option value="572" selected>' in client.get('/leaderboard?car=572').get_data(as_text=True)
-          and f'<option value="class-{_cls_cid}" selected>' in client.get(f'/leaderboard?car=class-{_cls_cid}').get_data(as_text=True), '')
+          '<option value="572" selected>' in client.get('/old/leaderboard?car=572').get_data(as_text=True)
+          and f'<option value="class-{_cls_cid}" selected>' in client.get(f'/old/leaderboard?car=class-{_cls_cid}').get_data(as_text=True), '')
     check('leaderboard: distance mode swaps the board columns',
-          client.get('/leaderboard?mode=distance').get_data(as_text=True)
+          client.get('/old/leaderboard?mode=distance').get_data(as_text=True)
           .count('<th class="num">Stages</th><th class="num">Distance</th>') == 1
-          and '<th>Tyres</th>' not in client.get('/leaderboard?mode=distance').get_data(as_text=True), '')
+          and '<th>Tyres</th>' not in client.get('/old/leaderboard?mode=distance').get_data(as_text=True), '')
     lb_css = client.get('/static/css/style.css').get_data(as_text=True)
     check('leaderboard: filter panel CSS',
           '.lb-filters { margin-bottom: 0.6rem; padding: 1rem; }' in lb_css
@@ -142,7 +148,7 @@ def main() -> int:
            and '#lb-board-table .pen-col { width: 4.5rem; }' in lb_css, '')
     # Rallycross stages (track 641 = Bikernieki) carry no penalty column —
     # the board is about best laps there; smoke fixtures keep 641 empty.
-    _rx_lb = client.get('/leaderboard?stage=641').get_data(as_text=True)
+    _rx_lb = client.get('/old/leaderboard?stage=641').get_data(as_text=True)
     check('leaderboard: penalty column on rally stages, absent on RX',
           '<th class="num pen-col">Penalty</th>' in lb_html
           and 'pen-col' not in _rx_lb
@@ -158,14 +164,14 @@ def main() -> int:
           and '<optgroup label="Rally">' in lb_html
           and '<optgroup label="Rallycross">' in lb_html
           and 'optgroup' not in _stage_select(lb_html)
-          and 'id="lb-loc-label"' in client.get('/leaderboard?mode=distance').get_data(as_text=True), '')
-    _rx_loc_html = client.get('/leaderboard?loc=39').get_data(as_text=True)  # Mettet RX
+          and 'id="lb-loc-label"' in client.get('/old/leaderboard?mode=distance').get_data(as_text=True), '')
+    _rx_loc_html = client.get('/old/leaderboard?loc=39').get_data(as_text=True)  # Mettet RX
     check('leaderboard: RX location auto-selects its only stage',
           _stage_select(_rx_loc_html).count('<option') == 1
           and '<option value="639" selected>' in _stage_select(_rx_loc_html), '')
     # The form always submits BOTH selects: a just-picked Location still carries
     # the previous Stage — the picked location must win that conflict.
-    _conf_html = client.get('/leaderboard?loc=39&stage=612').get_data(as_text=True)  # Mettet + stale Argentina stage
+    _conf_html = client.get('/old/leaderboard?loc=39&stage=612').get_data(as_text=True)  # Mettet + stale Argentina stage
     check('leaderboard: picked location wins over a stale stage from another location',
           '<option value="639" selected>' in _stage_select(_conf_html)
           and '<option value="39" selected>' in _conf_html, '')
@@ -175,7 +181,7 @@ def main() -> int:
           and "c[1] === best ? 'split-best' : 'split-worse'" in lb_html, '')
 
     # clubs list: filter form + partial reload (only the results section swaps)
-    html = client.get('/clubs').get_data(as_text=True)
+    html = client.get('/old/clubs').get_data(as_text=True)
     check('clubs: filter form + partial-reload script',
           'name="drivetrain"' in html and 'name="mode"' in html
           and 'id="club-results"' in html
@@ -187,7 +193,7 @@ def main() -> int:
           and client.get('/static/css/style.css').get_data(as_text=True)
           .find('.filters { padding: 0.9rem; }') != -1, '')
     css = client.get('/static/css/style.css').get_data(as_text=True)
-    reg_html = client.get('/register').get_data(as_text=True)
+    reg_html = client.get('/old/register').get_data(as_text=True)
     check('register page styling (register-only centered h1 without stripe, 550px auth-card, soft panel shadow, centered register button)',
           'h1 {\n  font-family: var(--display); text-transform: uppercase; letter-spacing: 0.04em;\n  font-size: clamp(1.8rem, 4vw, 2.3rem); line-height: 1.05; font-weight: 700;\n  margin: 1.4rem 0 0.8rem; display: flex; align-items: center; gap: 0.6rem; width: 100%;\n}' in css
           and "h1::before { content: ''; width: 2em;" in css
@@ -227,7 +233,7 @@ def main() -> int:
           and '<select name=' not in html, '')
     check('clubs: active-tile label flips with state',
           'Show only active clubs' in html
-          and 'Show all clubs' in client.get('/clubs?active=1').get_data(as_text=True)
+          and 'Show all clubs' in client.get('/old/clubs?active=1').get_data(as_text=True)
           and "box.checked ? 'Show all clubs'" in html, '')
     check('clubs: card chips row — space-between, stretched members chip, full-width live chip',
           'class="chip chip-warn members-chip"' in html
@@ -270,19 +276,19 @@ def main() -> int:
 
     # home recent-times box (backlog #42): server-rendered first page +
     # infinite-scroll JS wired to the public endpoint
-    html = client.get('/').get_data(as_text=True)
+    html = client.get('/old/').get_data(as_text=True)
     check('home: recent-times box with rows + scroll JS (club-style num column)',
           'recent-times-box' in html and 'recent-times-body' in html
           and 'Smoke Driver' in html
-          and 'data-url="/api/home/recent-times"' in html
+          and 'data-url="/old/api/home/recent-times"' in html
           and "addEventListener('scroll'" in html
           and '.recent-box .num { text-align: right; font-variant-numeric: tabular-nums; }' in css
           and '.recent-box th:first-child, .recent-box td:first-child { padding-left: .5rem; }' in css
           and '.recent-box thead th:first-child { padding-left: calc(40px + .5rem); }' in css, '')
     check('home: recent-times rows link driver + club + vehicle pages (all use driver-link)',
-          '<a class="driver-link" href="/profile/smokedriver">Smoke Driver</a>' in html
+          '<a class="driver-link" href="/old/profile/smokedriver">Smoke Driver</a>' in html
           and "a.className = 'driver-link';" in html
-          and '<a class="driver-link" href="/vehicles?vehicle=1">Vehicle 1</a>' in html, '')
+          and '<a class="driver-link" href="/old/vehicles?vehicle=1">Vehicle 1</a>' in html, '')
     check('home: recent-times Time + Posted columns use num class (headers, server + JS rows)',
           '<th class="num">Time</th>' in html and '<th class="num">Posted</th>' in html
            and html.count('<td class="num">') == 10  # 5 server-rendered rows x Time + Posted (incl. the terminal close-out row)
@@ -300,7 +306,7 @@ def main() -> int:
           and "tuningCells(row).forEach(function (td) { tr.appendChild(td); });" in html
           and "tbody.querySelectorAll('tr').forEach(applyTuning);" in html
           and '.recent-box th:nth-child(4), .recent-box td:nth-child(4)' in css, '')
-    r = client.get('/cars/565', follow_redirects=True)
+    r = client.get('/old/cars/565', follow_redirects=True)
     check('car page renders name + class + tabs (old /cars/<id> redirects to the vehicle page)',
           r.status_code == 200 and 'Porsche 911 RGT Rally Spec' in r.get_data(as_text=True)
           and 'Rally GT' in r.get_data(as_text=True)
@@ -327,8 +333,8 @@ def main() -> int:
           and '.car-fastest tr.fastest-detail td:last-child { padding-right: 0; }' in css, '')
     check('car page fastest tables: rows expand to linked stage names (in-class link carries the class, overall does not)',
           'class="fastest-row"' in r.get_data(as_text=True)
-          and '<tr class="fastest-detail"><td colspan="2"><div class="fd-wrap"><div class="fd-inner"><a class="driver-link" href="/leaderboard?stage=636&amp;car=class-107">Tolt Valley Sprint Forward</a></div></div></td></tr>' in r.get_data(as_text=True)
-          and '<tr class="fastest-detail"><td colspan="2"><div class="fd-wrap"><div class="fd-inner"><a class="driver-link" href="/leaderboard?stage=636">Tolt Valley Sprint Forward</a></div></div></td></tr>' in r.get_data(as_text=True)
+          and '<tr class="fastest-detail"><td colspan="2"><div class="fd-wrap"><div class="fd-inner"><a class="driver-link" href="/old/leaderboard?stage=636&amp;car=class-107">Tolt Valley Sprint Forward</a></div></div></td></tr>' in r.get_data(as_text=True)
+          and '<tr class="fastest-detail"><td colspan="2"><div class="fd-wrap"><div class="fd-inner"><a class="driver-link" href="/old/leaderboard?stage=636">Tolt Valley Sprint Forward</a></div></div></td></tr>' in r.get_data(as_text=True)
           and '.car-fastest tbody tr.fastest-row { cursor: pointer; font-weight: 600; user-select: none; }' in css
           and '.car-fastest tr:nth-child(even) td { background: transparent; }' in css
           and '.fd-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.15s ease; }' in css
@@ -400,9 +406,9 @@ def main() -> int:
     check('home: recent-times data-td attr survives HTML escaping (popup JSON.parse round-trip)',
           _td_ok, '')
     check('home: stat cards link out (drivers + combined clubs card) + terminal-damage card',
-          '<a class="stat-card stat-drivers" href="/drivers">' in html
-          and '<a class="stat-link" href="/clubs">' in html
-          and '<a class="stat-link" href="/clubs?active=1">' in html
+          '<a class="stat-card stat-drivers" href="/old/drivers">' in html
+          and '<a class="stat-link" href="/old/clubs">' in html
+          and '<a class="stat-link" href="/old/clubs?active=1">' in html
           and 'Kilometers Driven' in html
           and 'Miles Driven' in html
           and 'Stages Driven' in html
@@ -439,7 +445,7 @@ def main() -> int:
           '.stat-clubs .stat-link:hover {\n  border-top-left-radius: .3rem;\n  border-top-right-radius: .3rem;\n  transform: scale(1.06);\n  z-index: 1;\n  border: 2px solid var(--line);\n  box-shadow: 4px 4px 0 var(--shadow);\n  background: var(--card);\n  box-shadow: inset 0 0 18px -8px rgba(175, 175, 175, 0.6), 4px 4px 0 var(--shadow), 0 8px 20px rgba(0, 0, 0, 0.35);\n}' in css, '')
     check('home: combined clubs card per-row hover (bottom half: bottom radii, top radii zeroed)',
           '.stat-clubs .stat-link + .stat-link:hover {\n  border-top-left-radius: 0;\n  border-top-right-radius: 0;\n  border-bottom-left-radius: .3rem;\n  border-bottom-right-radius: .3rem;\n  transform: scale(1.06);\n  z-index: 1;\n  border: 2px solid var(--line);\n  box-shadow: 4px 4px 0 var(--shadow);\n  background: var(--card);\n  box-shadow: inset 0 0 18px -8px rgba(175, 175, 175, 0.6), 4px 4px 0 var(--shadow), 0 8px 20px rgba(0, 0, 0, 0.35);\n}' in css, '')
-    r = client.get('/drivers')
+    r = client.get('/old/drivers')
     drv_html = r.get_data(as_text=True)
     check('drivers page renders with the smoke driver',
           r.status_code == 200 and 'Smoke Driver' in drv_html
@@ -457,7 +463,7 @@ def main() -> int:
     # fixture adds two club runs, and the RX attribution fixture adds one).
     check('drivers page: stages completed shown as a percentage',
            '<td class="num">75%</td>' in drv_html, '')
-    prof = client.get('/profile/smokedriver').get_data(as_text=True)
+    prof = client.get('/old/profile/smokedriver').get_data(as_text=True)
     check('profile: per-device distance list (#57)',
           'Input devices' in prof and 'Simucube 2 Pro (100%)' in prof, '')
     check('profile: two-column driving table (favorites + stages/distance paired)',
@@ -523,26 +529,26 @@ def main() -> int:
 
     zip_path = HERE.parent / 'dist' / 'DR3-windows.zip'
     want_dl = 200 if zip_path.is_file() else 404
-    r = client.get('/download/DR3-windows.zip')
+    r = client.get('/old/download/DR3-windows.zip')
     check('anon GET /download/DR3-windows.zip', r.status_code == want_dl, f'status={r.status_code}')
 
     sig_path = HERE.parent / 'dist' / 'DR3-windows.zip.sig'
     want_sig = 200 if sig_path.is_file() else 404
-    r = client.get('/download/DR3-windows.zip.sig')
+    r = client.get('/old/download/DR3-windows.zip.sig')
     check('anon GET /download/DR3-windows.zip.sig', r.status_code == want_sig, f'status={r.status_code}')
 
     linux_path = HERE.parent / 'dist' / 'DR3-linux-x86_64.tar.gz'
     want_dl_linux = 200 if linux_path.is_file() else 404
-    r = client.get('/download/DR3-linux-x86_64.tar.gz')
+    r = client.get('/old/download/DR3-linux-x86_64.tar.gz')
     check('anon GET /download/DR3-linux-x86_64.tar.gz', r.status_code == want_dl_linux, f'status={r.status_code}')
 
     linux_sig_path = HERE.parent / 'dist' / 'DR3-linux-x86_64.tar.gz.sig'
     want_sig_linux = 200 if linux_sig_path.is_file() else 404
-    r = client.get('/download/DR3-linux-x86_64.tar.gz.sig')
+    r = client.get('/old/download/DR3-linux-x86_64.tar.gz.sig')
     check('anon GET /download/DR3-linux-x86_64.tar.gz.sig', r.status_code == want_sig_linux, f'status={r.status_code}')
 
     # install page: auto-launch panel with the launcher recipe
-    html = client.get('/install').get_data(as_text=True)
+    html = client.get('/old/install').get_data(as_text=True)
     check('install: auto-launch panel + launcher bat + Steam launch options',
           'id="auto-launch"' in html
           and '<p>Make sure <strong>Start automatically when DR3 opens</strong> option in the Main tab is ticked.</p>' in html
@@ -561,33 +567,33 @@ def main() -> int:
           and 'telemetry_port' not in html
           and 'SimHub' not in html, '')
 
-    r = client.post('/login', data={'username': 'smokedriver', 'password': 'password123'})
+    r = client.post('/old/login', data={'username': 'smokedriver', 'password': 'password123'})
     check('login', r.status_code in (302, 200), f'status={r.status_code}')
 
     # home hero: first panel becomes "Setup" with a link to the account page
-    auth_home = client.get('/').get_data(as_text=True)
+    auth_home = client.get('/old/').get_data(as_text=True)
     check('home auth: Setup panel links to the account page',
           '<h3>Setup</h3>' in auth_home and 'Open account' in auth_home
-          and '/account"' in auth_home, '')
+          and '/old/account"' in auth_home, '')
     check('home auth: Join Now panel replaced by Setup',
           '<h3>Join Now</h3>' not in auth_home, '')
     check('home auth: What\'s New + Discord panels unchanged',
           "<h3>What's New</h3>" in auth_home and '<h3>Discord</h3>' in auth_home, '')
 
-    auth_pages = ['/dashboard', '/account', '/notifications', '/profile/smokedriver']
+    auth_pages = ['/old/dashboard', '/old/account', '/old/notifications', '/old/profile/smokedriver']
     for path in auth_pages:
         r = client.get(path)
         check(f'auth GET {path}', r.status_code == 200, f'status={r.status_code}')
 
     dash_css = client.get('/static/css/style.css').get_data(as_text=True)
-    dash_html = client.get('/dashboard').get_data(as_text=True)
+    dash_html = client.get('/old/dashboard').get_data(as_text=True)
     check('dashboard: live-events table class + thead/tbody + club-style generic table CSS + driver dot CSS',
           'class="live-events"' in dash_html
           and '<thead>' in dash_html and '<tbody>' in dash_html
           and '.live-events td:not(:first-child) { border-left: 1px solid var(--line); }' not in dash_css
           and '.live-events th:nth-child(1), .live-events td:nth-child(1) { padding-left: .5rem; }' in dash_css
           and '.live-events th:nth-child(2), .live-events td:nth-child(2), .live-events th:nth-child(7), .live-events td:nth-child(7) { text-align: center; }' in dash_css
-          and '<a class="driver-link" href="/clubs/' in dash_html
+          and '<a class="driver-link" href="/old/clubs/' in dash_html
           and 'td:has(.driver-dot) { display: flex; justify-content: center; align-items: center; gap: 0.4rem; }' in dash_css
           and 'width: 1.5rem; height: 1.5rem; border-radius: 50%;' in dash_css
           and 'th, td { padding: 0.15rem 0.15rem; }' in dash_css
@@ -608,14 +614,14 @@ def main() -> int:
           "tip.className = 'hover-tip';" in dash_html
           and "tbl.addEventListener('mouseover'" in dash_html, '')
     check('dashboard: live events no longer link to the removed event page',
-          'href="/event/' not in dash_html, '')
+          'href="/old/event/' not in dash_html, '')
 
     # join/leave forms (logged-in only): next field must carry the prefixed
     # list URL + active filters so the post-action redirect lands on /clubs,
     # not a bare /clubs path that 404s under the VPS subpath.
-    auth_clubs = client.get('/clubs?active=1').get_data(as_text=True)
+    auth_clubs = client.get('/old/clubs?active=1').get_data(as_text=True)
     check('clubs: join/leave next field carries prefixed list URL + filters',
-          'name="next" value="/clubs?active=1"' in auth_clubs, '')
+          'name="next" value="/old/clubs?active=1"' in auth_clubs, '')
 
     with app.app_context():
         club = Club.query.filter_by(name='Smoke Crew').first()
@@ -624,7 +630,7 @@ def main() -> int:
         event_ids = [e.id for e in events]
 
     if club_id:
-        r = client.get(f'/clubs/{club_id}')
+        r = client.get(f'/old/clubs/{club_id}')
         check(f'auth GET /clubs/{club_id}', r.status_code == 200, f'status={r.status_code}')
         det = r.get_data(as_text=True)
         check('club detail: tabbed menu bar (Events/Members) with Events active by default',
@@ -647,7 +653,7 @@ def main() -> int:
               '<table class="table club-members">' in det
               and '<table class="table club-champs">' in det
               and '<thead>\n        <tr><th>Driver</th>' in det
-              and '<a class="driver-link" href="/profile/' in det
+              and '<a class="driver-link" href="/old/profile/' in det
               and '<thead>\n        <tr><th>Championship</th><th>Status</th><th class="num">Start</th><th class="num">End</th>' in det
               and '</tbody>' in det
               and '.club-members .num, .club-champs .num { text-align: right; font-variant-numeric: tabular-nums; }' in board_css
@@ -885,7 +891,7 @@ def main() -> int:
                 and 'thead { height: 2rem; }' in board_css
                 and '.ps-bonus { color: var(--accent); font-size: 0.85em; }' in board_css, '')
          # championship builder: create a fresh draft, render edit + preview
-        r = client.post(f'/clubs/{club_id}/championship/new', data={'num_events': '2', 'num_stages': '3', 'physics': ['orig', 'rev', 'sim', 'epm']}, follow_redirects=False)
+        r = client.post(f'/old/clubs/{club_id}/championship/new', data={'num_events': '2', 'num_stages': '3', 'physics': ['orig', 'rev', 'sim', 'epm']}, follow_redirects=False)
         check('champ new -> redirect to edit', r.status_code == 302, f'status={r.status_code}')
         if r.status_code == 302:
             edit_path = r.headers['Location']
@@ -894,14 +900,14 @@ def main() -> int:
             r = client.get(edit_path)
             check(f'auth GET {edit_path}', r.status_code == 200, f'status={r.status_code}')
             draft_id = edit_path.rstrip('/').split('/')[-1]
-            r = client.get(f'/clubs/{club_id}/championship/{draft_id}/preview')
+            r = client.get(f'/old/clubs/{club_id}/championship/{draft_id}/preview')
             check('auth GET championship preview', r.status_code == 200, f'status={r.status_code}')
-            r = client.post(f'/clubs/{club_id}/championship/{draft_id}/discard')
+            r = client.post(f'/old/clubs/{club_id}/championship/{draft_id}/discard')
             check('champ draft discarded', r.status_code in (302, 200), f'status={r.status_code}')
 
     for eid in event_ids:
-        r = client.get(f'/event/{eid}')
-        check(f'old event page removed: GET /event/{eid} -> 404', r.status_code == 404, f'status={r.status_code}')
+        r = client.get(f'/old/event/{eid}')
+        check(f'old event page removed: GET /old/event/{eid} -> 404', r.status_code == 404, f'status={r.status_code}')
 
     print()
     if failures:

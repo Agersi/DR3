@@ -1440,4 +1440,8 @@ def sitemap_xml():
 
 @pages_bp.app_errorhandler(404)
 def _not_found(_e):
-    return render_template('not_found.html'), 404
+    # Design-aware: the old site lives under /old and keeps its own look;
+    # everything else (the DR2 design is now the root) gets the DR2 plate.
+    if request.path.startswith('/old'):
+        return render_template('not_found.html'), 404
+    return render_template('dr2_not_found.html'), 404

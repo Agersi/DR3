@@ -1,0 +1,27 @@
+{% extends "dr2_base.html" %}
+{% block title %}Delete {{ club.name }} — DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb"><a href="{{ url_for('preview.clubs') }}">Clubs</a> / <a href="{{ url_for('preview.club', club_id=club.id) }}">{{ club.name }}</a></p>
+
+<div class="dr2-header">Delete club</div>
+
+<section class="dr3-card">
+  <h2 class="dr3-card__title">{{ club.name }}</h2>
+  <div class="dr3-note">Members: {{ member_count }}</div>
+  <div class="dr3-note">Championships: {{ event_count }}</div>
+  <div class="dr3-note">Status: {% if is_live %}<strong style="color: var(--dr2-red);">Live now</strong>{% else %}Not live{% endif %}</div>
+  <div class="dr3-note">Drivers with results: {{ driver_count }}</div>
+
+  {% if is_live %}
+  <p class="dr3-prose" style="color: var(--w-80);">This club has a championship live right now. Deleting the club pulls it out of the game immediately, and anyone part-way through a stage loses their run.</p>
+  {% endif %}
+  <p class="dr3-prose" style="color: var(--w-80);">This permanently deletes the club, its {{ event_count }} {{ 'championship' if event_count == 1 else 'championships' }}{% if driver_count %}, all posted results{% endif %}, membership and invite links. This cannot be recovered.</p>
+
+  <form method="post" action="{{ url_for('clubs.club_delete', club_id=club.id) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}">
+    <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Delete club</button>
+  </form>
+  <a class="dr3-card__btn" href="{{ url_for('preview.club', club_id=club.id) }}">Cancel</a>
+</section>
+{% endblock %}

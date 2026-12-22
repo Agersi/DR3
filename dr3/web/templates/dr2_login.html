@@ -5,7 +5,7 @@
 <section class="dr3-section dr3-auth">
   <div class="dr2-subtitle">DR3 account</div>
   <h1 class="dr2-header">Log in</h1>
-  <form class="dr3-form" method="post" action="{{ url_for('pages.login', next=next) }}">
+  <form class="dr3-form" method="post" action="{{ url_for('preview.login', next=next) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="dr3-field" for="login-username">
       <span>Username</span>

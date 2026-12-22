@@ -368,10 +368,10 @@ def create_club():
         join_policy = 'open'
     if not name:
         flash('Club name is required.', 'error')
-        return redirect(url_for('clubs.clubs_list'))
+        return redirect(_back_to_next() or url_for('clubs.clubs_list'))
     if len(name) > 40:
         flash('Club name must be under 40 characters.', 'error')
-        return redirect(url_for('clubs.clubs_list'))
+        return redirect(_back_to_next() or url_for('clubs.clubs_list'))
 
     cid = f'club-{secrets.token_hex(4)}'
     club = Club(id=cid, name=name, description=desc, created_by=g.user.id,
@@ -381,7 +381,7 @@ def create_club():
     add_member(club, g.user)
     db.session.commit()
     flash(f'Club "{name}" created!', 'success')
-    return redirect(url_for('clubs.club_detail', club_id=cid))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=cid))
 
 
 # ── Detail ───────────────────────────────────────────────
@@ -675,10 +675,10 @@ def edit_club(club_id: str):
         join_policy = 'open'
     if not name:
         flash('Club name is required.', 'error')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     if len(name) > 40:
         flash('Club name must be under 40 characters.', 'error')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
     club.name = name
     club.description = desc
@@ -689,19 +689,23 @@ def edit_club(club_id: str):
     club.join_policy = join_policy
     db.session.commit()
     flash('Club updated.', 'success')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 # ── Join / request flow ──────────────────────────────────
 
-def _back_to_list() -> str | None:
-    """Join/leave posted from the list page returns there (filters included);
-    only local clubs-list paths are accepted (with or without the SITE_URL
-    subpath prefix, e.g. /rally/clubs on the VPS)."""
+def _back_to_next() -> str | None:
+    """Return the form-submitted ``next`` field as a safe local redirect
+    target, or None. Only same-origin paths are accepted (single leading
+    slash, no scheme/backslash), with the SITE_URL subpath prefix restored
+    when missing so raw redirects work under /rally on the VPS."""
     nxt = request.form.get('next') or ''
+    if not nxt.startswith('/') or nxt.startswith('//') or '\\' in nxt or '://' in nxt:
+        return None
     root = request.script_root.rstrip('/')
-    prefixes = ('/clubs',) + ((root + '/clubs',) if root else ())
-    return nxt if nxt.startswith(prefixes) else None
+    if root and not nxt.startswith(root + '/'):
+        nxt = root + nxt
+    return nxt
 
 
 @clubs_bp.route('/clubs/<club_id>/join', methods=['POST'])
@@ -732,7 +736,7 @@ def join_club(club_id: str):
         flash('Your request is already pending approval.', 'info')
     elif outcome == REQ_COOLDOWN:
         flash('Please wait before requesting to join again.', 'warning')
-    return redirect(_back_to_list() or url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 def _post_request_notify(club: Club, requester_username: str) -> None:
@@ -766,7 +770,7 @@ def request_join_club(club_id: str):
     uname = g.user.username
     if user_is_owner(club, uname):
         flash('You already own this club.', 'info')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     outcome = enqueue_request(club, uname)
     db.session.commit()
     if outcome == REQ_OK:
@@ -778,7 +782,7 @@ def request_join_club(club_id: str):
         flash('Your request is already pending approval.', 'info')
     elif outcome == REQ_COOLDOWN:
         flash('Please wait before requesting to join again.', 'warning')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/request/cancel', methods=['POST'])
@@ -798,7 +802,7 @@ def cancel_join_request(club_id: str):
             clear_join_request_notification(reviewer_name, club.id, uname)
         db.session.commit()
         flash('Join request canceled.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/requests/<username>/approve', methods=['POST'])
@@ -810,7 +814,7 @@ def approve_join_request(club_id: str, username: str):
     reqs = pending_requests(club)
     if not any(r.get('username') == username for r in reqs):
         flash('No pending request from that user.', 'warning')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     reviewers = club_reviewers(club)
     set_pending_requests(club, [r for r in reqs if r.get('username') != username])
     clear_cooldown(club, username)
@@ -829,7 +833,7 @@ def approve_join_request(club_id: str, username: str):
         clear_join_request_notification(reviewer_name, club.id, username)
     db.session.commit()
     flash(f'Approved {username}.', 'success')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/requests/<username>/deny', methods=['POST'])
@@ -841,7 +845,7 @@ def deny_join_request(club_id: str, username: str):
     reqs = pending_requests(club)
     if not any(r.get('username') == username for r in reqs):
         flash('No pending request from that user.', 'warning')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     reviewers = club_reviewers(club)
     set_pending_requests(club, [r for r in reqs if r.get('username') != username])
     set_cooldown(club, username, COOLDOWN_AFTER_DENY)
@@ -858,7 +862,7 @@ def deny_join_request(club_id: str, username: str):
         clear_join_request_notification(reviewer_name, club.id, username)
     db.session.commit()
     flash(f'Denied request from {username}.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/leave', methods=['POST'])
@@ -868,7 +872,7 @@ def leave_club(club_id: str):
     uname = g.user.username
     if user_is_owner(club, uname):
         flash("You can't leave a club you own.", 'warning')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     left = remove_member(club, uname)
     admins = [a for a in json.loads(club.admins_json or '[]') if a != uname]
     if len(admins) != len(json.loads(club.admins_json or '[]')):
@@ -876,7 +880,7 @@ def leave_club(club_id: str):
     db.session.commit()
     if left:
         flash(f'Left {club.name}.', 'info')
-    return redirect(_back_to_list() or url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 # ── Roles (owner / admin) ────────────────────────────────
@@ -905,7 +909,7 @@ def promote_club_admin(club_id: str, username: str):
         })
         db.session.commit()
         flash(f'{username} is now an admin of {club.name}.', 'success')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
     if outcome == 'owner':
         flash('The club owner is already an admin.', 'info')
@@ -913,7 +917,7 @@ def promote_club_admin(club_id: str, username: str):
         flash(f'{username} is already an admin.', 'info')
     else:
         flash(f'{username} is not a member of this club.', 'warning')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/admins/<username>/demote', methods=['POST'])
@@ -938,7 +942,7 @@ def demote_club_admin(club_id: str, username: str):
         flash(f'{username} is no longer an admin.', 'info')
     else:
         flash(f'{username} is not an admin of this club.', 'warning')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 # ── Invites (direct + shareable link) ────────────────────
@@ -951,14 +955,14 @@ def invite_to_club(club_id: str):
     invitee_name = (request.form.get('username') or '').strip()
     if not invitee_name:
         flash('Username is required.', 'error')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     if not _SAFE_USER_RE.match(invitee_name):
         flash('Invalid username.', 'error')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     invitee = get_user_by_name(invitee_name)
     if invitee is None:
         flash(f'No user named {invitee_name}.', 'error')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
     outcome = ''
     if invitee_name == g.user.username:
@@ -998,7 +1002,7 @@ def invite_to_club(club_id: str):
         flash(f'{invitee_name} is already a member.', 'info')
     else:
         flash(f'{invitee_name} has already been invited.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/invites/<username>/cancel', methods=['POST'])
@@ -1015,7 +1019,7 @@ def cancel_invite(club_id: str, username: str):
         clear_invite_notification(username, club.id)
         db.session.commit()
         flash(f'Invite to {username} canceled.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/invite/accept', methods=['POST'])
@@ -1025,7 +1029,7 @@ def accept_invite(club_id: str):
     uname = g.user.username
     if not user_has_invite(club, uname):
         flash('You do not have a pending invite to this club.', 'warning')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     set_club_invites(club, [i for i in club_invites(club) if i.get('username') != uname])
     set_pending_requests(club, [r for r in pending_requests(club) if r.get('username') != uname])
     clear_cooldown(club, uname)
@@ -1034,7 +1038,7 @@ def accept_invite(club_id: str):
     clear_invite_notification(uname, club.id)
     db.session.commit()
     flash(f'Joined {club.name}.', 'success')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/invite/decline', methods=['POST'])
@@ -1050,7 +1054,7 @@ def decline_invite(club_id: str):
         clear_invite_notification(uname, club.id)
         db.session.commit()
         flash('Invite declined.', 'info')
-    return redirect(url_for('clubs.clubs_list'))
+    return redirect(_back_to_next() or url_for('clubs.clubs_list'))
 
 
 @clubs_bp.route('/clubs/<club_id>/invite-link', methods=['POST'])
@@ -1061,12 +1065,12 @@ def create_invite_link(club_id: str):
               .filter(ClubInvite.revoked_at.is_(None)).first())
     if active is not None:
         flash('This club already has an active invite link.', 'info')
-        return redirect(url_for('clubs.club_detail', club_id=club_id))
+        return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
     link = ClubInvite(token=secrets.token_urlsafe(24), club_id=club.id, created_by=g.user.id)
     db.session.add(link)
     db.session.commit()
     flash('Invite link created.', 'success')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/invite-link/<token>/revoke', methods=['POST'])
@@ -1079,7 +1083,7 @@ def revoke_invite_link(club_id: str, token: str):
         link.revoked_at = utcnow()
         db.session.commit()
         flash('Invite link revoked.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 @clubs_bp.route('/clubs/<club_id>/join/<token>', methods=['GET', 'POST'])
@@ -1112,7 +1116,7 @@ def join_via_invite_link(club_id: str, token: str):
         flash(f'Joined {club.name}.', 'success')
     else:
         flash('You are already a member of this club.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club_id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club_id))
 
 
 # ── Championship builder (multi-event draft flow) ────────
@@ -1514,7 +1518,7 @@ def championship_delete(club_id: str, event_id: str):
         db.session.delete(e)
     db.session.commit()
     flash(f'Championship "{event.get("name", event_id)}" deleted.', 'info')
-    return redirect(url_for('clubs.club_detail', club_id=club.id))
+    return redirect(_back_to_next() or url_for('clubs.club_detail', club_id=club.id))
 
 
 @clubs_bp.route('/clubs/<club_id>/delete', methods=['GET'])
@@ -1557,7 +1561,7 @@ def club_delete(club_id: str):
     db.session.delete(club)
     db.session.commit()
     flash(f'Club "{club.name}" deleted.', 'info')
-    return redirect(url_for('clubs.clubs_list'))
+    return redirect(_back_to_next() or url_for('clubs.clubs_list'))
 
 
 @clubs_bp.route('/clubs/<club_id>/championship/<draft_id>/discard', methods=['POST'])

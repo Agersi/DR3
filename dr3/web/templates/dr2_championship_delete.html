@@ -1,0 +1,30 @@
+{% extends "dr2_base.html" %}
+{% block title %}Delete {{ event['name'] }} — {{ club.name }}{% endblock %}
+{% block content %}
+{% set n_rallies = event['events']|length if event.get('events') else 1 %}
+<p class="dr2-breadcrumb"><a href="{{ url_for('preview.clubs') }}">Clubs</a> / <a href="{{ url_for('preview.club', club_id=club.id) }}">{{ club.name }}</a></p>
+
+<div class="dr2-header">Delete championship</div>
+
+<section class="dr3-card">
+  <h2 class="dr3-card__title">{{ event['name'] }}</h2>
+  <div class="dr3-note">Rallies: {{ n_rallies }}</div>
+  <div class="dr3-note">Vehicle class: {{ event.get('car_class') or '—' }}</div>
+  <div class="dr3-note">Status: {% if is_live %}<strong style="color: var(--dr2-red);">Live — ends in {{ event['end_time'] | countdown }}</strong>{% else %}Not live{% endif %}</div>
+  <div class="dr3-note">Drivers with results: {{ driver_count }}</div>
+
+  {% if is_live %}
+  <p class="dr3-prose" style="color: var(--w-80);">This championship is live right now. Deleting it pulls it out of the game immediately, and anyone part-way through a stage loses their run.</p>
+  {% endif %}
+  {% if driver_count %}
+  <p class="dr3-prose" style="color: var(--w-80);">{{ driver_count }} {{ 'driver has' if driver_count == 1 else 'drivers have' }} posted times. Their results are deleted with the championship and cannot be recovered.</p>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('clubs.championship_delete', club_id=club.id, event_id=event['id']) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
+    <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Delete championship</button>
+  </form>
+  <a class="dr3-card__btn" href="{{ url_for('preview.club', club_id=club.id) }}">Cancel</a>
+</section>
+{% endblock %}

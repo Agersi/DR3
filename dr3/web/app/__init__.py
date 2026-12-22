@@ -25,11 +25,12 @@ SITE_DESCRIPTION = (
 )
 
 # Endpoints whose pages search engines may index; every other endpoint
-# (auth, account, dashboard, championship builder, APIs) renders noindex.
+# (auth, account, dashboard, championship builder, APIs, and the whole legacy
+# /old site) renders noindex.
 INDEXABLE_ENDPOINTS = {
-    'pages.home', 'clubs.clubs_list', 'clubs.club_detail', 'pages.leaderboard',
-    'pages.vehicles_index', 'pages.drivers', 'pages.profile', 'pages.install',
-    'pages.about',
+    'preview.home', 'preview.clubs', 'preview.club', 'preview.leaderboard',
+    'preview.vehicles', 'preview.drivers', 'preview.profile', 'preview.install',
+    'preview.about',
 }
 
 

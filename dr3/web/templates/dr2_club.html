@@ -29,22 +29,26 @@
     {% elif is_member %}
       <form method="post" action="{{ url_for('clubs.leave_club', club_id=club.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="warn small">Leave</button>
       </form>
     {% elif has_pending_invite %}
       <span class="chip">Invite pending</span>
       <form method="post" action="{{ url_for('clubs.accept_invite', club_id=club.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="small">Accept invite</button>
       </form>
       <form method="post" action="{{ url_for('clubs.decline_invite', club_id=club.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="ghost small">Decline</button>
       </form>
     {% elif has_pending_request %}
       <span class="chip">Request pending</span>
       <form method="post" action="{{ url_for('clubs.cancel_join_request', club_id=club.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="ghost small">Cancel</button>
       </form>
     {% elif not logged_in %}
@@ -54,11 +58,13 @@
     {% elif join_policy == 'approval' %}
       <form method="post" action="{{ url_for('clubs.request_join_club', club_id=club.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="small">Request to join</button>
       </form>
     {% else %}
       <form method="post" action="{{ url_for('clubs.join_club', club_id=club.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="small">Join club</button>
       </form>
     {% endif %}
@@ -145,11 +151,13 @@
             {% if m.role == 'member' %}
             <form method="post" action="{{ url_for('clubs.promote_club_admin', club_id=club.id, username=m.user.username) }}" class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
               <button type="submit" class="small">Make admin</button>
             </form>
             {% elif m.role == 'admin' %}
             <form method="post" action="{{ url_for('clubs.demote_club_admin', club_id=club.id, username=m.user.username) }}" class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
               <button type="submit" class="ghost small">Remove admin</button>
             </form>
             {% endif %}
@@ -207,7 +215,7 @@
           <td class="num">{{ s.window_start | local_dt }}</td>
           <td class="num">{{ s.window_end | local_dt }}</td>
           <td>
-            <a class="btn danger small" href="{{ url_for('clubs.championship_delete_confirm', club_id=club.id, event_id=s.event_id) }}">Delete</a>
+            <a class="btn danger small" href="{{ url_for('preview.champ_delete_confirm', club_id=club.id, event_id=s.event_id) }}">Delete</a>
           </td>
         </tr>
         {% endfor %}
@@ -224,6 +232,7 @@
     <h2>Invites</h2>
     <form method="post" action="{{ url_for('clubs.invite_to_club', club_id=club.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
       <label for="invite_user">Invite a user by username</label>
       <input id="invite_user" name="username" placeholder="username" required>
       <button type="submit">Send invite</button>
@@ -239,6 +248,7 @@
           <td>
             <form method="post" action="{{ url_for('clubs.cancel_invite', club_id=club.id, username=i.user.username) }}" class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
               <button type="submit" class="ghost small">Cancel</button>
             </form>
           </td>
@@ -252,16 +262,18 @@
     {% if not invite_links %}
     <form method="post" action="{{ url_for('clubs.create_invite_link', club_id=club.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
       <button type="submit">Create invite link</button>
     </form>
     {% endif %}
     {% if invite_links %}
     {% for link in invite_links %}
-    {{ copy_box(site_url + url_for('clubs.join_via_invite_link', club_id=club.id, token=link.token), 'invite-link') }}
+    {{ copy_box(site_url + url_for('preview.club_invite_landing', club_id=club.id, token=link.token), 'invite-link') }}
     <div class="invite-link-row">
       <p class="meta">Created {{ link.created_at | timeago }}</p>
       <form method="post" action="{{ url_for('clubs.revoke_invite_link', club_id=club.id, token=link.token) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
         <button type="submit" class="ghost small">Revoke</button>
       </form>
     </div>
@@ -280,10 +292,12 @@
           <td>
             <form method="post" action="{{ url_for('clubs.approve_join_request', club_id=club.id, username=p.user.username) }}" class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
               <button type="submit" class="small">Approve</button>
             </form>
             <form method="post" action="{{ url_for('clubs.deny_join_request', club_id=club.id, username=p.user.username) }}" class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
               <button type="submit" class="ghost small">Deny</button>
             </form>
           </td>
@@ -301,6 +315,7 @@
     <h2>Club settings</h2>
     <form method="post" action="{{ url_for('clubs.edit_club', club_id=club.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('preview.club', club_id=club.id) }}">
       <label for="club_name">Name</label>
       <input id="club_name" name="name" value="{{ club.name }}" required maxlength="40">
       <label for="club_desc">Description</label>
@@ -320,7 +335,7 @@
 
     <h2>Delete club</h2>
     <p>Permanently remove this club, its championships and all results. This cannot be undone.</p>
-    <a class="btn danger" href="{{ url_for('clubs.club_delete_confirm', club_id=club.id) }}">Delete club</a>
+    <a class="btn danger" href="{{ url_for('preview.club_delete_confirm', club_id=club.id) }}">Delete club</a>
   </section>
   {% endif %}
 
