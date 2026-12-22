@@ -211,7 +211,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-times::-webkit-scrollbar-thumb { background: var(--w-20); }
 .dr3-times::-webkit-scrollbar-thumb:hover { background: var(--w-40); }
 #recent-times-box thead th { position: sticky; top: 0; z-index: 1; background: var(--dr2-bg); }
-.dr3-times .flag { height: 1em; width: auto; vertical-align: -0.18em; margin-right: calc(6 * var(--px)); }
+.dr3-times .flag { vertical-align: -0.18em; height: calc(30 * var(--px)); width: auto; margin-right: calc(6 * var(--px)); display: inline-flex; align-items: center; }
 
 /* recent-times tyre / spare / input cell content (populated by JS) */
 .dr3-times .tyre-cell, .dr3-times .input-cell { white-space: nowrap; }
@@ -375,8 +375,8 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-chip--accent { border-color: rgba(255, 0, 57, .5); }
 .dr3-chip--accent b { color: var(--dr2-red); }
 
-.dr3-times .class-thumb { height: calc(45 * var(--px)); width: auto; vertical-align: -0.15em; margin-right: calc(2 * var(--px)); opacity: 1; }
-.dr3-times td a { color: var(--w-100); text-decoration: none; vertical-align: 0.25em; }
+.dr3-times .class-thumb { height: calc(45 * var(--px)); width: auto; vertical-align: -0.5em; margin-right: calc(2 * var(--px)); opacity: 1; }
+.dr3-times td a { color: var(--w-100); text-decoration: none; }
 .dr3-times td a:hover { color: var(--dr2-red); }
 .dr3-times .dash-tip { display: inline-block; width: calc(14 * var(--px)); cursor: help; color: var(--w-60); font-style: normal; }
 .dr3-times td.split-best { color: var(--dr2-green-deep); font-weight: 600; }
