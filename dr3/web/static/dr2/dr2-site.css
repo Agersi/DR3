@@ -298,6 +298,8 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-empty { color: var(--w-50); margin-top: calc(24 * var(--px)); font: 400 var(--fs-body)/1.4 var(--font-body); }
 
 /* club card membership tint (member = green title, logged-in non-member = dimmed) */
+.dr3-card.club-card { display: flex; flex-direction: column; }
+.dr3-card.club-card .dr3-card__meta { margin-top: auto; padding-top: calc(16 * var(--px)); }
 .dr3-card.club-card.in .dr3-card__title { color: var(--dr2-green-deep); }
 .dr3-card.club-card.out { opacity: .82; }
 .dr3-title-link { color: inherit; text-decoration: none; }
