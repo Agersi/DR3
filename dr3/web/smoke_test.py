@@ -5570,6 +5570,24 @@ def main() -> int:
     check('preview: /preview/vehicles livery payload is valid JSON (empty or stock+lo)',
           'No vehicles are staged yet.' in _pv_html or _liv_ok, '')
 
+    # ---- DR2 preview: authenticated account page ----
+    client.post('/logout')
+    r = client.post('/login', data={'username': 'smokedriver', 'password': 'password123'},
+                    follow_redirects=False)
+    check('preview: login for account check redirects', r.status_code == 302, f'status={r.status_code}')
+    r = client.get('/preview/account')
+    _acc_html = r.get_data(as_text=True)
+    check('preview: /preview/account renders authenticated controls',
+          r.status_code == 200
+          and 'Game token' in _acc_html
+          and 'Delete my account' in _acc_html, f'status={r.status_code}')
+    r = client.get('/preview/account/delete')
+    _del_html = r.get_data(as_text=True)
+    check('preview: /preview/account/delete renders confirmation or owned-club guard',
+          r.status_code == 200
+          and ('Delete my account' in _del_html or 'Cannot delete yet' in _del_html),
+          f'status={r.status_code}')
+
     print()
     if failures:
         print(f'{len(failures)} FAILURES: {failures}')

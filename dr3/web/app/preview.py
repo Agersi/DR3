@@ -1476,11 +1476,11 @@ def register():
 
         from sqlalchemy.exc import IntegrityError
 
-        from ..auth import create_user, send_email
-        from ..clubs import auto_join_club
-        from ..db import db
-        from ..models import User
-        from ..ratelimit import limiter
+        from .auth import create_user, send_email
+        from .clubs import auto_join_club
+        from .db import db
+        from .models import User
+        from .ratelimit import limiter
         from .pages.views import _USERNAME_RE, _verify_link
 
         username = (request.form.get('username') or '').strip()
@@ -1751,7 +1751,7 @@ def _preview_login_required(f):
 
 def _account_context(user):
     from .models import ClubMember, Notification
-    from ..scoring import VEHICLES
+    from .scoring import VEHICLES
     from .pages.views import _profile_stats, _vehicle_class_groups
     from .clubs import club_role
     from dr2server.game_data import Location
