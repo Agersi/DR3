@@ -1,0 +1,111 @@
+{% extends 'dr2_base.html' %}
+{% block title %}New Championship — {{ club.name }} — DR3 preview{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Clubs / {{ club.name }}</p>
+<div class="dr3-champ dr3-clubpage">
+  <div class="dr2-subtitle">{{ club.name }}</div>
+  <h1 class="dr2-header">New Championship</h1>
+
+  <form method="post" action="{{ url_for('preview.champ_generate', club_id=club.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <label>Championship type</label>
+    <div class="dr3-champ__opts">
+      <label class="dr3-champ-opt">
+        <input type="radio" name="mode" value="season" {% if mode == 'season' %}checked{% endif %}>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">Rally Season</span>
+          <span class="dr3-champ-opt__desc">Each rally has its own duration and opens one after another, back-to-back.</span>
+        </span>
+      </label>
+      <label class="dr3-champ-opt">
+        <input type="radio" name="mode" value="multi" {% if mode == 'multi' %}checked{% endif %}>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">Multi-Location Rally</span>
+          <span class="dr3-champ-opt__desc">All rallies are available at once in one shared window — the duration is set on the first rally only.</span>
+        </span>
+      </label>
+    </div>
+
+    <label>Scoring system</label>
+    <div class="dr3-champ__opts">
+      <label class="dr3-champ-opt">
+        <input type="radio" name="scoring" value="wrc" {% if scoring == 'wrc' %}checked{% endif %}>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">WRC</span>
+          <span class="dr3-champ-opt__desc">Fixed top-ten scale.</span>
+          <span class="dr3-champ-opt__points">25 / 17 / 15 / 12 / 10 / 8 / 6 / 4 / 2 / 1</span>
+        </span>
+      </label>
+      <label class="dr3-champ-opt">
+        <input type="radio" name="scoring" value="groupb" {% if scoring == 'groupb' %}checked{% endif %}>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">Group B</span>
+          <span class="dr3-champ-opt__desc">Fixed top-ten scale.</span>
+          <span class="dr3-champ-opt__points">20 / 15 / 12 / 10 / 8 / 6 / 4 / 3 / 2 / 1</span>
+        </span>
+      </label>
+      <label class="dr3-champ-opt">
+        <input type="radio" name="scoring" value="codemasters" {% if scoring == 'codemasters' %}checked{% endif %}>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">Codemasters</span>
+          <span class="dr3-champ-opt__desc">The original scoring system, based on amount of drivers in the club, minimum 1 point for taking part.</span>
+        </span>
+      </label>
+    </div>
+    <p class="dr3-note">Points are awarded per rally for the classification position; a driver must finish every stage of the rally to score for it.</p>
+
+    <label>Power stage</label>
+    <div class="dr3-champ__opts dr3-champ__opts--single">
+      <label class="dr3-champ-opt">
+        <input type="checkbox" name="power_stage" value="1" {% if power_stage %}checked{% endif %}>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">Power stage points</span>
+          <span class="dr3-champ-opt__desc">The top five finishers of each rally's final stage get +5 / +4 / +3 / +2 / +1 extra points.</span>
+        </span>
+      </label>
+    </div>
+
+    <label>Physics model</label>
+    <div class="dr3-champ__opts">
+      {% for value, label in physics_options %}
+      <label class="dr3-champ-opt">
+        <input type="checkbox" name="physics" value="{{ value }}" checked>
+        <span class="dr3-champ-opt__body">
+          <span class="dr3-champ-opt__title">{{ label }}</span>
+          <span class="dr3-champ-opt__desc">{% if value == 'orig' %}The original DiRT Rally 2.0 physics.{% elif value == 'rev' %}Legacy Overhaul revised physics.{% elif value == 'sim' %}Simulation force-feedback mode — same physics as Revised, different force feedback.{% else %}Legacy Overhaul extended physics.{% endif %}</span>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="dr3-note">All checked, every physics model is allowed in this championship. Uncheck one to keep it out — runs on a disallowed model are still recorded but flagged.</p>
+
+    <label id="numEventsLabel">Number of events</label>
+    <div class="dr3-numtiles" role="radiogroup" aria-labelledby="numEventsLabel">
+      {% for n in range(1, max_events + 1) %}
+      <label class="dr3-numtile">
+        <input type="radio" name="num_events" value="{{ n }}" {% if default_events == n %}checked{% endif %}>
+        <span>{{ n }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="dr3-note">Each event is a rally at one location (max {{ max_events }}).</p>
+
+    <label id="numStagesLabel">Stages per event</label>
+    <div class="dr3-numtiles" role="radiogroup" aria-labelledby="numStagesLabel">
+      {% for n in range(1, max_stages + 1) %}
+      <label class="dr3-numtile">
+        <input type="radio" name="num_stages" value="{{ n }}" {% if default_stages == n %}checked{% endif %}>
+        <span>{{ n }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="dr3-note">Starting stage count for each event — you can tune it per event afterwards.</p>
+
+    <div class="dr3-champ__actions">
+      <button type="submit">Generate championship</button>
+      <a class="btn ghost" href="{{ url_for('preview.club', club_id=club.id) }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

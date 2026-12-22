@@ -438,19 +438,31 @@ def _recent_row_links(row):
             stage=stage_local,
         )
     elif vid:
-        if row.get('track_id'):
-            if row.get('source_type') in {'timetrial', 'official'}:
-                kwargs = {'mode': 'times', 'stage': row['track_id']}
+        stage = None
+        for key in ('track_model_id', 'track_id'):
+            val = row.get(key)
+            if val is None:
+                continue
+            try:
+                stage = int(val)
+                break
+            except (TypeError, ValueError):
+                pass
+        if stage:
+            loc = row.get('location_id')
+            if loc is None:
                 try:
                     from dr2server.game_data import Track
 
-                    loc = Track(int(row['track_id'])).location
-                    if loc is not None:
-                        kwargs['loc'] = int(loc)
+                    loc = Track(stage).location
                 except (TypeError, ValueError):
-                    pass
+                    loc = None
+            if row.get('source_type') in {'timetrial', 'official'}:
+                kwargs = {'mode': 'times', 'stage': stage}
+                if loc is not None:
+                    kwargs['loc'] = int(loc)
             else:
-                kwargs = {'car': vid, 'stage': row['track_id']}
+                kwargs = {'car': vid, 'stage': stage}
             row['event_url'] = url_for('preview.leaderboard', **kwargs)
         else:
             row['event_url'] = url_for('preview.leaderboard', car=vid)
@@ -534,6 +546,8 @@ def _preview_recent_times(offset=0, limit=None):
                 'event_id': run.event_id,
                 'flat_stage_index': run.flat_stage_index,
                 'track_id': run.track_id,
+                'track_model_id': run.track_model_id,
+                'location_id': run.location_id,
                 'car': car_label({'vehicle_id': run.vehicle_id, 'car': ''}),
                 'vehicle_id': run.vehicle_id,
                 'time_text': format_ms(run.time_ms),
@@ -1397,8 +1411,8 @@ def _car_payload(vid: int) -> dict:
 
     d = _car_page_data(int(vid))
     for row in d.get('distance') or []:
-        url = row.get('driver_url') or ''
-        row['driver_url'] = '/preview' + url if url.startswith('/profile/') else '/preview/drivers'
+        row['driver_url'] = (url_for('preview.profile', username=row['username'])
+                             if row.get('username') else url_for('preview.drivers'))
     d['image_url'] = A.dr2_car_url(d['vehicle_id']) or d['image_url']
     d['class_icon'] = (A.dr2_class_icon(d['class_id'])
                         if d.get('class_id') is not None else '')
@@ -1718,6 +1732,467 @@ def club_championship_standings(club_id):
     table = championship_points_table(event, entries_for_event(event['id']))
     _preview_standings_assets(table)
     return jsonify(table)
+
+
+# ── Championship builder (preview twin of the live clubs.championship_* flow) ──
+# Mirrors the live builder 1:1 (same helpers, same validation, same side
+# effects — drafts and events are real, admin-gated rows) so the DR2 restyle
+# can be reviewed against the actual flow.
+
+def _preview_champ_admin(f):
+    """Login + verified-email + club-admin gate for the preview builder."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        user = _preview_current_user()
+        if user is None:
+            return redirect(url_for('preview.login', next=request.script_root + request.path))
+        from .clubs import user_is_admin
+        from .db import db
+        from .models import Club
+
+        club = db.session.get(Club, kwargs['club_id'])
+        if club is None:
+            abort(404)
+        if not user.email_verified:
+            flash('Please verify your email before managing championships.', 'warning')
+            return redirect(url_for('preview.account'))
+        if not user_is_admin(club, user.username):
+            abort(403)
+        g.preview_user = user
+        g.preview_club = club
+        return f(*args, **kwargs)
+    return wrapper
+
+
+def _preview_require_draft(club_id: str, draft_id: str) -> dict:
+    from .clubs import get_draft
+
+    draft = get_draft(draft_id)
+    if not draft or draft.get('club_id') != club_id:
+        abort(404)
+    return draft
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/new', methods=['GET'])
+@_preview_champ_admin
+def champ_new(club_id):
+    from .leaderboard import physics_options
+    from .scoring import SCORING_WRC
+    from .tables import (CHAMP_MODES, CHAMP_MODE_SEASON, MAX_CHAMP_EVENTS,
+                         MAX_STAGES_PER_EVENT)
+
+    club = g.preview_club
+    mode = (request.args.get('mode') or CHAMP_MODE_SEASON).strip().lower()
+    if mode not in CHAMP_MODES:
+        mode = CHAMP_MODE_SEASON
+    return render_template(
+        'dr2_championship_new.html', club=club, mode=mode,
+        scoring=SCORING_WRC, power_stage=False,
+        physics_options=physics_options(),
+        default_events=3, default_stages=5,
+        max_events=MAX_CHAMP_EVENTS, max_stages=MAX_STAGES_PER_EVENT)
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/new', methods=['POST'])
+@_preview_champ_admin
+def champ_generate(club_id):
+    import secrets
+
+    from .clubs import save_draft
+    from .lo_api import PHYSICS_VALUES
+    from .scoring import SCORING_SYSTEMS, SCORING_WRC
+    from .tables import (CHAMP_MODES, CHAMP_MODE_SEASON, DEFAULT_CHAMP_SETTINGS,
+                         MAX_CHAMP_EVENTS, MAX_STAGES_PER_EVENT,
+                         random_championship_events, to_int_or_zero)
+
+    club = g.preview_club
+    user = g.preview_user
+    num_events = to_int_or_zero(request.form.get('num_events'))
+    num_stages = to_int_or_zero(request.form.get('num_stages'))
+    mode = (request.form.get('mode') or CHAMP_MODE_SEASON).strip().lower()
+    if mode not in CHAMP_MODES:
+        mode = CHAMP_MODE_SEASON
+    scoring = (request.form.get('scoring') or SCORING_WRC).strip().lower()
+    if scoring not in SCORING_SYSTEMS:
+        scoring = SCORING_WRC
+    power_stage = request.form.get('power_stage') == '1'
+    selected_physics = set(request.form.getlist('physics'))
+    physics = [v for v in PHYSICS_VALUES if v in selected_physics]
+    errors = []
+    if not (1 <= num_events <= MAX_CHAMP_EVENTS):
+        errors.append(f'Number of events must be between 1 and {MAX_CHAMP_EVENTS}.')
+    if not (1 <= num_stages <= MAX_STAGES_PER_EVENT):
+        errors.append(f'Number of stages must be between 1 and {MAX_STAGES_PER_EVENT}.')
+    if not physics:
+        errors.append('Select at least one physics model.')
+    if errors:
+        for e in errors:
+            flash(e, 'error')
+        return redirect(url_for('preview.champ_new', club_id=club.id))
+
+    settings = dict(DEFAULT_CHAMP_SETTINGS)
+    settings['scoring'] = scoring
+    settings['power_stage'] = power_stage
+    settings['physics'] = [] if len(physics) == len(PHYSICS_VALUES) else physics
+    draft = {
+        'id': f'champ-draft-{secrets.token_hex(4)}',
+        'club_id': club.id,
+        'owner': user.username,
+        'mode': mode,
+        'start_at': '',
+        'settings': settings,
+        'events': random_championship_events(num_events, num_stages),
+    }
+    save_draft(draft)
+    return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft['id']))
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>', methods=['GET'])
+@_preview_champ_admin
+def champ_edit(club_id, draft_id):
+    from .pages.clubs import _championship_edit_context
+
+    club = g.preview_club
+    draft = _preview_require_draft(club_id, draft_id)
+    return render_template('dr2_championship_edit.html', **_championship_edit_context(club, draft))
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>', methods=['POST'])
+@_preview_champ_admin
+def champ_action(club_id, draft_id):
+    from .clubs import save_draft
+    from .tables import (CHAMP_MODE_MULTI, MAX_CHAMP_EVENTS, MAX_STAGES_PER_EVENT,
+                         blank_event, blank_stage, parse_championship_form, to_int_or_zero)
+
+    club = g.preview_club
+    draft = _preview_require_draft(club_id, draft_id)
+
+    # Always persist the whole editor form first so nothing is lost on a bounce.
+    parsed = parse_championship_form(request.form)
+    draft['events'] = parsed['events'] or [blank_event()]
+
+    action = request.form.get('action', 'save')
+    anchor = ''
+    if action == 'add_event':
+        if len(draft['events']) < MAX_CHAMP_EVENTS:
+            draft['events'].append(blank_event(1))
+            anchor = f'#event-{len(draft["events"]) - 1}'
+        else:
+            flash(f'A championship can have at most {MAX_CHAMP_EVENTS} events.', 'error')
+    elif action.startswith('delete_event:'):
+        i = to_int_or_zero(action.split(':', 1)[1])
+        if len(draft['events']) > 1 and 0 <= i < len(draft['events']):
+            draft['events'].pop(i)
+    elif action.startswith('add_stage:'):
+        i = to_int_or_zero(action.split(':', 1)[1])
+        if 0 <= i < len(draft['events']):
+            stages_i = draft['events'][i]['stages']
+            if len(stages_i) < MAX_STAGES_PER_EVENT:
+                stages_i.append(blank_stage(len(stages_i)))
+            else:
+                flash(f'An event can have at most {MAX_STAGES_PER_EVENT} stages.', 'error')
+            anchor = f'#event-{i}'
+    elif action.startswith('delete_stage:'):
+        parts = action.split(':')
+        i = to_int_or_zero(parts[1]) if len(parts) > 1 else 0
+        j = to_int_or_zero(parts[2]) if len(parts) > 2 else 0
+        if 0 <= i < len(draft['events']):
+            st = draft['events'][i]['stages']
+            if len(st) > 1 and 0 <= j < len(st):
+                st.pop(j)
+            anchor = f'#event-{i}'
+
+    # Multi-Location Rally: only the first event carries a duration (the
+    # shared window), so zero out any later-event durations — the editor form
+    # doesn't even render them, and a stale value would inflate the total.
+    # Likewise only the first event's vehicle class select is rendered; later
+    # rallies inherit it (car damage/tyre state carry over between events).
+    if draft.get('mode', CHAMP_MODE_MULTI) == CHAMP_MODE_MULTI:
+        first_class = draft['events'][0].get('car_class') or ''
+        for ev in draft['events'][1:]:
+            ev['duration'] = {'days': 0, 'hours': 0, 'mins': 0}
+            ev['car_class'] = first_class
+
+    save_draft(draft)
+    if action == 'preview':
+        return redirect(url_for('preview.champ_preview', club_id=club.id, draft_id=draft_id))
+    return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft_id) + anchor)
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/preview', methods=['GET'])
+@_preview_champ_admin
+def champ_preview(club_id, draft_id):
+    from datetime import datetime, timedelta
+
+    from .clubs import club_busy_until
+    from .leaderboard import PHYSICS_LABELS
+    from .lo_api import PHYSICS_VALUES
+    from .pages.clubs import _offset_label, countdown_text
+    from .scoring import SCORING_SYSTEMS, SCORING_WRC, duration_label
+    from .tables import (CHAMP_MODE_MULTI, CHAMP_MODE_SEASON, RX_LOCATIONS,
+                         championship_duration, leg_duration)
+
+    club = g.preview_club
+    draft = _preview_require_draft(club_id, draft_id)
+    mode = draft.get('mode') or CHAMP_MODE_MULTI
+    rows = []
+    offset = timedelta(0)
+    has_rx = False
+    for ev in draft.get('events', []):
+        d = leg_duration(ev)
+        row = {
+            'location': ev.get('location') or '(none)',
+            'stages': len(ev.get('stages', [])),
+            'car_class': ev.get('car_class') or '',
+            'duration_label': duration_label(ev.get('duration', {})),
+        }
+        if ev.get('location') in RX_LOCATIONS:
+            has_rx = True
+            row['rx'] = True
+            laps = ev.get('rx_laps')
+            row['laps'] = str(laps) if laps else 'default'
+        if mode == CHAMP_MODE_SEASON:
+            row['window'] = f'{_offset_label(offset)} → {_offset_label(offset + d)}'
+        rows.append(row)
+        offset += d
+    total = championship_duration(draft.get('events', []))
+    now = _now()
+    busy_until = club_busy_until(club.id, now)
+    earliest = max(now, busy_until) if busy_until else now
+    start_ref = earliest
+    if draft.get('start_at'):
+        try:
+            start_ref = datetime.fromisoformat(draft['start_at'])
+        except ValueError:
+            start_ref = earliest
+    end_display = ''
+    if total.total_seconds() > 0:
+        end_display = (start_ref + total).strftime('%a %d %b %Y, %H:%M')
+    dsettings = draft.get('settings') or {}
+    scoring = dsettings.get('scoring')
+    if scoring not in SCORING_SYSTEMS:
+        scoring = SCORING_WRC
+    physics = [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES]
+    physics_text = ', '.join(PHYSICS_LABELS[p] for p in physics) if physics else 'all models'
+    return render_template(
+        'dr2_championship_preview.html', club=club, draft=draft, mode=mode,
+        scoring=scoring, power_stage=bool(dsettings.get('power_stage', False)),
+        physics_text=physics_text,
+        summary_rows=rows, has_rx=has_rx, end_display=end_display,
+        total_label=duration_label({
+            'days': total.days,
+            'hours': total.seconds // 3600,
+            'mins': (total.seconds % 3600) // 60,
+        }),
+        total_seconds=int(total.total_seconds()),
+        busy_for=countdown_text(busy_until.isoformat()) if busy_until else '',
+        min_iso=earliest.strftime('%Y-%m-%dT%H:%M'),
+        min_epoch=int(earliest.timestamp()),
+        start_epoch=int(start_ref.timestamp()),
+    )
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/submit', methods=['POST'])
+@_preview_champ_admin
+def champ_submit(club_id, draft_id):
+    import json
+    import secrets
+    from datetime import timedelta
+
+    from .clubs import club_event_conflict, delete_draft, save_draft
+    from .db import db
+    from .lo_api import PHYSICS_VALUES
+    from .models import Event, utcnow
+    from .pages.clubs import _parse_start, countdown_text
+    from .scoring import SCORING_SYSTEMS, SCORING_WRC
+    from .tables import (CHAMP_MODE_MULTI, CHAMP_MODES, LOCATION_SURFACE,
+                         MAX_CHAMP_DURATION, RX_LOCATIONS, bucket_for_duration,
+                         championship_duration, enrich_stage, validate_championship)
+
+    club = g.preview_club
+    draft = _preview_require_draft(club_id, draft_id)
+
+    mode = (draft.get('mode') or CHAMP_MODE_MULTI).strip().lower()
+    if mode not in CHAMP_MODES:
+        mode = CHAMP_MODE_MULTI
+    draft['mode'] = mode
+
+    # No separate championship name: the club is the identity, so the event
+    # carries the club's name (shown on the site and as the in-game challenge).
+    name = club.name
+    start_at, start_dt_parsed = _parse_start(request.form)
+    dsettings = draft.get('settings') or {}
+    scoring = dsettings.get('scoring')
+    if scoring not in SCORING_SYSTEMS:
+        scoring = SCORING_WRC
+    settings = {
+        'hardcore_damage': request.form.get('adv_hardcore_damage') == '1',
+        'unexpected_moments': request.form.get('adv_unexpected_moments') == '1',
+        'force_cockpit_camera': request.form.get('adv_force_cockpit') == '1',
+        'allow_assists': request.form.get('adv_allow_assists') == '1',
+        'mode': mode,
+        'scoring': scoring,
+        'power_stage': bool(dsettings.get('power_stage', False)),
+        'physics': [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES],
+    }
+    draft['start_at'] = start_at
+    draft['settings'] = settings
+    save_draft(draft)
+
+    events = draft.get('events', [])
+    if mode == CHAMP_MODE_MULTI:
+        first_class = events[0].get('car_class') or '' if events else ''
+        for ev in events[1:]:
+            ev['duration'] = {'days': 0, 'hours': 0, 'mins': 0}
+            ev['car_class'] = first_class
+    errors = validate_championship(events, mode=mode)
+
+    now = utcnow()
+    start_dt = start_dt_parsed or now
+    if start_dt_parsed is None and start_at:
+        errors.append('Invalid start date/time.')
+    if start_dt < now - timedelta(minutes=5):
+        errors.append('Start time cannot be in the past.')
+    total = championship_duration(events)
+    if total.total_seconds() <= 0:
+        errors.append('Total championship duration must be greater than zero.')
+    if total > MAX_CHAMP_DURATION:
+        errors.append('Total championship duration is too long.')
+
+    # One championship per club at a time: the game has a single event cursor
+    # per club, so an overlapping one would be unreachable in game.
+    if total.total_seconds() > 0:
+        clash = club_event_conflict(club.id, start_dt, start_dt + total)
+        if clash:
+            errors.append(
+                f'"{clash.get("name", "Another event")}" is running in this club '
+                f'until {countdown_text(clash.get("end_time") or "")}. The game only '
+                'shows one championship per club, so start this one after that.')
+
+    if errors:
+        for e in errors:
+            flash(e, 'error')
+        return redirect(url_for('preview.champ_preview', club_id=club.id, draft_id=draft_id))
+
+    end_dt = start_dt + total
+    v2_events = []
+    for ev in events:
+        leg = {
+            'location': ev['location'],
+            'car_class': ev['car_class'],
+            'surface': LOCATION_SURFACE.get(ev['location'], 'Gravel'),
+            'duration': ev.get('duration', {}),
+            # Rallycross lap option: stored per event; the game server applies
+            # it to every stage of the leg. Stripped for rally locations so a
+            # stale form value can never leak into the served shape.
+            'rx_laps': ev.get('rx_laps') if ev['location'] in RX_LOCATIONS else None,
+            'stages': [enrich_stage(ev['location'], s) for s in ev.get('stages', [])],
+        }
+        v2_events.append(leg)
+    first = v2_events[0]
+    event = Event(
+        id=f'evt-{secrets.token_hex(4)}',
+        schema_version=2,
+        name=name,
+        type=bucket_for_duration(total),
+        club_id=club.id,
+        start_time=start_dt, end_time=end_dt,
+        active=True, featured=False, system=False,
+        settings_json=json.dumps(settings),
+        location=first['location'],
+        car_class=first['car_class'],
+        surface=first['surface'],
+        conditions=first['stages'][0]['conditions'] if first['stages'] else '',
+        stages_json=json.dumps(first['stages']),
+        legs_json=json.dumps(v2_events),
+    )
+    db.session.add(event)
+    # Permanent drafts are reusable templates: they survive submit so the
+    # same championship can be recreated from them later. Regular drafts are
+    # one-shot and go away with the created event.
+    if not draft.get('permanent'):
+        delete_draft(draft_id)
+    db.session.commit()
+    flash('Championship created!', 'success')
+    return redirect(url_for('preview.club', club_id=club.id))
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/discard', methods=['POST'])
+@_preview_champ_admin
+def champ_discard(club_id, draft_id):
+    from .clubs import delete_draft
+
+    club = g.preview_club
+    _preview_require_draft(club_id, draft_id)
+    delete_draft(draft_id)
+    flash('Draft discarded.', 'info')
+    return redirect(url_for('preview.club', club_id=club.id))
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/load-previous', methods=['POST'])
+@_preview_champ_admin
+def champ_load_previous(club_id):
+    """Seed a fresh draft from the club's most recent championship."""
+    from .clubs import draft_from_event, save_draft
+    from .pages.clubs import _latest_club_event
+
+    club = g.preview_club
+    user = g.preview_user
+    prev = _latest_club_event(club.id)
+    if prev is None:
+        flash('This club has no championship to load.', 'error')
+        return redirect(url_for('preview.club', club_id=club.id))
+    draft = draft_from_event(prev, club.id, user.username)
+    save_draft(draft)
+    flash(f'Loaded "{prev.get("name", prev["id"])}" as a new draft.', 'info')
+    return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft['id']))
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/load-draft', methods=['POST'])
+@_preview_champ_admin
+def champ_load_draft(club_id):
+    """Load one of the user's drafts. A draft of this club is resumed as-is;
+    a draft from another club is cloned into this one as a fresh working
+    copy (the original stays where it was)."""
+    import secrets
+
+    from .clubs import get_draft, save_draft
+    from .db import db
+    from .models import ChampionshipDraft, Club
+
+    club = g.preview_club
+    user = g.preview_user
+    draft_id = (request.form.get('draft_id') or '').strip()
+    d = db.session.get(ChampionshipDraft, draft_id) if draft_id else None
+    if d is None or d.owner != user.username:
+        flash('That draft is not available.', 'error')
+        return redirect(url_for('preview.club', club_id=club.id))
+    if d.club_id == club.id:
+        return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=draft_id))
+    clone = dict(get_draft(draft_id))
+    clone['id'] = f'champ-draft-{secrets.token_hex(4)}'
+    clone['club_id'] = club.id
+    clone['permanent'] = False
+    save_draft(clone)
+    src = db.session.get(Club, d.club_id)
+    flash(f'Loaded a draft from "{src.name if src else d.club_id}" as a new draft.', 'info')
+    return redirect(url_for('preview.champ_edit', club_id=club.id, draft_id=clone['id']))
+
+
+@preview_bp.route('/preview/club/<path:club_id>/championship/<draft_id>/save-permanent', methods=['POST'])
+@_preview_champ_admin
+def champ_save_permanent(club_id, draft_id):
+    """Mark a draft permanent so it survives submit and can be reloaded."""
+    from .db import db
+    from .models import ChampionshipDraft
+
+    club = g.preview_club
+    _preview_require_draft(club_id, draft_id)
+    d = db.session.get(ChampionshipDraft, draft_id)
+    d.permanent = True
+    db.session.commit()
+    flash('Draft saved as permanent — it stays available to reload after submit.', 'success')
+    return redirect(url_for('preview.champ_preview', club_id=club.id, draft_id=draft_id))
 
 
 @preview_bp.get('/preview/event')

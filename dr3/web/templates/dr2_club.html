@@ -169,12 +169,12 @@
     <div class="new-champ-intro">
     <p>Schedule a championship that runs over days or weeks. Pick the type (Multi-Location Rally or Rally Season), the points system and the power-stage option on the next screen.</p>
     <div class="champ-actions">
-      <a class="btn ghost" href="{{ url_for('clubs.championship_new', club_id=club.id) }}">Create New</a>
-      <form method="post" action="{{ url_for('clubs.championship_load_previous', club_id=club.id) }}">
+      <a class="btn ghost" href="{{ url_for('preview.champ_new', club_id=club.id) }}">Create New</a>
+      <form method="post" action="{{ url_for('preview.champ_load_previous', club_id=club.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn ghost" {% if not previous_event %}disabled title="This club has no championship to load yet"{% endif %}>Load Previous</button>
       </form>
-      <form method="post" action="{{ url_for('clubs.championship_load_draft', club_id=club.id) }}">
+      <form method="post" action="{{ url_for('preview.champ_load_draft', club_id=club.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn ghost" {% if not my_drafts %}disabled title="No saved drafts yet"{% endif %}>Load from Draft</button>
         {% if my_drafts %}

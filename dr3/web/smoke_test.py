@@ -5643,6 +5643,107 @@ def main() -> int:
           and 'mode=' not in _other_row['event_url'],
           f"url={_other_row.get('event_url')}")
 
+    # ---- DR2 preview: championship builder (preview twin of the live flow) ----
+    client.post('/logout')
+    r = client.post('/login', data={'username': 'smokedriver', 'password': 'password123'},
+                    follow_redirects=False)
+    check('preview: login for championship builder redirects', r.status_code == 302,
+          f'status={r.status_code}')
+
+    # Anonymous visitors bounce to the preview login; members without admin
+    # rights get a hard 403 (smokedriver owns Smoke Crew, linkjoiner is a
+    # plain member of it).
+    _anon = app.test_client()
+    r = _anon.get(f'/preview/club/{club_id}/championship/new', follow_redirects=False)
+    check('preview: championship builder gates anonymous users to /preview/login',
+          r.status_code == 302 and '/preview/login' in r.headers.get('Location', ''),
+          f"loc={r.headers.get('Location')}")
+    _member = app.test_client()
+    _member.post('/login', data={'username': 'linkjoiner', 'password': 'password123'},
+                 follow_redirects=False)
+    r = _member.get(f'/preview/club/{club_id}/championship/new', follow_redirects=False)
+    check('preview: championship builder 403s non-admin members', r.status_code == 403,
+          f'status={r.status_code}')
+
+    # The club page's New Championship tab points at the preview endpoints.
+    r = client.get(f'/preview/club/{club_id}')
+    _club_html = r.get_data(as_text=True)
+    check('preview: club New Championship tab links to the preview builder',
+          r.status_code == 200
+          and f'href="/preview/club/{club_id}/championship/new"' in _club_html
+          and f'action="/preview/club/{club_id}/championship/load-previous"' in _club_html
+          and f'action="/preview/club/{club_id}/championship/load-draft"' in _club_html,
+          f'status={r.status_code}')
+
+    r = client.get(f'/preview/club/{club_id}/championship/new')
+    _new_html = r.get_data(as_text=True)
+    check('preview: championship new page renders option cards + number tiles',
+          r.status_code == 200
+          and 'dr3-champ-opt' in _new_html
+          and 'name="mode" value="season"' in _new_html
+          and 'name="scoring" value="wrc"' in _new_html
+          and 'dr3-numtiles' in _new_html
+          and f'action="/preview/club/{club_id}/championship/new"' in _new_html,
+          f'status={r.status_code}')
+
+    r = client.post(f'/preview/club/{club_id}/championship/new', data={
+        'num_events': '1', 'num_stages': '1', 'mode': 'multi',
+        'physics': ['orig', 'rev', 'sim', 'epm'],
+    }, follow_redirects=False)
+    check('preview: championship generate redirects to the preview editor',
+          r.status_code == 302 and '/championship/' in r.headers.get('Location', ''),
+          f"loc={r.headers.get('Location')}")
+    draft_id = r.headers.get('Location', '').rstrip('/').split('/')[-1]
+
+    r = client.get(f'/preview/club/{club_id}/championship/{draft_id}')
+    _edit_html = r.get_data(as_text=True)
+    check('preview: championship editor renders event panel + stage rows',
+          r.status_code == 200
+          and 'dr3-champ__event' in _edit_html
+          and 'champ-stage-row' in _edit_html
+          and 'name="events[0][location]"' in _edit_html
+          and f'action="/preview/club/{club_id}/championship/{draft_id}"' in _edit_html,
+          f'status={r.status_code}')
+
+    routes = STAGE_ROUTES.get(qloc, []) if qloc else []
+    edit_form = {
+        'events[0][location]': qloc or '',
+        'events[0][car_class]': qclass or '',
+        'events[0][duration_days]': '1',
+        'events[0][duration_hours]': '0',
+        'events[0][duration_mins]': '0',
+        'action': 'preview',
+    }
+    if routes:
+        edit_form['events[0][stages][0][route]'] = str(routes[0][0])
+        edit_form['events[0][stages][0][conditions]'] = str(stage_conditions_for_location(qloc)[0])
+        edit_form['events[0][stages][0][surface_deg]'] = 'Medium'
+        edit_form['events[0][stages][0][service_area]'] = 'Medium'
+    r = client.post(f'/preview/club/{club_id}/championship/{draft_id}', data=edit_form,
+                    follow_redirects=False)
+    check('preview: championship editor action=preview redirects to the preview page',
+          r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
+          f"loc={r.headers.get('Location')}")
+
+    r = client.get(f'/preview/club/{club_id}/championship/{draft_id}/preview')
+    _prev_html = r.get_data(as_text=True)
+    check('preview: championship preview renders summary + start-time form',
+          r.status_code == 200
+          and 'dr3-champ__event' in _prev_html
+          and 'name="start_at_epoch"' in _prev_html
+          and f'action="/preview/club/{club_id}/championship/{draft_id}/submit"' in _prev_html,
+          f'status={r.status_code}')
+
+    r = client.post(f'/preview/club/{club_id}/championship/{draft_id}/discard',
+                    follow_redirects=False)
+    check('preview: championship discard returns to the preview club page',
+          r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/preview/club/{club_id}',
+          f"loc={r.headers.get('Location')}")
+    with app.app_context():
+        from app.clubs import get_draft
+        check('preview: championship discard removes the draft row',
+              get_draft(draft_id) is None, '')
+
     print()
     if failures:
         print(f'{len(failures)} FAILURES: {failures}')

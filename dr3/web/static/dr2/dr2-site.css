@@ -106,6 +106,9 @@ body.dr2-backdrop { --dr2-photo: url("splash.png"); }
 a.dr3-card { display: block; text-decoration: none; color: inherit; }
 a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 
+/* site-layer header spacing (kit file stays pristine) */
+.dr2-header { margin: calc(10 * var(--px)) 0 calc(20 * var(--px)); }
+
 /* compact copy button (account token box) */
 .dr3-copy {
   flex: 0 0 auto; cursor: pointer; outline: none;
@@ -810,10 +813,9 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-clubpage .new-champ-intro p {
   margin: 0; max-width: none; font: 400 var(--fs-body)/1.5 var(--font-body); color: var(--w-80);
 }
-.dr3-clubpage .champ-actions { display: flex; flex-wrap: wrap; gap: calc(24 * var(--px)); margin-top: calc(28 * var(--px)); }
+.dr3-clubpage .champ-actions { display: flex; flex-wrap: wrap; gap: calc(24 * var(--px)); margin-top: calc(28 * var(--px)); justify-content: space-around; }
 .dr3-clubpage .new-champ-intro form {
   display: flex; flex-direction: column; align-items: flex-start; gap: calc(12 * var(--px));
-  max-width: calc(380 * var(--px));
 }
 .dr3-clubpage .new-champ-intro select { width: auto; max-width: none; margin-top: calc(10 * var(--px)); }
 .dr3-clubpage .new-champ-intro button,
@@ -831,6 +833,78 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
   font-size: calc(24 * var(--px));
 }
 .dr3-clubpage .invite-link-row { margin-top: calc(18 * var(--px)); }
+
+/* ==========================================================================
+   Championship builder (.dr3-champ) — DR2 restyle of the live championship
+   new / edit / preview pages (templates/dr2_championship_*.html). Site
+   classes only; kit components untouched. Field controls inherit the
+   .dr3-clubpage label/input/select/table rules above.
+   ========================================================================== */
+
+/* action rows + stage-count hint */
+.dr3-champ__actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(16 * var(--px)); margin-top: calc(28 * var(--px)); }
+.dr3-champ__actions--event { margin-top: calc(20 * var(--px)); }
+.dr3-champ__hint { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); }
+
+/* per-event panel (edit) + start / advanced sections (preview) */
+.dr3-champ__event {
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10);
+  padding: calc(24 * var(--px)); margin-top: calc(28 * var(--px));
+}
+.dr3-champ__event > h2 { margin-top: 0; }
+
+/* option cards (mode / scoring / power stage / physics) */
+.dr3-champ__opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(300 * var(--px)), 1fr)); gap: calc(12 * var(--px)); }
+.dr3-champ__opts--single { grid-template-columns: 1fr; max-width: calc(640 * var(--px)); }
+/* card + tile labels must not inherit the clubpage field-label style */
+.dr3-champ-opt, .dr3-numtile { margin-top: 0; }
+.dr3-champ-opt { position: relative; display: block; cursor: pointer; }
+.dr3-champ-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.dr3-champ-opt__body {
+  display: grid; gap: calc(8 * var(--px)); text-transform: none; letter-spacing: normal;
+  padding: calc(16 * var(--px)) calc(20 * var(--px));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20);
+}
+.dr3-champ-opt__title { font: italic var(--fw-display) calc(24 * var(--px))/1.1 var(--font-display); color: var(--w-100); }
+.dr3-champ-opt__desc { font: 400 var(--fs-small)/1.45 var(--font-body); color: var(--w-60); }
+.dr3-champ-opt__points { font: 400 var(--fs-small)/1.2 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--w-50); letter-spacing: .02em; }
+.dr3-champ-opt input:checked + .dr3-champ-opt__body {
+  background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent;
+}
+.dr3-champ-opt input:checked + .dr3-champ-opt__body .dr3-champ-opt__title { color: var(--dr2-ink); }
+.dr3-champ-opt input:checked + .dr3-champ-opt__body .dr3-champ-opt__desc,
+.dr3-champ-opt input:checked + .dr3-champ-opt__body .dr3-champ-opt__points { color: rgb(24 28 20 / .72); }
+
+/* number tiles (events / stages count) */
+.dr3-numtiles { display: flex; flex-wrap: wrap; gap: calc(8 * var(--px)); max-width: calc(760 * var(--px)); }
+.dr3-numtile { position: relative; cursor: pointer; }
+.dr3-numtile input { position: absolute; opacity: 0; pointer-events: none; }
+.dr3-numtile span {
+  display: inline-flex; align-items: center; justify-content: center; text-transform: none; letter-spacing: normal;
+  min-width: calc(56 * var(--px)); padding: calc(10 * var(--px)) calc(14 * var(--px));
+  background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-30);
+  font: italic var(--fw-display) calc(24 * var(--px))/1 var(--font-display); color: var(--w-80);
+}
+.dr3-numtile input:checked + span {
+  background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent; color: var(--dr2-ink);
+}
+
+/* duration row (three selects) */
+.dr3-champ__duration { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); max-width: calc(760 * var(--px)); }
+.dr3-champ__duration select { flex: 1 1 0; min-width: calc(140 * var(--px)); width: auto; max-width: none; }
+
+/* rallycross laps block */
+.dr3-champ__rxlaps { margin-top: calc(20 * var(--px)); max-width: calc(760 * var(--px)); }
+
+/* busy warning (preview) */
+.dr3-champ__busy {
+  margin-top: calc(16 * var(--px)); padding: calc(14 * var(--px)) calc(20 * var(--px));
+  background: rgb(216 166 60 / .1); border: max(1px, calc(2 * var(--px))) solid rgb(216 166 60 / .45);
+  font: 400 var(--fs-body)/1.5 var(--font-body); color: var(--club-warn);
+}
+
+/* advanced-settings checkboxes keep their account-page look inside the panel */
+.dr3-champ__event .dr3-check { margin-top: 0; font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-80); text-transform: none; letter-spacing: normal; }
 
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {
