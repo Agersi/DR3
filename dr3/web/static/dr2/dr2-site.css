@@ -271,7 +271,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 
 /* clubs page — create-club panel, filter tiles, card action buttons */
 .dr3-panel { box-sizing: border-box; background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10); padding: calc(20 * var(--px)) calc(24 * var(--px)); margin-top: calc(28 * var(--px)); }
-.dr3-createclub summary { cursor: pointer; list-style: none; font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display); color: var(--w-100); letter-spacing: .02em; }
+.dr3-createclub summary { cursor: pointer; list-style: none; font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display); color: var(--w-100); letter-spacing: .02em; user-select: none; }
 .dr3-createclub summary::-webkit-details-marker { display: none; }
 .dr3-createclub summary::before { content: '+'; color: var(--dr2-red); margin-right: calc(10 * var(--px)); }
 .dr3-createclub[open] summary::before { content: '–'; }
@@ -287,7 +287,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-search:focus-visible { background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent; color: var(--dr2-ink); }
 
 .dr3-tiles { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); }
-.dr3-tile { position: relative; box-sizing: border-box; cursor: pointer; display: grid; gap: calc(4 * var(--px)); padding: calc(10 * var(--px)) calc(16 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-tile { position: relative; box-sizing: border-box; cursor: pointer; display: grid; gap: calc(4 * var(--px)); padding: calc(10 * var(--px)) calc(16 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); flex: 1 1 calc(175 * var(--px)); }
 .dr3-tile input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
 .dr3-tile__title { font: italic var(--fw-display) calc(20 * var(--px))/1 var(--font-display); color: var(--w-60); letter-spacing: .04em; text-transform: uppercase; }
 .dr3-tile__state { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); }
@@ -301,7 +301,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-card.club-card { display: flex; flex-direction: column; }
 .dr3-card.club-card .dr3-card__meta { margin-top: auto; padding-top: calc(16 * var(--px)); }
 .dr3-card.club-card.in .dr3-card__title { color: var(--dr2-green-deep); }
-.dr3-card.club-card.out { opacity: .82; }
+.dr3-card.club-card.out { background-color: #ff000021; }
 .dr3-title-link { color: inherit; text-decoration: none; }
 .dr3-title-link:hover { color: var(--dr2-red); }
 .dr3-card__action { display: inline; margin: 0; }
