@@ -439,8 +439,8 @@ def _recent_row_links(row):
         )
     elif vid:
         if row.get('track_id'):
-            kwargs = {'stage': row['track_id']}
             if row.get('source_type') in {'timetrial', 'official'}:
+                kwargs = {'mode': 'times', 'stage': row['track_id']}
                 try:
                     from dr2server.game_data import Track
 
@@ -450,7 +450,7 @@ def _recent_row_links(row):
                 except (TypeError, ValueError):
                     pass
             else:
-                kwargs['car'] = vid
+                kwargs = {'car': vid, 'stage': row['track_id']}
             row['event_url'] = url_for('preview.leaderboard', **kwargs)
         else:
             row['event_url'] = url_for('preview.leaderboard', car=vid)
@@ -1346,14 +1346,16 @@ def _drivers_context():
         finished = dict(db.session.query(StageRun.username, func.count(StageRun.id))
                         .filter(StageRun.player_finished.is_(True))
                         .group_by(StageRun.username).all())
-        total = User.query.count()
     except Exception:
         return None
     users = {u.username: u for u in User.query.all()}
+    stats = {username: (stages, dist_m) for username, stages, dist_m in agg}
+    for username in users:
+        stats.setdefault(username, (0, 0))
     data = []
-    for username, stages, dist_m in agg:
+    for username, (stages, dist_m) in stats.items():
         m = int(dist_m or 0)
-        if m <= 0:
+        if username not in users and m <= 0:
             continue
         u = users.get(username)
         data.append({
@@ -1367,7 +1369,7 @@ def _drivers_context():
     data.sort(key=lambda r: (-r['_m'], r['driver']))
     for r in data:
         r['distance'] = f"{r.pop('_m') / 1000:,.1f} km"
-    return {'drivers': data, 'total': total}
+    return {'drivers': data, 'total': len(users)}
 
 
 def _drive_icon_url(specs: dict) -> str:
@@ -1476,6 +1478,40 @@ def recent_times():
 @preview_bp.get('/preview/login')
 def login():
     return render_template('dr2_login.html', next=request.args.get('next') or url_for('preview.home'))
+
+
+@preview_bp.route('/preview/forgot_password', methods=['GET', 'POST'])
+def forgot_password():
+    if request.method == 'POST':
+        from .auth import send_email
+        from .db import db
+        from .models import User, utcnow
+        from .ratelimit import limiter
+        from .pages.views import _reset_link
+
+        email = (request.form.get('email') or '').strip().lower()
+        ip = request.remote_addr or '?'
+        forgot_max = current_app.config['RATE_LIMIT_FORGOT_MAX']
+        forgot_window = current_app.config['RATE_LIMIT_FORGOT_WINDOW_S']
+        if not limiter.hit(f'forgot:ip:{ip}', forgot_max, forgot_window) \
+                or not limiter.hit(f'forgot:email:{email}', forgot_max, forgot_window):
+            flash('Too many reset requests — please try again later.', 'info')
+            return redirect(url_for('preview.login'))
+        user = User.query.filter_by(email=email).first()
+        if user is not None:
+            import secrets
+
+            user.reset_token = secrets.token_urlsafe(32)
+            user.reset_token_created_at = utcnow()
+            db.session.commit()
+            send_email(
+                user.email,
+                'Reset your DR3 password',
+                f"Reset your password here:\n\n{_reset_link(user)}\n",
+            )
+        flash('If that address is registered, a reset link has been sent.', 'info')
+        return redirect(url_for('preview.login'))
+    return render_template('dr2_forgot_password.html')
 
 
 @preview_bp.post('/preview/logout')

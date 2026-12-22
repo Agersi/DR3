@@ -49,6 +49,9 @@ def main() -> int:
         r = client.get(path)
         check(f'anon GET {path}', r.status_code == want, f'status={r.status_code}')
 
+    r = client.get('/preview/forgot_password')
+    check('anon GET /preview/forgot_password', r.status_code == 200, f'status={r.status_code}')
+
     # leaderboard: filter form + server-rendered board with data-* hydration
     lb_html = client.get('/leaderboard').get_data(as_text=True)
     check('leaderboard: filter form + times board headers + hydration script',

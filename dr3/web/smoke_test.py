@@ -5588,6 +5588,52 @@ def main() -> int:
           and ('Delete my account' in _del_html or 'Cannot delete yet' in _del_html),
           f'status={r.status_code}')
 
+    # ---- DR2 preview: forgot password + link targets ----
+    client.post('/logout')
+    r = client.get('/preview/login')
+    _login_html = r.get_data(as_text=True)
+    check('preview: login page links to the preview forgot-password page',
+          r.status_code == 200 and '/preview/forgot_password' in _login_html,
+          f'status={r.status_code}')
+    r = client.get('/preview/forgot_password')
+    _forgot_html = r.get_data(as_text=True)
+    check('preview: /preview/forgot_password renders the reset form',
+          r.status_code == 200
+          and 'action="/preview/forgot_password"' in _forgot_html
+          and 'name="email"' in _forgot_html, f'status={r.status_code}')
+    r = client.post('/preview/forgot_password',
+                    data={'email': 'nobody-preview@example.com'},
+                    follow_redirects=False)
+    check('preview: forgot-password POST redirects to the preview login page',
+          r.status_code == 302 and '/preview/login' in r.headers.get('Location', ''),
+          f'status={r.status_code}')
+
+    _lb_html = client.get('/preview/leaderboard').get_data(as_text=True)
+    check('preview: leaderboard driver names link to preview profiles',
+          'href="/profile/' not in _lb_html, '')
+    _drv_html = client.get('/preview/drivers').get_data(as_text=True)
+    check('preview: drivers board includes zero-distance registered users',
+          '0.0 km' in _drv_html, '')
+
+    with app.test_request_context():
+        from app.preview import _recent_row_links
+
+        _tt_row = {'vehicle_id': 2, 'track_id': 572, 'source_type': 'timetrial'}
+        _recent_row_links(_tt_row)
+        _other_row = {'vehicle_id': 2, 'track_id': 572, 'source_type': 'other'}
+        _recent_row_links(_other_row)
+    check('preview: recent time-trial links carry mode=times + stage + loc',
+          'mode=times' in _tt_row['event_url']
+          and 'stage=572' in _tt_row['event_url']
+          and 'loc=' in _tt_row['event_url']
+          and 'car=' not in _tt_row['event_url'],
+          f"url={_tt_row.get('event_url')}")
+    check('preview: recent non-time-trial links keep car + stage',
+          'car=2' in _other_row['event_url']
+          and 'stage=572' in _other_row['event_url']
+          and 'mode=' not in _other_row['event_url'],
+          f"url={_other_row.get('event_url')}")
+
     print()
     if failures:
         print(f'{len(failures)} FAILURES: {failures}')

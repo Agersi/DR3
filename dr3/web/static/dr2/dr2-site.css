@@ -219,6 +219,11 @@ a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 .dr3-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(16 * var(--px)); margin-top: calc(20 * var(--px)); }
 .dr3-account-actions form { display: inline; margin: 0; }
 .dr3-account-actions .dr3-card__btn { min-width: calc(200 * var(--px)); text-align: center; }
+.dr2-info__value--country {
+  display: flex; flex-direction: row; align-items: center; gap: .5rem;
+  height: calc(30 * var(--px));
+}
+.dr2-info__value--country .flag { height: calc(30 * var(--px)); width: auto; }
 
 /* linked stat tiles + terminal subtext */
 a.dr3-stat { display: block; text-decoration: none; color: inherit; }
@@ -372,12 +377,14 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-fastest .vf-stage.open { display: table-row; }
 .dr3-fastest .vf-stage td { padding: 0; }
 .dr3-fastest .vf-stage a { display: flex; align-items: center; width: 100%; height: 100%; box-sizing: border-box; padding: 0 calc(9 * var(--px)) 0 calc(40 * var(--px)); color: var(--w-80); text-decoration: none; }
-.dr3-fastest .vf-stage a:hover { color: var(--w-100); background: rgba(255, 255, 255, .04); }
+.dr3-fastest .vf-stage a:hover,
+.dr3-fastest .vf-stage.is-focused a { color: var(--dr2-ink); background: rgba(255, 255, 255, .04); }
 
 .dr3-distance { margin-top: calc(20 * var(--px)); width: 100%; }
 .dr3-distance td:first-child { padding: 0; }
 .dr3-distance .dr3-distlink { display: flex; align-items: center; gap: calc(6 * var(--px)); width: 100%; height: 100%; box-sizing: border-box; padding: 0 calc(9 * var(--px)); color: var(--w-100); text-decoration: none; }
-.dr3-distance .dr3-distlink:hover { background: rgba(255, 255, 255, .04); }
+.dr3-distance .dr3-distlink:hover,
+.dr3-distance tr.is-focused .dr3-distlink { color: var(--dr2-ink); background: rgba(255, 255, 255, .04); }
 .dr3-flag { height: 1em; width: auto; vertical-align: middle; }
 
 /* ---- leaderboard preview (filters + board) ----------------------------- */
@@ -758,7 +765,7 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-clubpage .driver-link { color: var(--w-100); text-decoration: none; font-weight: 500; }
 .dr3-clubpage .driver-link:hover { color: var(--dr2-red); }
 .dr3-clubpage .flag { height: calc(20 * var(--px)); width: auto; vertical-align: -.18em; margin-right: calc(8 * var(--px)); }
-.dr3-clubpage .input-icon img { height: calc(24 * var(--px)); width: auto; vertical-align: middle; }
+.dr3-clubpage .input-icon { height: calc(24 * var(--px)); width: auto; vertical-align: middle; }
 .dr3-clubpage .tyre-img img { height: calc(28 * var(--px)); width: auto; vertical-align: middle; }
 .dr3-clubpage .stacked-tyres { display: inline-flex; align-items: center; }
 .dr3-clubpage .stacked-tyres img + img { margin-left: calc(-8 * var(--px)); }

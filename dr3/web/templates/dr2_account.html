@@ -7,7 +7,7 @@
 <div class="dr2-info">
   <div class="dr2-info__item"><span class="dr2-info__label">Username</span><span class="dr2-info__value">@{{ user.username }}</span></div>
   {% if user.country %}
-  <div class="dr2-info__item"><span class="dr2-info__label">Country</span><span class="dr2-info__value">{{ flag_img(flag_url(user.country)) }}{{ user.country }}</span></div>
+  <div class="dr2-info__item"><span class="dr2-info__label">Country</span><span class="dr2-info__value dr2-info__value--country">{{ flag_img(flag_url(user.country)) }}{{ user.country }}</span></div>
   {% endif %}
   {% if user.created_at %}
   <div class="dr2-info__item"><span class="dr2-info__label">Member since</span><span class="dr2-info__value">{{ user.created_at.strftime('%b %Y') }}</span></div>
