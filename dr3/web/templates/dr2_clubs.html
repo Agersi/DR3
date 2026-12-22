@@ -62,20 +62,22 @@
       {% if c.owner_name %}<span class="dr2-badge dr2-badge--ghost">Owner: {{ c.owner_name }}</span>{% endif %}
       <p class="dr3-card__desc">{{ c.description or 'No description yet.' }}</p>
       <div class="dr3-card__meta">
-        <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
-        {% if logged_in and not role %}
-        <form method="post" action="{{ url_for('clubs.join_club', club_id=c.id) }}" class="dr3-card__action">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
-          <button type="submit" class="dr3-card__btn">{{ 'Request to join' if c.join_policy == 'approval' else 'Join' }}</button>
-        </form>
-        {% elif logged_in and role and role != 'owner' %}
-        <form method="post" action="{{ url_for('clubs.leave_club', club_id=c.id) }}" class="dr3-card__action">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
-          <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Leave</button>
-        </form>
-        {% endif %}
+        <div class="dr3-card-wrap">
+          <span class="dr2-badge dr2-badge--ghost">{{ c.members }} members</span>
+          {% if logged_in and not role %}
+          <form method="post" action="{{ url_for('clubs.join_club', club_id=c.id) }}" class="dr3-card__action">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
+            <button type="submit" class="dr3-card__btn">{{ 'Request to join' if c.join_policy == 'approval' else 'Join' }}</button>
+          </form>
+          {% elif logged_in and role and role != 'owner' %}
+          <form method="post" action="{{ url_for('clubs.leave_club', club_id=c.id) }}" class="dr3-card__action">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('preview.clubs') }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
+            <button type="submit" class="dr3-card__btn dr3-card__btn--danger">Leave</button>
+          </form>
+          {% endif %}
+        </div>
         {% if info %}
         {% if info.live %}
         <span class="dr2-badge dr2-badge--green">Live — ends in {{ info.end | countdown }}</span>

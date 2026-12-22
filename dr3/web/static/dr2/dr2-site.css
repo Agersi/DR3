@@ -98,9 +98,9 @@ body.dr2-backdrop { --dr2-photo: url("splash.png"); }
 
 /* generic bordered card (not a kit component) */
 .dr3-card { box-sizing: border-box; background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10); padding: calc(24 * var(--px)); }
-.dr3-grid .dr3-card { flex: 1 1 calc(300 * var(--px)); min-width: 0; }
+.dr3-grid .dr3-card { flex: 1 1 calc(350 * var(--px)); min-width: 0; }
 .dr3-card__title { font: italic var(--fw-display) var(--fs-panel-title)/1.05 var(--font-display); color: var(--w-100); margin: 0 0 calc(12 * var(--px)); }
-.dr3-card__desc { font: 400 var(--fs-body)/1.4 var(--font-body); color: var(--w-80); margin: 0; }
+.dr3-card__desc { font: 400 var(--fs-body)/1.4 var(--font-body); color: var(--w-80); font-size: 1.1rem; margin: 0; }
 .dr3-card__meta { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); align-items: center; margin-top: calc(16 * var(--px)); }
 a.dr3-card { display: block; text-decoration: none; color: inherit; }
 a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
@@ -304,8 +304,13 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-title-link:hover { color: var(--dr2-red); }
 .dr3-card__action { display: inline; margin: 0; }
 
+/* club card meta row: members pill + join/leave button share one line */
+.dr2-badge--green { background: var(--dr2-green-deep); color: var(--w-100); font-size: 1.3rem; width: 100%; text-align: center; padding: 0.5rem; }
+.dr2-badge--ghost { background: none; color: var(--w-100); box-shadow: inset 0 0 0 var(--line) var(--w-30); font-size: 1.2rem; padding: .5rem; width: calc(100% - 1rem); text-align: center; }
+.dr3-card-wrap { display: flex; flex-direction: row; justify-content: space-between; width: 100%; gap: .5rem; }
+
 /* small card action buttons (join / leave) */
-.dr3-card__btn { cursor: pointer; padding: calc(7 * var(--px)) calc(14 * var(--px)); font: italic var(--fw-display) calc(18 * var(--px))/1 var(--font-display); text-transform: uppercase; letter-spacing: .05em; color: var(--w-100); background: none; border: max(1px, calc(2 * var(--px))) solid var(--w-30); }
+.dr3-card__btn { cursor: pointer; padding: calc(7 * var(--px)) calc(14 * var(--px)); font: italic var(--fw-display) calc(18 * var(--px))/1 var(--font-display); text-transform: uppercase; letter-spacing: .05em; color: var(--w-100); background: none; border: max(1px, calc(2 * var(--px))) solid var(--w-30); font-size: 1.3rem; }
 .dr3-card__btn:hover { color: var(--dr2-ink); background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; border-color: transparent; }
 .dr3-card__btn--danger { color: var(--dr2-red); border-color: rgba(255, 0, 57, .5); }
 
