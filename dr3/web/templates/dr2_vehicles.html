@@ -32,6 +32,9 @@
       {% if data.class_icon %}<img src="{{ data.class_icon }}" alt="">{% endif %}{{ data.class_label }}
     </span>
     <dl class="dr3-specs" id="vf-stats">
+      {% if data.drive_icon %}
+      <div class="dr3-spec"><dt>Drive</dt><dd><img class="dr3-drive-icon" src="{{ data.drive_icon }}" alt=""></dd></div>
+      {% endif %}
       {% for label, value in data.stats %}
       <div class="dr3-spec"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
       {% endfor %}
@@ -253,8 +256,23 @@
     });
   }
 
-  function renderStats(rows) {
+  function renderStats(rows, driveIcon) {
     statsEl.innerHTML = '';
+    if (driveIcon) {
+      var ddiv = document.createElement('div');
+      ddiv.className = 'dr3-spec';
+      var ddt = document.createElement('dt');
+      ddt.textContent = 'Drive';
+      var ddd = document.createElement('dd');
+      var img = document.createElement('img');
+      img.className = 'dr3-drive-icon';
+      img.src = driveIcon;
+      img.alt = '';
+      ddd.appendChild(img);
+      ddiv.appendChild(ddt);
+      ddiv.appendChild(ddd);
+      statsEl.appendChild(ddiv);
+    }
     (rows || []).forEach(function (s) {
       var div = document.createElement('div');
       div.className = 'dr3-spec';
@@ -357,7 +375,7 @@
           imgWrap.hidden = true;
         }
         renderClassChip(d.class_label, d.class_icon);
-        renderStats(d.stats);
+        renderStats(d.stats, d.drive_icon);
         renderInfo((d.specs && d.specs.info) || '');
         renderFastest(classBody, d.fastest_class || [], true, d.class_id);
         renderFastest(overallBody, d.fastest_overall || [], false, null);

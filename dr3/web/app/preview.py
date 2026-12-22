@@ -1349,6 +1349,25 @@ def _drivers_context():
     return {'drivers': data[:25], 'total': len(data)}
 
 
+def _drive_icon_url(specs: dict) -> str:
+    drive = str(specs.get('drivetrain') or '').lower()
+    engine = str(specs.get('engine_placement') or '').lower()
+    if not drive:
+        return ''
+    rear_engine = engine in {'mid', 'rear'}
+    if drive == '4wd':
+        name = ('icon_drive_type_4wd_re.png' if rear_engine
+                else 'icon_drive_type_4wd.png')
+    elif drive == 'front':
+        name = 'icon_drive_type_fwd.png'
+    elif drive == 'rear':
+        name = ('icon_drive_type_rwd_re.png' if rear_engine
+                else 'icon_drive_type_rwd.png')
+    else:
+        return ''
+    return url_for('static', filename=f'dr2/tracao/{name}')
+
+
 def _car_payload(vid: int) -> dict:
     """Per-car page data with the staged DR2 image/icon swapped in (preview-only)."""
     from .pages.views import _car_page_data
@@ -1357,6 +1376,7 @@ def _car_payload(vid: int) -> dict:
     d['image_url'] = A.dr2_car_url(d['vehicle_id']) or d['image_url']
     d['class_icon'] = (A.dr2_class_icon(d['class_id'])
                        if d.get('class_id') is not None else '')
+    d['drive_icon'] = _drive_icon_url(d.get('specs') or {})
     d['liveries'] = A.dr2_liveries(d['vehicle_id'])
     return d
 
@@ -1679,8 +1699,8 @@ def vehicles_data():
     d = _car_payload(int(raw))
     return jsonify({'ok': True, **{k: d[k] for k in (
         'title', 'class_label', 'class_id', 'image_url', 'class_icon',
-        'specs', 'terminal', 'stats', 'fastest_class', 'fastest_overall',
-        'distance', 'liveries')}})
+        'drive_icon', 'specs', 'terminal', 'stats', 'fastest_class',
+        'fastest_overall', 'distance', 'liveries')}})
 
 
 @preview_bp.get('/preview/drivers')
