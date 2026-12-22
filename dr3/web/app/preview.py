@@ -1275,6 +1275,7 @@ def _car_payload(vid: int) -> dict:
     d['image_url'] = A.dr2_car_url(d['vehicle_id']) or d['image_url']
     d['class_icon'] = (A.dr2_class_icon(d['class_id'])
                        if d.get('class_id') is not None else '')
+    d['liveries'] = A.dr2_liveries(d['vehicle_id'])
     return d
 
 
@@ -1593,7 +1594,7 @@ def vehicles_data():
     return jsonify({'ok': True, **{k: d[k] for k in (
         'title', 'class_label', 'class_id', 'image_url', 'class_icon',
         'specs', 'terminal', 'stats', 'fastest_class', 'fastest_overall',
-        'distance')}})
+        'distance', 'liveries')}})
 
 
 @preview_bp.get('/preview/drivers')

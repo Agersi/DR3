@@ -105,7 +105,15 @@
 </div>
 
 <div class="dr2-pane" id="vf-pane-liveries" hidden>
-  <p class="dr3-empty">Stock liveries coming soon.</p>
+  <div class="dr3-livset">
+    <span class="dr3-livset__label">Livery set</span>
+    <div class="dr3-livset__opts">
+      <label class="dr3-livset__opt"><input type="radio" name="vf-livset" value="stock" checked><span>Stock</span></label>
+      <label class="dr3-livset__opt"><input type="radio" name="vf-livset" value="lo"><span>LegacyOverhaul</span></label>
+    </div>
+  </div>
+  <div id="vf-livgrid" class="dr3-livgrid"></div>
+  <p id="vf-liveptext" class="dr3-empty" hidden>No livery cards are staged for this vehicle in this set.</p>
 </div>
 {% endif %}
 {% endblock %}
@@ -160,6 +168,9 @@
   var classBody = document.getElementById('vf-class-body');
   var overallBody = document.getElementById('vf-overall-body');
   var distanceBody = document.getElementById('vf-distance-body');
+  var livGrid = document.getElementById('vf-livgrid');
+  var livEmpty = document.getElementById('vf-liveptext');
+  var curLiveries = {{ (data.liveries or {}) | tojson }};
   var DATA_URL = '{{ url_for("preview.vehicles_data") }}';
   var PAGE_BASE = '{{ url_for("preview.vehicles") }}';
   var LB_URL = '{{ url_for("preview.leaderboard") }}';
@@ -279,6 +290,42 @@
     infoEl.textContent = text;
   }
 
+  function currentLivSet() {
+    var el = document.querySelector('input[name="vf-livset"]:checked');
+    return el ? el.value : 'stock';
+  }
+
+  function renderLiveries() {
+    if (!livGrid) return;
+    var list = curLiveries[currentLivSet()] || [];
+    livGrid.innerHTML = '';
+    if (!list.length) { if (livEmpty) livEmpty.hidden = false; return; }
+    if (livEmpty) livEmpty.hidden = true;
+    list.forEach(function (l) {
+      var fig = document.createElement('figure');
+      fig.className = 'dr3-livcard';
+      if (l.url) {
+        var img = document.createElement('img');
+        img.src = l.url;
+        img.alt = l.name || 'Livery card';
+        img.loading = 'lazy';
+        fig.appendChild(img);
+      }
+      if (l.name) {
+        var cap = document.createElement('figcaption');
+        cap.className = 'dr3-livcard__name';
+        cap.textContent = l.name;
+        fig.appendChild(cap);
+      }
+      livGrid.appendChild(fig);
+    });
+  }
+
+  document.querySelectorAll('input[name="vf-livset"]').forEach(function (r) {
+    r.addEventListener('change', renderLiveries);
+  });
+  renderLiveries();
+
   // Expandable location rows (listener survives innerHTML re-renders).
   [classBody, overallBody].forEach(function (tbody) {
     if (!tbody) return;
@@ -315,6 +362,8 @@
         renderFastest(classBody, d.fastest_class || [], true, d.class_id);
         renderFastest(overallBody, d.fastest_overall || [], false, null);
         renderDistance(d.distance || []);
+        curLiveries = d.liveries || {};
+        renderLiveries();
         document.title = d.title + ' · DR3';
         history.replaceState(null, '', PAGE_BASE + '?vehicle=' + select.value);
       })

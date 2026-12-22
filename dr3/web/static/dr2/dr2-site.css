@@ -391,6 +391,20 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 #recent-times-box .dr3-al-center, #lb-board-box .dr3-al-center { text-align: center; }
 #recent-times-box .dr3-al-right, #lb-board-box .dr3-al-right { text-align: right; }
 
+/* Vehicles page: livery-set toggle (mirrors .dr3-lbmodes) + card grid */
+.dr3-livset { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); margin-bottom: calc(20 * var(--px)); }
+.dr3-livset__label { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-60); text-transform: uppercase; letter-spacing: .05em; }
+.dr3-livset__opts { display: inline-flex; gap: calc(2 * var(--px)); padding: calc(2 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-livset__opts input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
+.dr3-livset__opt { position: relative; cursor: pointer; }
+.dr3-livset__opt span { display: inline-block; padding: calc(10 * var(--px)) calc(24 * var(--px)); font: italic var(--fw-display) calc(22 * var(--px))/1 var(--font-display); letter-spacing: .04em; text-transform: uppercase; color: var(--w-60); }
+.dr3-livset__opt input[type=radio]:checked + span { background: var(--dr2-dirt), #F2F2F2; background-size: 300px 150px, auto; color: var(--dr2-ink); }
+
+.dr3-livgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(480 * var(--px)), 1fr)); gap: calc(16 * var(--px)); }
+.dr3-livcard { margin: 0; background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-20); }
+.dr3-livcard img { display: block; width: 100%; height: auto; }
+.dr3-livcard__name { padding: calc(8 * var(--px)) calc(12 * var(--px)); font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-80); letter-spacing: .03em; }
+
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {
   .dr2-topbar, .dr2-main, .dr2-footer { padding-left: calc(24 * var(--px)); padding-right: calc(24 * var(--px)); }

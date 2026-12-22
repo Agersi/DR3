@@ -3,10 +3,13 @@
 The LO asset kit ships as four zips (car cards, class icons x2, location
 images) under ``LOCAL ONLY/MOD/...`` — gitignored and not present on the VPS.
 Each zip nests its files under a top-level folder; the index CSV's ``file``
-column is relative to that folder. This tool reads each CSV, selects ONE
-deterministic asset per game identifier, copies/renames them under
-``dr3/web/static/dr2/{cars,classes,locations}`` and writes a JSON manifest
-recording the mapping. Re-runnable/idempotent (overwrites staged files).
+column is relative to that folder. This tool reads each CSV, selects the
+deterministic assets per game identifier (one card/icon/art each — except
+liveries, which stages every card), copies/renames them under
+``dr3/web/static/dr2/{cars,classes,locations,liveries}`` and writes a JSON
+manifest recording the mapping. Re-runnable/idempotent (overwrites staged
+files). A ``--only`` run merges into the existing manifest so the other
+sections survive.
 
 Selection rules (deterministic):
   cars      one default livery per vehicle  -> the card whose card_id ends "_00"
@@ -14,8 +17,15 @@ Selection rules (deterministic):
   classes   every class icon, main + small variants (``logo_<code>.png`` and
             ``logo_<code>_s.png``); the redundant ``_l`` (== main) and the
             704x448 masters are skipped
-  locations one location-art per location_id -> kind "location art"
-            (``s_<key>.png``), falling back to "location tile" (panel_)
+   locations one location-art per location_id -> kind "location art"
+             (``s_<key>.png``), falling back to "location tile" (panel_)
+    liveries  EVERY livery card, both sets -> ``liveries/<set>/<card_id>.png``
+              (set: codemasters = stock, legacy_overhaul = LO); rows without a
+              vehicle_id are unused leftovers per the CSV note column and are
+              skipped; entries sorted by numeric livery_id. The mapping is
+              written to a separate ``assets_liveries.json`` (gitignored —
+              the PNGs are ~214 MB and stay out of the public repo); the web
+              app merges it over ``assets_manifest.json`` when present.
 
 Join keys are the same game int ids the site already uses (source of truth:
 dr2server/game_data.py): Vehicle id, VehicleClass id, Location id. When
@@ -50,6 +60,7 @@ CLASS_ZIPS = (
 LOC_ZIP = ('legacy_overhaul_location_images_v1.zip', 'images_index.csv')
 
 MANIFEST_NAME = 'assets_manifest.json'
+LIVERIES_MANIFEST_NAME = 'assets_liveries.json'
 
 
 class Zip:
@@ -144,6 +155,27 @@ def select_locations(rows: list[dict], z: Zip) -> dict[str, dict]:
     return out
 
 
+def select_liveries(rows: list[dict]) -> dict[str, dict]:
+    """ALL livery cards per vehicle, split into stock (codemasters) and LO.
+
+    Rows without a vehicle_id are unused leftovers (CSV note column) and are
+    skipped. Each set's rows are sorted by numeric livery_id."""
+    by_vehicle: dict[str, dict] = {}
+    for r in rows:
+        vid = (r.get('vehicle_id') or '').strip()
+        if not vid:
+            continue
+        key = 'lo' if (r.get('set') or '').strip() == 'legacy_overhaul' else 'stock'
+        by_vehicle.setdefault(vid, {'stock': [], 'lo': []})[key].append(r)
+
+    def sort_key(r):
+        lid = (r.get('livery_id') or '').strip()
+        return (0, int(lid)) if lid.isdigit() else (1, lid)
+
+    return {vid: {k: sorted(v, key=sort_key) for k, v in sets.items()}
+            for vid, sets in by_vehicle.items()}
+
+
 # ---------------------------------------------------------------------------
 # game_data cross-check (informational)
 # ---------------------------------------------------------------------------
@@ -188,7 +220,9 @@ def _validate(gd, cars: dict, classes: dict, locs: dict) -> None:
 # Manifest
 # ---------------------------------------------------------------------------
 
-def build_manifest(cars: dict, classes: dict, locs: dict, gd) -> dict:
+def build_manifest(base: dict, gd, cars=None, classes=None, locs=None, liveries=None) -> dict:
+    """Fill the manifest sections that were staged this run (``None`` = keep
+    whatever ``base`` already has, so ``--only`` runs don't clobber the rest)."""
     def vname(vid):
         try:
             return gd.Vehicle(int(vid)).display_name if gd else ''
@@ -207,16 +241,17 @@ def build_manifest(cars: dict, classes: dict, locs: dict, gd) -> dict:
         except Exception:
             return ''
 
-    m = {
-        'generated_by': 'tools/stage_dr2_assets.py',
-        'note': ('Staged LegacyOverhaul DR2 web assets. Keys are game int ids '
-                 '(Vehicle/VehicleClass/Location). Values hold static/dr2-relative filenames.'),
-        'cars': {},
-        'classes': {},
-        'locations': {},
-    }
+    m = base
+    m.setdefault('generated_by', 'tools/stage_dr2_assets.py')
+    m.setdefault('note', ('Staged LegacyOverhaul DR2 web assets. Keys are game int ids '
+                           '(Vehicle/VehicleClass/Location). Values hold static/dr2-relative filenames.'))
 
-    for vid in sorted(cars, key=lambda k: (int(k) if k.isdigit() else 0)):
+    if cars is None and classes is None and locs is None and liveries is None:
+        return m
+
+    if cars is not None:
+        m['cars'] = {}
+    for vid in sorted(cars or {}, key=lambda k: (int(k) if k.isdigit() else 0)):
         r = cars[vid]['row']
         m['cars'][vid] = {
             'file': f"cars/{cars[vid]['dest']}",
@@ -226,7 +261,9 @@ def build_manifest(cars: dict, classes: dict, locs: dict, gd) -> dict:
             'name': vname(vid) or (r.get('vehicle_name') or '').strip(),
         }
 
-    for cid in sorted(classes, key=lambda k: (int(k) if k.isdigit() else 0)):
+    if classes is not None:
+        m['classes'] = {}
+    for cid in sorted(classes or {}, key=lambda k: (int(k) if k.isdigit() else 0)):
         v = classes[cid]
         main = v['rows']['main']
         small = v['rows'].get('small')
@@ -239,13 +276,29 @@ def build_manifest(cars: dict, classes: dict, locs: dict, gd) -> dict:
             entry['small'] = f"classes/{small['dest']}"
         m['classes'][cid] = entry
 
-    for lid in sorted(locs, key=lambda k: (int(k) if k.isdigit() else 0)):
+    if locs is not None:
+        m['locations'] = {}
+    for lid in sorted(locs or {}, key=lambda k: (int(k) if k.isdigit() else 0)):
         r = locs[lid]['row']
         m['locations'][lid] = {
             'file': f"locations/{locs[lid]['dest']}",
             'key': (r.get('location_key') or '').strip(),
             'name': lname(lid) or (r.get('location_name') or '').strip(),
         }
+
+    if liveries is not None:
+        m['liveries'] = {}
+        for vid in sorted(liveries, key=lambda k: (int(k) if k.isdigit() else 0)):
+            sets = liveries[vid]
+            m['liveries'][vid] = {
+                key: [
+                    {'id': (r.get('livery_id') or '').strip(),
+                     'name': (r.get('livery_name') or '').strip(),
+                     'file': f"liveries/{(r.get('set') or '').strip()}/{(r.get('card_id') or '').strip()}.png"}
+                    for r in rs
+                ]
+                for key, rs in sets.items()
+            }
 
     return m
 
@@ -254,7 +307,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--src', type=Path, default=DEFAULT_SRC, help='directory holding the four LO zips')
     ap.add_argument('--out', type=Path, default=WEB_STATIC_DR2, help='static/dr2 output dir')
-    ap.add_argument('--only', choices=['cars', 'classes', 'locations'], help='stage a single category')
+    ap.add_argument('--only', choices=['cars', 'classes', 'locations', 'liveries'], help='stage a single category')
     ap.add_argument('--dry-run', action='store_true', help='report selections + sizes, write nothing')
     args = ap.parse_args()
 
@@ -264,23 +317,38 @@ def main() -> int:
 
     gd = None if args.dry_run else _load_game_data()
 
-    jobs = [c for c in ('cars', 'classes', 'locations') if args.only in (None, c)]
+    jobs = [c for c in ('cars', 'classes', 'locations', 'liveries') if args.only in (None, c)]
 
     cars: dict[str, dict] = {}
     classes: dict[str, dict] = {}
     locs: dict[str, dict] = {}
-    # staged: list of (category, dest_name, src_zip, csv_file_col)
+    liveries: dict[str, dict] = {}
+    # staged: list of (category, out-relative dest, src_zip, csv_file_col)
     staged: list[tuple[str, str, Zip, str]] = []
 
-    if 'cars' in jobs:
+    if 'cars' in jobs or 'liveries' in jobs:
         zname, csuffix = CAR_ZIP
         z = Zip(args.src / zname, csuffix)
         rows = z.read_csv()
+    else:
+        zname, rows = None, []
+
+    if 'cars' in jobs:
         cars = select_cars(rows, z)
         for vid in sorted(cars):
             v = cars[vid]
-            staged.append(('cars', v['dest'], z, v['row']['file'].strip()))
+            staged.append(('cars', f"cars/{v['dest']}", z, v['row']['file'].strip()))
         print(f'cars: {len(cars)} default livery cards (from {len(rows)} rows in {zname})')
+
+    if 'liveries' in jobs:
+        liveries = select_liveries(rows)
+        n_cards = sum(len(v['stock']) + len(v['lo']) for v in liveries.values())
+        for vid, sets in liveries.items():
+            for key, rs in sets.items():
+                for r in rs:
+                    fcol = (r.get('file') or '').strip()
+                    staged.append(('liveries', f"liveries/{(r.get('set') or '').strip()}/{(r.get('card_id') or '').strip()}.png", z, fcol))
+        print(f'liveries: {n_cards} cards for {len(liveries)} vehicles (from {len(rows)} rows in {zname})')
 
     if 'classes' in jobs:
         merged: dict[str, dict] = {}
@@ -293,7 +361,7 @@ def main() -> int:
         classes = {cid: v for cid, v in merged.items() if 'main' in v.get('rows', {})}
         for cid in sorted(classes):
             for slot, item in classes[cid]['rows'].items():
-                staged.append(('classes', item['dest'], item['src'], item['row']['file'].strip()))
+                staged.append(('classes', f"classes/{item['dest']}", item['src'], item['row']['file'].strip()))
         n_small = sum(1 for v in classes.values() if 'small' in v['rows'])
         print(f'classes: {len(classes)} class icons ({n_small} with small variant)')
 
@@ -304,7 +372,7 @@ def main() -> int:
         locs = select_locations(rows, z)
         for lid in sorted(locs):
             v = locs[lid]
-            staged.append(('locations', v['dest'], z, v['row']['file'].strip()))
+            staged.append(('locations', f"locations/{v['dest']}", z, v['row']['file'].strip()))
         print(f'locations: {len(locs)} location arts (from {len(rows)} rows in {zname})')
 
     if not args.dry_run:
@@ -322,7 +390,7 @@ def main() -> int:
         per_cat_bytes[cat] = per_cat_bytes.get(cat, 0) + size
 
     print('--- staged bytes ---')
-    for cat in ('cars', 'classes', 'locations'):
+    for cat in ('cars', 'classes', 'locations', 'liveries'):
         if cat in per_cat_bytes:
             print(f'  {cat:<10} {per_cat_bytes[cat]/1e6:8.2f} MB')
     print(f'  {"TOTAL":<10} {total/1e6:8.2f} MB   ({len(staged)} files)')
@@ -334,20 +402,38 @@ def main() -> int:
         return 0
 
     # ---- apply ----
-    for cat, name, z, fcol in staged:
-        dest_dir = args.out / cat
-        dest_dir.mkdir(parents=True, exist_ok=True)
+    for cat, rel, z, fcol in staged:
+        dest = args.out / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
         try:
-            (dest_dir / name).write_bytes(z.read_png(fcol))
+            dest.write_bytes(z.read_png(fcol))
         except KeyError:
-            print(f'  [skip missing source] {cat}/{name}')
+            print(f'  [skip missing source] {cat}/{rel}')
 
-    manifest = build_manifest(cars, classes, locs, gd)
+    # ---- manifest (merge on --only so other sections survive) ----
     args.out.mkdir(parents=True, exist_ok=True)
     mpath = args.out / MANIFEST_NAME
+    base = {}
+    if args.only and mpath.exists():
+        try:
+            base = json.loads(mpath.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            print(f'  [warn] could not parse existing manifest; rebuilding from scratch')
+    manifest = build_manifest(base, gd, cars=cars or None, classes=classes or None,
+                              locs=locs or None, liveries=liveries or None)
+    # Livery cards stay out of the tracked manifest (the PNGs are ~214 MB and
+    # gitignored); ship them in a separate local-only file the web app merges.
+    liveries_map = manifest.pop('liveries', None)
     mpath.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print(f'\nwrote manifest: {mpath}')
-    print(f'  cars={len(manifest["cars"])} classes={len(manifest["classes"])} locations={len(manifest["locations"])}')
+    if liveries_map:
+        lpath = args.out / LIVERIES_MANIFEST_NAME
+        lpath.write_text(json.dumps(liveries_map, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        print(f'wrote livery manifest (gitignored): {lpath}')
+    counts = ' '.join(f'{k}={len(liveries_map or {})}' if k == 'liveries'
+                      else f'{k}={len(manifest.get(k, {}))}'
+                      for k in ('cars', 'classes', 'locations', 'liveries'))
+    print(f'  {counts}')
     return 0
 
 

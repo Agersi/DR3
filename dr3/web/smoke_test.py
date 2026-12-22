@@ -5550,6 +5550,26 @@ def main() -> int:
           and 'dist/DR3-windows.zip' in _m_buildsec.group(1),
           f'req={_m_req.group(0) if _m_req else None}')
 
+    # ---- DR2 preview: vehicles page livery pane ----
+    _pv = client.get('/preview/vehicles')
+    _pv_html = _pv.get_data(as_text=True)
+    check('preview: /preview/vehicles renders Liveries tab + Stock/LO toggle',
+          _pv.status_code == 200
+          and 'data-tab="liveries"' in _pv_html
+          and ('name="vf-livset"' in _pv_html or 'No vehicles are staged yet.' in _pv_html), '')
+    # Livery payload: {} is valid (fresh clone — livery PNGs are gitignored);
+    # a non-empty payload must carry both stock + lo lists.
+    _m_liv = re.search(r'var curLiveries = (\{.*?\});', _pv_html, re.S)
+    _liv_ok = False
+    if _m_liv:
+        try:
+            _lv = json.loads(_m_liv.group(1))
+            _liv_ok = isinstance(_lv, dict) and (not _lv or {'stock', 'lo'} <= set(_lv))
+        except ValueError:
+            _liv_ok = False
+    check('preview: /preview/vehicles livery payload is valid JSON (empty or stock+lo)',
+          'No vehicles are staged yet.' in _pv_html or _liv_ok, '')
+
     print()
     if failures:
         print(f'{len(failures)} FAILURES: {failures}')

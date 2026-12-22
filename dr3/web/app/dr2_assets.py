@@ -23,11 +23,19 @@ def _manifest() -> dict:
     if _MANIFEST is None:
         from flask import current_app
 
-        p = Path(current_app.static_folder) / 'dr2' / 'assets_manifest.json'
+        dr2 = Path(current_app.static_folder) / 'dr2'
+        p = dr2 / 'assets_manifest.json'
         try:
             _MANIFEST = json.loads(p.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             _MANIFEST = {'cars': {}, 'classes': {}, 'locations': {}}
+        # Livery cards live in a separate local-only manifest (the PNGs are
+        # gitignored); merge it over the tracked one when present.
+        lp = dr2 / 'assets_liveries.json'
+        try:
+            _MANIFEST['liveries'] = json.loads(lp.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            pass
     return _MANIFEST
 
 
@@ -56,6 +64,24 @@ def dr2_car_class_id(vehicle_id):
         return None
     cid = str(e.get('class_id', ''))
     return int(cid) if cid.isdigit() else None
+
+
+def dr2_liveries(vehicle_id) -> dict:
+    """All staged livery cards for a vehicle: {'stock': [...], 'lo': [...]}.
+
+    Each entry is {'id', 'name', 'url'} (url '' when the file is missing).
+    Returns {} when the vehicle has no staged livery cards."""
+    v = _manifest().get('liveries', {}).get(str(vehicle_id))
+    if not v:
+        return {}
+    out = {}
+    for key in ('stock', 'lo'):
+        out[key] = [
+            {'id': e.get('id', ''), 'name': e.get('name', ''),
+             'url': _static_url(e['file']) if e.get('file') else ''}
+            for e in (v.get(key) or [])
+        ]
+    return out
 
 
 # --- classes (keyed by VehicleClass id) -----------------------------------

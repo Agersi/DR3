@@ -14,6 +14,9 @@ dr3/build/
 dr3/dist/
 dr3/captures/
 dr3/web/smoke.db
+dr3/web/dev.db
+dr3/web/static/dr2/liveries/
+dr3/web/static/dr2/assets_liveries.json
 dr3/web/instance/
 dr3/web/csrf_check.db
 dr3/web/dbg.db
