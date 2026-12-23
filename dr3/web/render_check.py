@@ -46,7 +46,7 @@ def main() -> int:
                   ('/old/about', 200), ('/old/login', 200), ('/old/register', 200),
                   ('/old/forgot_password', 200), ('/old/vehicles', 200), ('/old/cars', 302), ('/old/leaderboard', 200),
                   ('/static/css/style.css', 200),
-                  ('/static/logo.png', 200), ('/static/og-card.png', 200),
+                  ('/static/logo.png', 200), ('/static/dr2/splash.png', 200),
                   ('/old/robots.txt', 200), ('/old/sitemap.xml', 200), ('/nope', 404)]
     for path, want in anon_pages:
         r = client.get(path)

@@ -5208,9 +5208,9 @@ def main() -> int:
     # SEO: meta description / canonical / OG card, noindex on private pages,
     # robots.txt + sitemap.xml.
     home_html = client.get('/old/').get_data(as_text=True)
-    check('seo: home has description, canonical + og card',
+    check('seo: home has description, canonical + share image',
           'name="description"' in home_html and 'rel="canonical"' in home_html
-          and '/static/og-card.png' in home_html
+          and '/static/dr2/splash.png' in home_html
           and 'property="og:type" content="website"' in home_html
           and 'name="twitter:card" content="summary_large_image"' in home_html, '')
     check('seo: footer brand line',
@@ -5534,8 +5534,8 @@ def main() -> int:
           and _penalty_ms(None) == 0, '')
 
     # ── Docs & client-script consistency ─────────────────
-    # The install page's manual-setup panel, the bundled player scripts and
-    # the README build section must stay in sync with the client sources.
+    # The install page's manual-setup panel and the bundled player scripts
+    # must stay in sync with the legacy client sources.
     # Values are parsed from source files (no dr3_app import - tkinter) so
     # this runs on headless CI too. When any of these drifts, update docs +
     # scripts + source together.
@@ -5607,15 +5607,11 @@ def main() -> int:
               and 'runtime\\certs' not in _install_html
               and 'dr2server.httpd' not in _install_html, '')
 
+    # The README no longer documents a client build (there is no client app);
+    # pin the project description instead so it keeps saying what DR3 is.
     _readme = (HERE.parent.parent / 'README.md').read_text(encoding='utf-8')
-    _build_src = (HERE.parent / 'build_exe.py').read_text(encoding='utf-8')
-    _m_buildsec = re.search(r'^## Building the client exe\n(.*?)(?=^## |\Z)', _readme, re.M | re.S)
-    _m_req = re.search(r'pip install [A-Za-z0-9_ -]+', _build_src)
-    check('docs: README build section matches build_exe.py requirements + output',
-          bool(_m_buildsec and _m_req)
-          and _m_req.group(0) in _m_buildsec.group(1)
-          and 'dist/DR3-windows.zip' in _m_buildsec.group(1),
-          f'req={_m_req.group(0) if _m_req else None}')
+    check('docs: README describes DR3 as the LegacyOverhaul backend server',
+          'backend server for' in _readme and 'LegacyOverhaul' in _readme, '')
 
     # ---- DR2: vehicles page livery pane ----
     _pv = client.get('/vehicles')

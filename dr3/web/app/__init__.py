@@ -18,11 +18,7 @@ KO_FI_URL = 'https://ko-fi.com/agersi'
 DISCORD_URL = 'https://discord.com/invite/U3h9dWGgGY'
 
 # Default <meta description> / og:description fallback for every page.
-SITE_DESCRIPTION = (
-    'DR3 is a free, open-source community club server for DiRT Rally 2.0 — '
-    'join clubs, run multi-location rallies and rally seasons, and track '
-    'your best stage times.'
-)
+SITE_DESCRIPTION = 'DR3 - The backend server for LegacyOverhaul'
 
 # Endpoints whose pages search engines may index; every other endpoint
 # (auth, account, dashboard, championship builder, APIs, and the whole legacy
@@ -189,7 +185,8 @@ def create_app() -> Flask:
     def inject_seo():
         """SEO head values: default meta description, canonical URL (SITE_URL
         + subpath + path), the robots noindex flag for non-indexable
-        endpoints, and the default social share card. Views may override
+        endpoints, and the default social share image — the site's splash
+        photo (also the page backdrop). Views may override
         og_image/og_image_width/og_image_height in the template context for
         richer cards (the vehicle page passes its car photo)."""
         from .config import split_site_url  # local: Config reads env at import time
@@ -199,9 +196,9 @@ def create_app() -> Flask:
             'site_description': SITE_DESCRIPTION,
             'canonical_url': base + root + request.path,
             'seo_noindex': request.endpoint not in INDEXABLE_ENDPOINTS,
-            'og_card_url': url_for('static', filename='og-card.png', _external=True),
-            'og_card_width': 1200,
-            'og_card_height': 630,
+            'og_card_url': url_for('static', filename='dr2/splash.png', _external=True),
+            'og_card_width': 2752,
+            'og_card_height': 1536,
         }
 
     from .game_api import game_api_bp
