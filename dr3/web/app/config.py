@@ -29,6 +29,12 @@ class Config:
         'DATABASE_URL', 'sqlite:///' + os.path.join(os.path.dirname(__file__), '..', 'dev.db')
     )
     SQLALCHEMY_DATABASE_URI: str = DATABASE_URL
+    # Where /upload stores uploaded binaries (the LO zip). Outside the web/
+    # tree's tarball paths (dr3/uploads locally, /opt/dr3/uploads on the VPS),
+    # so redeploys never clobber it.
+    UPLOAD_DIR: str = os.environ.get(
+        'UPLOAD_DIR', os.path.join(os.path.dirname(__file__), '..', '..', 'uploads')
+    )
     SITE_URL: str = os.environ.get('SITE_URL', 'http://localhost:5001')
     CRON_API_KEY: str = os.environ.get('CRON_API_KEY', '')
     # Club (by id) that every new signup is added to automatically; empty = off.

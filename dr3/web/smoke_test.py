@@ -10,6 +10,7 @@ import html as _html
 import json
 import os
 import re
+import shutil
 import struct
 import sys
 import time
@@ -19,11 +20,15 @@ HERE = Path(__file__).resolve().parent
 DB_PATH = HERE / 'smoke.db'
 if DB_PATH.exists():
     DB_PATH.unlink()
+UPLOAD_DIR_PATH = HERE / 'smoke_uploads'   # /upload page scratch (gitignored)
+if UPLOAD_DIR_PATH.exists():
+    shutil.rmtree(UPLOAD_DIR_PATH)
 
 os.environ['SECRET_KEY'] = 'smoke-test-key'
 os.environ['DATABASE_URL'] = f'sqlite:///{DB_PATH}'
 os.environ['CRON_API_KEY'] = 'smoke-cron-key'
 os.environ['DR3_DISABLE_CSRF'] = '1'
+os.environ['UPLOAD_DIR'] = str(UPLOAD_DIR_PATH)
 os.environ['AUTO_JOIN_CLUB_ID'] = 'club-autojoin-test'
 # The suite logs in/registers far more than the production brute-force budget
 # allows from one IP — raise the limits (the dedicated rate-limit check lowers
@@ -6055,6 +6060,104 @@ def main() -> int:
               'Legacy Overhaul adds', '30 new cars', 'Pikes Peak',
               'Triple screen support', 'Extended graphic settings',
               'New Physics modes (Revised, Sim, EPM)')), '')
+
+    # ---- DR2: /upload page (whitelisted accounts only) + LO zip download ----
+    import io as _io
+    import zipfile as _zipfile
+
+    from app.models import DownloadAsset as _DA
+
+    with app.app_context():
+        create_user('Agersi', 'agersi@example.com', 'password123', email_verified=True)
+
+    anon_client = app.test_client()   # the shared client is logged in by now
+    r = anon_client.get('/upload', follow_redirects=False)
+    check('DR2 upload: anonymous GET /upload redirects to login',
+          r.status_code == 302 and '/login' in r.headers.get('Location', ''),
+          f"status={r.status_code} loc={r.headers.get('Location')}")
+
+    up_client = app.test_client()
+    r = up_client.post('/login', data={'username': 'Agersi', 'password': 'password123'},
+                       follow_redirects=False)
+    check('DR2 upload: whitelisted account logs in', r.status_code == 302, f'status={r.status_code}')
+    r = up_client.get('/upload')
+    _up_html = r.get_data(as_text=True)
+    check('DR2 upload: page renders empty state + upload form (no toggle yet)',
+          r.status_code == 200
+          and 'Nothing uploaded yet.' in _up_html
+          and 'enctype="multipart/form-data"' in _up_html
+          and '/upload/toggle' not in _up_html, f'status={r.status_code}')
+
+    other_client = app.test_client()
+    other_client.post('/login', data={'username': 'mirpilot', 'password': 'password123'})
+    r = other_client.get('/upload')
+    check('DR2 upload: logged-in non-whitelisted user gets 403',
+          r.status_code == 403, f'status={r.status_code}')
+
+    buf = _io.BytesIO()
+    with _zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('README.txt', 'smoke LO zip')
+    zip_bytes = buf.getvalue()
+    r = up_client.post('/upload/file', data={'file': (
+        _io.BytesIO(zip_bytes), 'LegacyOverhaul-smoke.zip')},
+        content_type='multipart/form-data', follow_redirects=False)
+    check('DR2 upload: zip accepted', r.status_code == 302, f'status={r.status_code}')
+    with app.app_context():
+        _asset = _DA.query.filter_by(key='lo').first()
+        _row_ok = (_asset is not None and _asset.enabled is True
+                   and _asset.filename == 'LegacyOverhaul-smoke.zip'
+                   and _asset.size_bytes == len(zip_bytes)
+                   and _asset.uploaded_by == 'Agersi')
+    check('DR2 upload: asset row recorded (enabled, filename, size, uploader)', _row_ok, '')
+    check('DR2 upload: zip stored on disk in UPLOAD_DIR',
+          (Path(os.environ['UPLOAD_DIR']) / 'lo.zip').read_bytes() == zip_bytes, '')
+    r = up_client.get('/upload')
+    _up2 = r.get_data(as_text=True)
+    check('DR2 upload: state card + toggle button appear after upload',
+          'LegacyOverhaul-smoke.zip' in _up2 and '/upload/toggle' in _up2
+          and 'Disable download' in _up2, '')
+
+    # Wrong extension is rejected before anything touches disk.
+    r = up_client.post('/upload/file', data={'file': (
+        _io.BytesIO(b'not a zip'), 'notes.txt')},
+        content_type='multipart/form-data', follow_redirects=False)
+    check('DR2 upload: non-zip filename rejected', r.status_code == 302, f'status={r.status_code}')
+    # A .zip name that is not a real archive is caught by the zip sniff.
+    r = up_client.post('/upload/file', data={'file': (
+        _io.BytesIO(b'PK fake'), 'fake.zip')},
+        content_type='multipart/form-data', follow_redirects=False)
+    with app.app_context():
+        _asset2 = _DA.query.filter_by(key='lo').first()
+        check('DR2 upload: rejected files never replace the asset',
+              _asset2.filename == 'LegacyOverhaul-smoke.zip'
+              and (Path(os.environ['UPLOAD_DIR']) / 'lo.zip').read_bytes() == zip_bytes, '')
+
+    r = client.get('/install')
+    check('DR2 install: Download button links to /download/lo once a zip is live',
+          '<a href="/download/lo" class="dr2-btn">Download</a>' in r.get_data(as_text=True), '')
+    r = client.get('/download/lo')
+    _cd = r.headers.get('Content-Disposition') or ''
+    check('DR2 upload: public download serves the uploaded bytes as an attachment',
+          r.status_code == 200 and r.data == zip_bytes
+          and 'attachment' in _cd and 'LegacyOverhaul-smoke.zip' in _cd,
+          f'status={r.status_code} cd={_cd}')
+
+    r = up_client.post('/upload/toggle', follow_redirects=False)
+    check('DR2 upload: toggle disables the download', r.status_code == 302, f'status={r.status_code}')
+    with app.app_context():
+        _asset3 = _DA.query.filter_by(key='lo').first()
+        check('DR2 upload: asset row now disabled', _asset3.enabled is False, '')
+    r = client.get('/download/lo')
+    check('DR2 upload: download 404 while disabled', r.status_code == 404, f'status={r.status_code}')
+    r = client.get('/install')
+    check('DR2 install: button inert again while disabled',
+          '<button type="button" class="dr2-btn">Download</button>' in r.get_data(as_text=True), '')
+
+    # Toggle back on — leaves a live zip for render_check's install-page pin.
+    up_client.post('/upload/toggle')
+    r = client.get('/download/lo')
+    check('DR2 upload: toggle re-enables the download',
+          r.status_code == 200 and r.data == zip_bytes, f'status={r.status_code}')
 
     print()
     if failures:

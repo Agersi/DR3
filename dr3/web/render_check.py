@@ -20,6 +20,8 @@ os.environ['SECRET_KEY'] = 'smoke-test-key'
 os.environ['DATABASE_URL'] = f'sqlite:///{HERE / "smoke.db"}'
 os.environ['CRON_API_KEY'] = 'smoke-cron-key'
 os.environ['DR3_DISABLE_CSRF'] = '1'
+# Same scratch dir smoke_test.py uploaded the LO zip into (it leaves it live).
+os.environ['UPLOAD_DIR'] = str(HERE / 'smoke_uploads')
 os.environ.pop('SESSION_COOKIE_SECURE', None)
 
 sys.path.insert(0, str(HERE))
@@ -566,6 +568,21 @@ def main() -> int:
           'id="telemetry-apps"' not in html
           and 'telemetry_port' not in html
           and 'SimHub' not in html, '')
+
+    # DR2 root /upload page: anonymous bounces to login; the smoke suite's
+    # upload section leaves a live LO zip behind for these two pins.
+    r = client.get('/upload', follow_redirects=False)
+    check('anon GET /upload -> 302 to login',
+          r.status_code == 302 and '/login' in r.headers.get('Location', ''),
+          f"status={r.status_code} loc={r.headers.get('Location')}")
+    html = client.get('/install').get_data(as_text=True)
+    check('DR2 install: Download button links to the uploaded LO zip',
+          '<a href="/download/lo" class="dr2-btn">Download</a>' in html, '')
+    r = client.get('/download/lo')
+    check('anon GET /download/lo serves the uploaded zip as an attachment',
+          r.status_code == 200
+          and 'attachment' in (r.headers.get('Content-Disposition') or ''),
+          f'status={r.status_code}')
 
     r = client.post('/old/login', data={'username': 'smokedriver', 'password': 'password123'})
     check('login', r.status_code in (302, 200), f'status={r.status_code}')

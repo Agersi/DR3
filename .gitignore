@@ -15,6 +15,8 @@ dr3/dist/
 dr3/captures/
 dr3/web/smoke.db
 dr3/web/dev.db
+dr3/uploads/
+dr3/web/smoke_uploads/
 dr3/web/static/dr2/liveries/
 dr3/web/static/dr2/assets_liveries.json
 dr3/web/instance/

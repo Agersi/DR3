@@ -10,12 +10,18 @@ from functools import wraps
 
 from flask import (
     Blueprint, Response, abort, current_app, flash, g, jsonify, redirect,
-    render_template, request, session, url_for,
+    render_template, request, send_file, session, url_for,
 )
 
 from . import dr2_assets as A
 
 preview_bp = Blueprint('preview', __name__)
+
+# /upload is restricted to these accounts (lowercase — login matches
+# usernames case-insensitively, so the check does too).
+UPLOAD_ALLOWED_USERS = {'agersi', 'filipe411'}
+LO_ASSET_KEY = 'lo'          # download_assets row + uploads/lo.zip on disk
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024   # keep in sync with nginx client_max_body_size
 
 
 def _now():
@@ -2528,8 +2534,120 @@ def account_delete():
 
 @preview_bp.get('/install')
 def install():
-    # Blank DR2 shell only — real LO-mod + DR3_token instructions pending.
-    return render_template('dr2_install.html')
+    # The Download button goes live once a whitelisted account has uploaded
+    # the LO zip on /upload and left it enabled.
+    from pathlib import Path
+
+    from .models import DownloadAsset
+
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
+    ready = bool(
+        asset is not None and asset.enabled
+        and (Path(current_app.config['UPLOAD_DIR']) / 'lo.zip').is_file())
+    return render_template('dr2_install.html',
+                           download_url=url_for('preview.download_lo') if ready else None)
+
+
+def _upload_gate(user):
+    """Whitelist check for the /upload page — 403 for logged-in outsiders."""
+    if user is None or user.username.lower() not in UPLOAD_ALLOWED_USERS:
+        abort(403)
+
+
+@preview_bp.route('/upload', methods=['GET'])
+@_preview_login_required
+def upload():
+    from .models import DownloadAsset
+
+    _upload_gate(g.preview_user)
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
+    return render_template('dr2_upload.html', user=g.preview_user, asset=asset)
+
+
+@preview_bp.route('/upload/file', methods=['POST'])
+@_preview_login_required
+def upload_file():
+    import os
+    import zipfile
+    from pathlib import Path
+
+    from .db import db
+    from .models import DownloadAsset, utcnow
+
+    user = g.preview_user
+    _upload_gate(user)
+    f = request.files.get('file')
+    if f is None or not f.filename:
+        flash('Choose a zip file first.', 'error')
+        return redirect(url_for('preview.upload'))
+    name = os.path.basename(f.filename)   # strip any client-side path
+    if not name.lower().endswith('.zip'):
+        flash('Only .zip files are accepted.', 'error')
+        return redirect(url_for('preview.upload'))
+
+    upload_dir = Path(current_app.config['UPLOAD_DIR'])
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    dest = upload_dir / 'lo.zip'
+    tmp = upload_dir / 'lo.zip.part'     # atomic swap — a partial upload never serves
+    f.save(tmp)
+    try:
+        if not zipfile.is_zipfile(tmp):
+            flash('That file is not a valid zip archive.', 'error')
+            return redirect(url_for('preview.upload'))
+        size = tmp.stat().st_size
+        if size > MAX_UPLOAD_BYTES:
+            flash(f'File too large (max {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).', 'error')
+            return redirect(url_for('preview.upload'))
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
+    if asset is None:
+        asset = DownloadAsset(key=LO_ASSET_KEY, enabled=True)
+        db.session.add(asset)
+    asset.filename = name
+    asset.size_bytes = size
+    asset.uploaded_by = user.username
+    asset.uploaded_at = utcnow()
+    db.session.commit()
+    flash(f'Uploaded {name} ({size:,} bytes).', 'success')
+    return redirect(url_for('preview.upload'))
+
+
+@preview_bp.route('/upload/toggle', methods=['POST'])
+@_preview_login_required
+def upload_toggle():
+    from .db import db
+    from .models import DownloadAsset
+
+    _upload_gate(g.preview_user)
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
+    if asset is None:
+        flash('Nothing uploaded yet.', 'error')
+        return redirect(url_for('preview.upload'))
+    asset.enabled = not asset.enabled
+    db.session.commit()
+    state = 'enabled' if asset.enabled else 'disabled'
+    flash(f'Download is now {state}.', 'success')
+    return redirect(url_for('preview.upload'))
+
+
+@preview_bp.get('/download/lo')
+def download_lo():
+    from pathlib import Path
+
+    from .models import DownloadAsset
+
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
+    if asset is None or not asset.enabled:
+        abort(404)
+    path = Path(current_app.config['UPLOAD_DIR']) / 'lo.zip'
+    if not path.is_file():
+        abort(404)
+    return send_file(path, as_attachment=True, mimetype='application/zip',
+                     download_name=asset.filename or 'LegacyOverhaul.zip',
+                     conditional=True)
 
 
 @preview_bp.get('/about')

@@ -1,0 +1,40 @@
+{% extends "dr2_base.html" %}
+{% block title %}Upload · DR3{% endblock %}
+{% block content %}
+<p class="dr2-breadcrumb">Upload</p>
+<div class="dr2-header">Upload</div>
+
+<p class="dr3-prose">This page manages the LegacyOverhaul zip behind the <a href="{{ url_for('preview.install') }}">install page</a>'s Download button. Upload a new build to replace the current one, or toggle whether it is downloadable.</p>
+
+<section class="dr3-card">
+  <h2 class="dr3-card__title">Current zip</h2>
+  {% if asset %}
+  <div class="dr3-note">File: {{ asset.filename }}</div>
+  <div class="dr3-note">Size: {{ (asset.size_bytes / 1048576) | round(1) }} MB</div>
+  <div class="dr3-note">Uploaded by: {{ asset.uploaded_by }} on {{ asset.uploaded_at.strftime('%Y-%m-%d %H:%M UTC') if asset.uploaded_at else '—' }}</div>
+  <div class="dr3-note">Downloadable: <strong>{{ 'yes' if asset.enabled else 'no' }}</strong></div>
+  {% else %}
+  <div class="dr3-note">Nothing uploaded yet.</div>
+  {% endif %}
+</section>
+
+<form method="post" action="{{ url_for('preview.upload_file') }}" enctype="multipart/form-data" class="dr3-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="dr3-field" for="upload-zip">
+    <span>LegacyOverhaul zip</span>
+    <input id="upload-zip" name="file" type="file" accept=".zip" required>
+  </label>
+  <div class="dr3-form__actions">
+    <button type="submit" class="dr2-btn">Upload zip</button>
+  </div>
+</form>
+
+{% if asset %}
+<form method="post" action="{{ url_for('preview.upload_toggle') }}" class="dr3-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="dr3-form__actions">
+    <button type="submit" class="dr2-btn">{{ 'Disable download' if asset.enabled else 'Enable download' }}</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

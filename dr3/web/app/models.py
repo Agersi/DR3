@@ -419,3 +419,19 @@ class GhostDecode(db.Model):
     __table_args__ = (
         db.Index('ix_ghost_decodes_lookup', 'username', 'track_model_id', 'created_at'),
     )
+
+
+class DownloadAsset(db.Model):
+    """A downloadable asset managed from the restricted /upload page — the
+    LO mod zip behind the install page's Download button. The binary itself
+    lives on disk in UPLOAD_DIR (one file per key, e.g. lo.zip); this row
+    tracks its state + metadata so any worker can serve/toggle it."""
+    __tablename__ = 'download_assets'
+
+    id: int = db.Column(db.Integer, primary_key=True)
+    key: str = db.Column(db.String(32), unique=True, nullable=False)   # 'lo'
+    enabled: bool = db.Column(db.Boolean, default=True, nullable=False)
+    filename: str | None = db.Column(db.String(255))     # name offered on download
+    size_bytes: int | None = db.Column(db.BigInteger)
+    uploaded_by: str | None = db.Column(db.String(64))
+    uploaded_at: datetime | None = db.Column(db.DateTime)

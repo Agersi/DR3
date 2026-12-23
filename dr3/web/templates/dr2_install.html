@@ -9,7 +9,11 @@
 </div>
 
 <div class="dr3-install__cta">
+  {% if download_url %}
+  <a href="{{ download_url }}" class="dr2-btn">Download</a>
+  {% else %}
   <button type="button" class="dr2-btn">Download</button>
+  {% endif %}
 </div>
 
 <div class="dr3-prose dr3-install__more">
