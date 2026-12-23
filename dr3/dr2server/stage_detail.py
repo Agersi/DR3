@@ -5,8 +5,9 @@ The game reports every finished stage twice, on two independent channels whose
 arrival order is not guaranteed:
 
 - ``RaceNetChallenges.StageComplete`` (RPC) — car, time, distance, wheel/assists
-  flags. Club stages are served locally by the dispatcher; official dailies and
-  time trials are proxied to EGO and read on the way through.
+  flags. Club stages are served locally by the dispatcher; official-challenge
+  runs arrive mirrored under /lo/<physics>/mirror/ (DLL 0.7.43+) and are read
+  on the way through.
 - ``DataMining.DataEvent`` with event name ``StageEnded`` — a 79-field snapshot
   (always proxied upstream in default mode) carrying input device, camera
   metres, tyre/surface state, weather preset, VR flag and the driver's global
@@ -55,8 +56,10 @@ STAGE_ENDED_FIELDS: Tuple[str, ...] = (
     # (the web ignores it; stage_runs has no column for it)
     "g_session_id",
     # not a snapshot field: the run's physics model, stamped by the /lo/ feed
-    # onto this half before feeding (mirror runs never get an RPC half to carry
-    # it — see lo_api.lo_egonet). Absent on the local-server path.
+    # onto this half before feeding (see lo_api.lo_egonet). The mirrored
+    # StageComplete also carries it, but the stamp guarantees it even when only
+    # the snapshot half arrives (TTs, DNF close-outs). Absent on the
+    # local-server path.
     "physics",
 )
 

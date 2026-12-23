@@ -215,10 +215,11 @@ def lo_egonet(rest: str):
     if method == "DataMining.DataEvent":
         # The DLL forwards club-stage StageEnded snapshots here — feed the
         # buffer's snapshot half; its RPC half arrives with the challenge's
-        # StageComplete. Mirror runs never get an RPC half (the game's real
-        # StageComplete goes to CM, not us), so stamp the run's physics model
-        # onto the snapshot itself — without it a snapshot-only flush would
-        # file its best-time follow-up under 'orig' no matter the mode driven.
+        # StageComplete (mirror runs forward their real game StageComplete too,
+        # DLL 0.7.43+). Stamp the run's physics model onto the snapshot itself
+        # as well — it is the only guaranteed carrier, so a snapshot-only flush
+        # can never file its best-time follow-up under 'orig' no matter the
+        # mode driven.
         if physics is not None:
             _stats = payload.get("Statistics")
             _data = _stats.get("Data") if isinstance(_stats, dict) else None

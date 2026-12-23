@@ -52,6 +52,26 @@ def main() -> int:
         if not cond:
             failures.append(name)
 
+    import struct as _struct
+    import zlib as _zlib
+
+    def _make_ghost_b64(sectors_ms, total_ms, penalty_ms=0):
+        """Build a minimal valid GHST v7 blob (meta TLV only, no samples)."""
+        # TLV: tag 0x03 (sector_times), tag 0x04 (total), tag 0x10 (penalty)
+        sector_bytes = _struct.pack('<%dI' % len(sectors_ms), *sectors_ms)
+        tlv = b''
+        tlv += bytes([0x03, len(sector_bytes)]) + sector_bytes
+        tlv += bytes([0x04, 4]) + _struct.pack('<I', total_ms)
+        if penalty_ms:
+            tlv += bytes([0x10, 4]) + _struct.pack('<I', penalty_ms)
+        meta_size = len(tlv)
+        # GHST: magic(4) + u32 body_size(4) + version(1) + track_mask varint(1=0) + meta_size(2) + tlv
+        body = bytes([7]) + bytes([0]) + _struct.pack('<H', meta_size) + tlv
+        ghst = b'GHST' + _struct.pack('<I', len(body)) + body
+        # Wrapper: u64 LE size + zlib compressed
+        comp = _zlib.compress(ghst)
+        return base64.b64encode(_struct.pack('<Q', len(ghst)) + comp).decode()
+
     # 0. fixture club for the signup auto-join check
     with app.app_context():
         owner = create_user('autojoinowner', 'autojoinowner@example.com', 'password123',
@@ -695,6 +715,244 @@ def main() -> int:
           f'status={r.status_code} calls={_lo_calls}')
     _lo_disp.dispatch = _lo_real_dispatch
 
+    # ── LO mirror end-to-end (DLL 0.7.43): official CM runs mirrored to /lo/ ──
+    # The DLL mirrors official-challenge traffic byte-for-byte under
+    # /lo/<physics>/mirror/<dll version>/<game path>: the PostTime (with ghost),
+    # the StageEnded snapshot AND the real StageComplete RPC all arrive here —
+    # unlike club stages, whose StageComplete is answered upstream. A dedicated
+    # user keeps every global count pin intact; the dispatcher's REST loopback
+    # is spied (unreachable under the test client) and its payloads are posted
+    # to the real endpoints manually, so the full chain /lo/ → dispatcher →
+    # api_client payload → web endpoint runs for real. Track 673 + user
+    # 'mirpilot' are fixture-only here.
+    from dr2server.api_client import UpstreamClient as _UpstreamClient
+    with app.app_context():
+        from app.auth import issue_game_token
+        um = create_user('mirpilot', 'mirror@example.com', 'password123',
+                         email_verified=True)
+        tokm = issue_game_token(um).token
+        db.session.commit()
+    mh = {'Authorization': f'Bearer {tokm}'}
+    lo_mh = {'X-EgoNet-SessionID': tokm}
+
+    _tt_payloads: list = []
+    _sd_records: list = []
+    _real_submit_tt = _UpstreamClient.submit_time_trial
+    _real_record_sd = _UpstreamClient.record_stage_detail
+
+    def _spy_submit_tt(self, vehicle_class_id, track_model_id, conditions_id,
+                       category, vehicle_id, livery_id, stage_time_ms,
+                       nationality_id, using_wheel, using_assists,
+                       ghost_data_b64, splits=None, physics=None):
+        # Capture the exact payload api_client would POST (it builds it from
+        # these args) and let the request path continue as if accepted.
+        payload = {
+            'vehicle_class_id': vehicle_class_id,
+            'track_model_id': track_model_id,
+            'conditions_id': conditions_id,
+            'category': category,
+            'vehicle_id': vehicle_id,
+            'livery_id': livery_id,
+            'stage_time_ms': stage_time_ms,
+            'nationality_id': nationality_id,
+            'using_wheel': using_wheel,
+            'using_assists': using_assists,
+            'ghost_data_b64': ghost_data_b64,
+        }
+        if splits is not None:
+            payload['splits'] = splits
+        if physics is not None:
+            payload['physics'] = physics
+        _tt_payloads.append(payload)
+        return True
+
+    def _spy_record_sd(self, detail):
+        # The real client posts the merged record from a daemon thread; capture
+        # it instead and post it manually below (the test client is
+        # single-threaded).
+        _sd_records.append(detail)
+        return True
+
+    _UpstreamClient.submit_time_trial = _spy_submit_tt
+    _UpstreamClient.record_stage_detail = _spy_record_sd
+    try:
+        # (a) Mirrored PostTime: the ghost rides along and the car's class comes
+        # from the catalog (VehicleClassId is not in the payload). The loopback
+        # POST files a compound=0 placeholder best for the run's physics model.
+        _m_ghost1 = base64.b64decode(_make_ghost_b64([15000, 30250], 45250))
+        r = client.post('/lo/rev/mirror/0.7.43/x',
+                        headers={**lo_mh, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
+                        data=encode_stream({
+                            'VehicleId': 385, 'LiveryId': 0, 'TrackModelId': 673,
+                            'NationalityId': 0, 'ConditionsId': 1, 'Category': 0,
+                            'UsingWheel': False, 'UsingAssists': True,
+                            'StageTime': 45.25, 'GhostData': _m_ghost1,
+                        }))
+        check('lo mirror e2e: PostTime ACKed + loopback payload built (vclass from catalog, physics rev)',
+              r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+              and len(_tt_payloads) == 1
+              and _tt_payloads[0]['vehicle_class_id'] == 101
+              and _tt_payloads[0]['track_model_id'] == 673
+              and _tt_payloads[0]['stage_time_ms'] == 45250
+              and _tt_payloads[0]['physics'] == 'rev'
+              and _tt_payloads[0]['ghost_data_b64'] == base64.b64encode(_m_ghost1).decode()
+              and 'splits' not in _tt_payloads[0],
+              f'status={r.status_code} result={r.headers.get("X-EgoNet-Result")} payloads={_tt_payloads}')
+        r = client.post('/api/game/time-trial-submit', headers=mh, json=_tt_payloads[0])
+        with app.app_context():
+            from app.models import TimeTrialEntry as _BestM
+            _mb = db.session.query(_BestM).filter_by(
+                username='mirpilot', vehicle_id=385, track='673',
+                conditions='1').all()
+            _mb_rows = [(x.tyre_compound, x.physics, x.stage_time_ms) for x in _mb]
+            _mb_sj = json.loads(_mb[0].splits_json) if _mb and _mb[0].splits_json else None
+        check('lo mirror e2e: PostTime files a compound=0 placeholder best (ghost splits, rev)',
+              r.status_code == 200 and (r.get_json() or {}).get('ok') is True
+              and len(_mb) == 1 and _mb_rows == [(0, 'rev', 45250)]
+              and _mb_sj == [15.0, 30.25],
+              f'status={r.status_code} rows={_mb_rows} splits={_mb_sj}')
+
+        # (b) Mirrored StageEnded snapshot: the CM challenge id keys the buffer
+        # (challenge_type=1 is not a TT), and lo_api stamps the run's physics
+        # onto the half before feeding.
+        r = client.post('/lo/rev/mirror/0.7.43/x',
+                        headers={**lo_mh, 'X-EgoNet-Function': 'DataMining.DataEvent'},
+                        data=encode_stream({
+                            'Statistics': {'Data': {
+                                'event': 'StageEnded',
+                                'keys': ['challenge_id', 'event_index', 'stage_index',
+                                         'challenge_type', 'track_model_id',
+                                         'vehicle_id', 'vehicle_class_id',
+                                         'stage_conditions_id', 'location_id',
+                                         'tyre_compound_id', 'player_finished'],
+                                'values': [UInt32(500123), UInt32(0), UInt32(0),
+                                           UInt32(1), UInt32(673), UInt32(385),
+                                           UInt32(101), UInt32(1), UInt32(48),
+                                           UInt32(2), True],
+                            }},
+                        }))
+        with _cache_lock:
+            _lo_entry_m = _dispatcher_cache.get(tokm)
+        _lo_disp_m = _lo_entry_m[0] if _lo_entry_m else None
+        _pend_m = _lo_disp_m.stage_detail._pending if _lo_disp_m else {}
+        _m_half = _pend_m.get((500123, 0, 0), {}).get('datamining', {})
+        check('lo mirror e2e: StageEnded ACKed + snapshot half buffered under the CM id (physics stamped)',
+              r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+              and _m_half.get('challenge_type') == 1
+              and _m_half.get('track_model_id') == 673
+              and _m_half.get('tyre_compound_id') == 2
+              and _m_half.get('player_finished') in (True, 1)
+              and _m_half.get('physics') == 'rev',
+              f'status={r.status_code} half={_m_half}')
+
+        # (c) Mirrored StageComplete: the game's own RPC, forwarded — not a club
+        # close-out. Merges with the snapshot under the same key and emits the
+        # combined record; event_id stays absent (unknown CM id → no misrouting)
+        # and the RPC ints win over the snapshot's.
+        r = client.post('/lo/rev/mirror/0.7.43/x',
+                        headers={**lo_mh, 'X-EgoNet-Function': 'RaceNetChallenges.StageComplete'},
+                        data=encode_stream({
+                            'ChallengeId': UInt32(500123), 'VehicleId': UInt32(385),
+                            'LiveryId': 0, 'StageIndex': 0, 'EventIndex': 0,
+                            'NationalityId': 0, 'StageTime': 45.25,
+                            'MetersDriven': 19476, 'DistanceDriven': 19476,
+                            'UsingWheel': False, 'UsingAssists': True,
+                            'RaceStatus': UInt32(0), 'RecovToService': False,
+                            'CompDamage': {'Bodywork': 850, 'Brakes': 420,
+                                           'WheelsWear': 1048576},
+                        }))
+        time.sleep(0.3)
+        _m_rec = _sd_records[0] if _sd_records else {}
+        _m_dmg = _m_rec.get('comp_damage') or {}
+        check('lo mirror e2e: StageComplete merges + emits (no event_id, RPC ints win, damage kept)',
+              r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+              and len(_sd_records) == 1
+              and _m_rec.get('physics') == 'rev'
+              and 'event_id' not in _m_rec
+              and _m_rec.get('stage_time_ms') == 45250
+              and isinstance(_m_rec.get('vehicle_id'), int)
+              and _m_rec.get('vehicle_id') == 385
+              and _m_rec.get('challenge_type') == 1
+              and _m_rec.get('track_model_id') == 673
+              and _m_rec.get('location_id') == 48
+              and _m_rec.get('tyre_compound_id') == 2
+              and _m_dmg.get('bodywork') == 850
+              and _m_dmg.get('brakes') == 420
+              and _m_dmg.get('wheels_wear') == 1048576,
+              f'status={r.status_code} records={_sd_records}')
+
+        # (d) The merged record posts to /api/game/stage-detail exactly as the
+        # real client would (None values dropped): an official stage-run with
+        # no event id, ghost-cache splits, and a best row resolved from the
+        # placeholder to the snapshot's compound.
+        r = client.post('/api/game/stage-detail', headers=mh,
+                        json={k: v for k, v in _m_rec.items() if v is not None})
+        with app.app_context():
+            from app.models import StageRun as _RunM
+            _mr = db.session.query(_RunM).filter_by(
+                username='mirpilot', challenge_id=500123,
+                event_index=0, stage_index=0).all()
+            _mr_f = [(_r.source_type, _r.event_id, _r.time_ms, _r.tyre_compound,
+                      _r.track_model_id, _r.distance_m) for _r in _mr]
+            _mr_sj = json.loads(_mr[0].splits_json) if _mr and _mr[0].splits_json else None
+            _mr_dj = (json.loads(_mr[0].comp_damage_json)
+                      if _mr and _mr[0].comp_damage_json else {})
+            _mb2 = db.session.query(_BestM).filter_by(
+                username='mirpilot', vehicle_id=385, track='673', conditions='1').all()
+            _mb2_rows = [(x.tyre_compound, x.stage_time_ms, x.run_id) for x in _mb2]
+        check('lo mirror e2e: merged record stores an official stage-run (no event id, ghost splits)',
+              r.status_code == 200 and (r.get_json() or {}).get('ok') is True
+              and len(_mr) == 1
+              and _mr_f == [('official', None, 45250, 2, 673, 19476)]
+              and _mr_sj == [15.0, 30.25]
+              and _mr_dj.get('bodywork') == 850,
+              f'status={r.status_code} run={_mr_f} splits={_mr_sj}')
+        check('lo mirror e2e: best row resolved from placeholder to compound=2 (single row)',
+              len(_mb2) == 1 and _mb2_rows[0][0] == 2 and _mb2_rows[0][1] == 45250
+              and _mb2_rows[0][2] is not None,
+              f'rows={_mb2_rows}')
+
+        # (e) A faster mirror PostTime for the same run slot replaces the best
+        # in place (strictly-faster rule within tolerance) — no second row.
+        _m_ghost2 = base64.b64decode(_make_ghost_b64([14000, 30750], 44750))
+        r = client.post('/lo/rev/mirror/0.7.43/x',
+                        headers={**lo_mh, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
+                        data=encode_stream({
+                            'VehicleId': 385, 'LiveryId': 0, 'TrackModelId': 673,
+                            'NationalityId': 0, 'ConditionsId': 1, 'Category': 0,
+                            'UsingWheel': False, 'UsingAssists': True,
+                            'StageTime': 44.75, 'GhostData': _m_ghost2,
+                        }))
+        check('lo mirror e2e: faster PostTime ACKed + loopback payload built',
+              r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+              and len(_tt_payloads) == 2
+              and _tt_payloads[1]['stage_time_ms'] == 44750,
+              f'status={r.status_code} payload_count={len(_tt_payloads)}')
+        r = client.post('/api/game/time-trial-submit', headers=mh, json=_tt_payloads[1])
+        with app.app_context():
+            _mb3 = db.session.query(_BestM).filter_by(
+                username='mirpilot', vehicle_id=385, track='673', conditions='1').all()
+            _mb3_rows = [(x.tyre_compound, x.stage_time_ms) for x in _mb3]
+            _mb3_sj = json.loads(_mb3[0].splits_json) if _mb3 and _mb3[0].splits_json else None
+        check('lo mirror e2e: faster PostTime replaces the best in place (single row)',
+              r.status_code == 200 and len(_mb3) == 1
+              and _mb3_rows == [(2, 44750)] and _mb3_sj == [14.0, 30.75],
+              f'status={r.status_code} rows={_mb3_rows} splits={_mb3_sj}')
+
+        # (f) The run surfaces in the recent-times feed as an Official entry.
+        r = client.get('/api/home/recent-times?limit=100')
+        _rt = (r.get_json() or {}).get('rows') or []
+        _m_rt = [row for row in _rt
+                 if row.get('driver') == 'mirpilot'
+                 and row.get('event_label') == 'Official']
+        check('lo mirror e2e: run listed in recent-times as Official',
+              r.status_code == 200 and len(_m_rt) == 1
+              and _m_rt[0].get('car'),
+              f'status={r.status_code} rows={len(_rt)}')
+    finally:
+        _UpstreamClient.submit_time_trial = _real_submit_tt
+        _UpstreamClient.record_stage_detail = _real_record_sd
+
     # TT board id -> 4-tuple map: GetLeaderboardId and GetLeaderboardEntries
     # can land in different gunicorn workers (the per-token dispatcher cache is
     # per-process) and the 14M-band ids are non-reversible hashes — the web's
@@ -1254,27 +1512,8 @@ def main() -> int:
           _u_comps == [0, 6], f'comps={_u_comps}')
 
     # ── Ghost decode at ingest (G1/G4/G5/G6/G7/G8) ─────────────
-    import struct as _struct
-    import zlib as _zlib
     from app.ghost import decode_meta as _decode_meta
     from app.models import GhostDecode as _GD
-
-    def _make_ghost_b64(sectors_ms, total_ms, penalty_ms=0):
-        """Build a minimal valid GHST v7 blob (meta TLV only, no samples)."""
-        # TLV: tag 0x03 (sector_times), tag 0x04 (total), tag 0x10 (penalty)
-        sector_bytes = _struct.pack('<%dI' % len(sectors_ms), *sectors_ms)
-        tlv = b''
-        tlv += bytes([0x03, len(sector_bytes)]) + sector_bytes
-        tlv += bytes([0x04, 4]) + _struct.pack('<I', total_ms)
-        if penalty_ms:
-            tlv += bytes([0x10, 4]) + _struct.pack('<I', penalty_ms)
-        meta_size = len(tlv)
-        # GHST: magic(4) + u32 body_size(4) + version(1) + track_mask varint(1=0) + meta_size(2) + tlv
-        body = bytes([7]) + bytes([0]) + _struct.pack('<H', meta_size) + tlv
-        ghst = b'GHST' + _struct.pack('<I', len(body)) + body
-        # Wrapper: u64 LE size + zlib compressed
-        comp = _zlib.compress(ghst)
-        return base64.b64encode(_struct.pack('<Q', len(ghst)) + comp).decode()
 
     # decode_meta round-trip
     _gb = _make_ghost_b64([10000, 20000], 30000, penalty_ms=5000)
