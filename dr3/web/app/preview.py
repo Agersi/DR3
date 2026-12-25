@@ -21,7 +21,7 @@ preview_bp = Blueprint('preview', __name__)
 # usernames case-insensitively, so the check does too).
 UPLOAD_ALLOWED_USERS = {'agersi', 'filipe411'}
 LO_ASSET_KEY = 'lo'          # download_assets row + uploads/lo.zip on disk
-MAX_UPLOAD_BYTES = 512 * 1024 * 1024   # keep in sync with nginx client_max_body_size
+MAX_UPLOAD_BYTES = 5 * 1024 ** 3   # keep in sync with nginx client_max_body_size (5G on /rally/)
 
 
 def _now():
@@ -2596,7 +2596,7 @@ def upload_file():
             return redirect(url_for('preview.upload'))
         size = tmp.stat().st_size
         if size > MAX_UPLOAD_BYTES:
-            flash(f'File too large (max {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).', 'error')
+            flash(f'File too large (max {MAX_UPLOAD_BYTES // (1024 ** 3)} GB).', 'error')
             return redirect(url_for('preview.upload'))
         os.replace(tmp, dest)
     finally:
