@@ -2,8 +2,10 @@
 
 Maps every cars.json entry to its catalog Vehicle id (dr2server.game_data)
 using per-class optimal name matching, then cross-checks both directions:
-vehicles missing from cars.json, duplicate image paths, image files on disk
-that no entry references, and entries whose image file does not exist on disk.
+vehicles missing from cars.json (no spec rows on their pages), and DR2 art
+coverage — every catalog vehicle must have a staged card in
+static/dr2/assets_manifest.json with the PNG present on disk (the legacy
+cars.json `image` fields were removed; all vehicle art is DR2-staged).
 
 Usage:  python tools/verify_cars_json.py [path/to/cars.json]
 """
@@ -14,7 +16,6 @@ import os
 import re
 import sys
 import unicodedata
-from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "dr3"))
@@ -45,7 +46,6 @@ def entry_score(entry, vid):
 def main():
     cars_json = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         ROOT, "dr3", "web", "static", "cars", "cars.json")
-    base_dir = os.path.dirname(os.path.abspath(cars_json))
 
     with open(cars_json, encoding="utf-8") as f:
         entries = json.load(f)
@@ -108,42 +108,46 @@ def main():
                 f"line {i + 1}: {how} match for '{e.get('brand', '')} "
                 f"{e.get('model', '')}' -> {_VEHICLE_META[vid]['display_name']} "
                 f"({vid}) [score {score:.2f}]")
-        mapping.append((int(vid), e.get("image", ""), e.get("class", ""),
+            mapping.append((int(vid), e.get("class", ""),
                         f"{e.get('brand', '')} {e.get('model', '')}"))
-
-    img_counter = Counter(e.get("image", "") for e in entries)
-    for img, n in img_counter.items():
-        if n > 1:
-            problems.append(f"duplicate image path x{n}: {img}")
 
     used_vids = {vid for vid in assignment.values()}
     for vid in Vehicle:
         if vid not in used_vids:
             problems.append(
-                f"vehicle NOT in cars.json: {vid} {_VEHICLE_META[vid]['display_name']}")
+                f"vehicle NOT in cars.json (no spec rows): {vid} {_VEHICLE_META[vid]['display_name']}")
 
-    disk_imgs = set()
-    for dirpath, _dirnames, filenames in os.walk(base_dir):
-        for fn in filenames:
-            if fn.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
-                rel = os.path.relpath(os.path.join(dirpath, fn), base_dir)
-                disk_imgs.add(rel.replace("\\", "/"))
-    referenced = {e.get("image", "") for e in entries}
-    for img in sorted(disk_imgs - referenced):
-        problems.append(f"image on disk not referenced by cars.json: {img}")
-    for img in sorted(referenced - disk_imgs):
-        problems.append(f"cars.json image MISSING on disk: {img}")
+    # DR2 art coverage: every catalog vehicle needs a staged card whose PNG
+    # exists under static/dr2/ (the web app's only source of car images).
+    manifest_path = os.path.join(ROOT, "dr3", "web", "static", "dr2",
+                                 "assets_manifest.json")
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            dr2_cars = json.load(f).get("cars", {})
+    except (OSError, ValueError):
+        dr2_cars = {}
+        problems.append(f"could not read DR2 manifest: {manifest_path}")
+    for vid in Vehicle:
+        e = dr2_cars.get(str(vid))
+        if not e or not e.get("file"):
+            problems.append(
+                f"no staged DR2 card: {vid} {_VEHICLE_META[vid]['display_name']}")
+            continue
+        fpath = os.path.join(ROOT, "dr3", "web", "static", "dr2", e["file"])
+        if not os.path.isfile(fpath):
+            problems.append(
+                f"staged DR2 card missing on disk: {vid} -> {e['file']}")
 
-    order = sorted(mapping, key=lambda m: (m[2], m[0]))
+    order = sorted(mapping, key=lambda m: (m[1], m[0]))
     cur = None
-    for vid, img, cls, name in order:
+    for vid, cls, name in order:
         if cls != cur:
             print(f"\n== {cls} ==")
             cur = cls
-        print(f"  {vid:>4}  {img:<38} {name}")
+        print(f"  {vid:>4}  {name}")
 
     print(f"\nentries: {len(entries)}  vehicles in catalog: {len(list(Vehicle))}  "
-          f"mapped: {len(mapping)}")
+          f"mapped: {len(mapping)}  DR2 cards staged: {len(dr2_cars)}")
     if notes:
         print("\nNOTES (non-exact name matches, review):")
         for n in notes:
@@ -153,7 +157,7 @@ def main():
         for p in problems:
             print("  -", p)
     else:
-        print("\nOK: one-to-one mapping, no orphan images, no missing vehicles")
+        print("\nOK: one-to-one mapping, full DR2 art coverage, no missing vehicles")
 
 
 if __name__ == "__main__":

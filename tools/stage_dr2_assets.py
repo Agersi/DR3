@@ -32,11 +32,19 @@ dr2server/game_data.py): Vehicle id, VehicleClass id, Location id. When
 game_data is importable the tool cross-checks every staged id against it and
 reports mismatches (informational — staging still proceeds).
 
+The car-card category also accepts one or more EXTRA zips with the same
+format (cards_index.csv + nested PNGs) via --extra-car-zip — e.g. a later
+LO release that adds new vehicles without changing the existing cards. The
+rows are merged, so a `--only cars` / `--only liveries` run rebuilds those
+manifest sections from ALL zips at once (existing + extra).
+
 Usage (from project root):
     python tools/stage_dr2_assets.py --dry-run           # report only
     python tools/stage_dr2_assets.py                      # stage + write manifest
     python tools/stage_dr2_assets.py --only cars          # one category
     python tools/stage_dr2_assets.py --src <dir>          # override zip dir
+    python tools/stage_dr2_assets.py --only cars,liveries \\
+        --extra-car-zip 'LOCAL ONLY/.../legacy_overhaul_car_cards_dirt4_v1.zip'
 """
 from __future__ import annotations
 
@@ -102,7 +110,9 @@ class Zip:
 # Selection (each chosen item carries its source zip + file column)
 # ---------------------------------------------------------------------------
 
-def select_cars(rows: list[dict], z: Zip) -> dict[str, dict]:
+def select_cars(rows: list[dict]) -> dict[str, dict]:
+    """One default livery card per vehicle. Rows may come from several zips;
+    each row carries its source zip in ``_src`` (set by main)."""
     by_vehicle: dict[str, list[dict]] = {}
     for r in rows:
         vid = (r.get('vehicle_id') or '').strip()
@@ -114,7 +124,7 @@ def select_cars(rows: list[dict], z: Zip) -> dict[str, dict]:
     for vid, rs in by_vehicle.items():
         default = next((r for r in rs if (r.get('card_id') or '').strip().endswith('_00')), None)
         r = default or rs[0]
-        out[vid] = {'row': r, 'src': z, 'dest': f"{(r.get('card_id') or '').strip()}.png"}
+        out[vid] = {'row': r, 'src': r['_src'], 'dest': f"{(r.get('card_id') or '').strip()}.png"}
     return out
 
 
@@ -307,7 +317,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--src', type=Path, default=DEFAULT_SRC, help='directory holding the four LO zips')
     ap.add_argument('--out', type=Path, default=WEB_STATIC_DR2, help='static/dr2 output dir')
-    ap.add_argument('--only', choices=['cars', 'classes', 'locations', 'liveries'], help='stage a single category')
+    ap.add_argument('--only', default=None,
+                    help='stage a single category or comma-separated list '
+                         '(cars,classes,locations,liveries)')
+    ap.add_argument('--extra-car-zip', action='append', default=[], type=Path, metavar='ZIP',
+                    help='additional car-card zip (same format as the main one); repeatable. '
+                         'Its rows merge into the cars + liveries selection.')
     ap.add_argument('--dry-run', action='store_true', help='report selections + sizes, write nothing')
     args = ap.parse_args()
 
@@ -317,7 +332,14 @@ def main() -> int:
 
     gd = None if args.dry_run else _load_game_data()
 
-    jobs = [c for c in ('cars', 'classes', 'locations', 'liveries') if args.only in (None, c)]
+    only = None
+    if args.only:
+        only = {c.strip() for c in args.only.split(',') if c.strip()}
+        bad = only - {'cars', 'classes', 'locations', 'liveries'}
+        if bad:
+            print(f'error: unknown --only categories: {", ".join(sorted(bad))}')
+            return 2
+    jobs = [c for c in ('cars', 'classes', 'locations', 'liveries') if only is None or c in only]
 
     cars: dict[str, dict] = {}
     classes: dict[str, dict] = {}
@@ -326,19 +348,33 @@ def main() -> int:
     # staged: list of (category, out-relative dest, src_zip, csv_file_col)
     staged: list[tuple[str, str, Zip, str]] = []
 
+    car_zips: list[Zip] = []
     if 'cars' in jobs or 'liveries' in jobs:
         zname, csuffix = CAR_ZIP
         z = Zip(args.src / zname, csuffix)
+        car_zips.append(z)
         rows = z.read_csv()
+        for r in rows:
+            r['_src'] = z
+        print(f'car cards: {len(rows)} rows in {zname}')
+        for extra in args.extra_car_zip:
+            ze = Zip(extra, csuffix)
+            car_zips.append(ze)
+            erows = ze.read_csv()
+            for r in erows:
+                r['_src'] = ze
+            rows.extend(erows)
+            print(f'car cards: +{len(erows)} rows in {extra.name}')
     else:
         zname, rows = None, []
 
     if 'cars' in jobs:
-        cars = select_cars(rows, z)
+        cars = select_cars(rows)
         for vid in sorted(cars):
             v = cars[vid]
-            staged.append(('cars', f"cars/{v['dest']}", z, v['row']['file'].strip()))
-        print(f'cars: {len(cars)} default livery cards (from {len(rows)} rows in {zname})')
+            staged.append(('cars', f"cars/{v['dest']}", v['src'], v['row']['file'].strip()))
+        print(f'cars: {len(cars)} default livery cards (from {len(rows)} rows in '
+              f'{len(car_zips)} zip{"s" if len(car_zips) != 1 else ""})')
 
     if 'liveries' in jobs:
         liveries = select_liveries(rows)
@@ -347,8 +383,9 @@ def main() -> int:
             for key, rs in sets.items():
                 for r in rs:
                     fcol = (r.get('file') or '').strip()
-                    staged.append(('liveries', f"liveries/{(r.get('set') or '').strip()}/{(r.get('card_id') or '').strip()}.png", z, fcol))
-        print(f'liveries: {n_cards} cards for {len(liveries)} vehicles (from {len(rows)} rows in {zname})')
+                    staged.append(('liveries', f"liveries/{(r.get('set') or '').strip()}/{(r.get('card_id') or '').strip()}.png", r['_src'], fcol))
+        print(f'liveries: {n_cards} cards for {len(liveries)} vehicles (from {len(rows)} rows in '
+              f'{len(car_zips)} zip{"s" if len(car_zips) != 1 else ""})')
 
     if 'classes' in jobs:
         merged: dict[str, dict] = {}

@@ -15,7 +15,7 @@
     {% for label, cars in groups %}
     <optgroup label="{{ label }}">
       {% for vid, name in cars %}
-      <option value="{{ vid }}"{% if vid == selected %} selected{% endif %}>{{ name }}</option>
+      <option value="{{ vid }}"{% if vid|string == selected %} selected{% endif %}>{{ name }}</option>
       {% endfor %}
     </optgroup>
     {% endfor %}

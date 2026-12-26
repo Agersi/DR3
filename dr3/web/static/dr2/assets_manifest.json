@@ -677,7 +677,7 @@
     "625": {
       "file": "cars/lg_tac_00.png",
       "livery_id": "4023",
-      "class_id": "110",
+      "class_id": "109",
       "vehicle_code": "tac",
       "name": "Toyota Tacoma"
     },
@@ -785,6 +785,34 @@
       "class_id": "96",
       "vehicle_code": "e9r",
       "name": "Mitsubishi Lancer Evolution IX"
+    },
+    "741": {
+      "file": "cars/lg_i25_00.png",
+      "livery_id": "5101",
+      "class_id": "93",
+      "vehicle_code": "i25",
+      "name": "Hyundai i20 R5"
+    },
+    "742": {
+      "file": "cars/lg_dsx_00.png",
+      "livery_id": "5103",
+      "class_id": "78",
+      "vehicle_code": "dsx",
+      "name": "DS 3"
+    },
+    "743": {
+      "file": "cars/lg_qin_00.png",
+      "livery_id": "5107",
+      "class_id": "96",
+      "vehicle_code": "qin",
+      "name": "BYD Qin"
+    },
+    "744": {
+      "file": "cars/lg_tan_00.png",
+      "livery_id": "5108",
+      "class_id": "96",
+      "vehicle_code": "tan",
+      "name": "BYD Tan"
     }
   },
   "classes": {

@@ -2970,8 +2970,8 @@ def main() -> int:
           and 'id="car-select"' in html
           and 'Leaderboards' in html and 'Tunes' in html and 'Liveries' in html,
           f'status={r.status_code}')
-    check('car page header: cars.json specs + image + terminal % (4 DNF of 9 runs)',
-          '<img class="car-img" src="/static/cars/RGT/911_rgt_rally_spec.png" alt="Porsche 911 RGT Rally Spec">' in html
+    check('car page header: cars.json specs + terminal % (4 DNF of 9 runs), no legacy image',
+          'class="car-img"' not in html   # cars.json image fields removed — DR2-staged art only
           and '<div class="car-stat"><dt>Power</dt><dd>425 hp</dd></div>' in html
           and '<div class="car-stat"><dt>Weight</dt><dd>1,250 kg</dd></div>' in html
           and '<div class="car-stat"><dt>Engine</dt><dd>3,797 cc · 6 cyl</dd></div>' in html
@@ -3041,15 +3041,28 @@ def main() -> int:
     for _vid in (469, 514, 567, 587, 566, 581, 502, 580):
         _img[_vid] = ((client.get(f'/old/api/vehicles/data?vehicle={_vid}')
                        .get_json() or {}).get('image_url') or '')
+    # Matching fingerprint = the cars.json entry itself (brand/model/class):
+    # image_url no longer carries one (the legacy image fields were removed —
+    # vehicle art comes from the DR2 manifest). Duplicate model names across
+    # classes must still resolve to their own class's entry.
+    from app.cars_data import CARS as _CARS
+
+    def _match(vid):
+        e = _CARS.get(vid) or {}
+        return (e.get('brand'), e.get('model'), e.get('class'))
+
     check('car matching: per-class optimal (near-names + duplicate names across classes)',
-          _img[469] == '/static/cars/H2_RWD/renault_a110_1600_s.png'      # "Alpine Renault A110..." superset name
-          and _img[514] == '/static/cars/Super1600/clio_r.s._s1600.png'   # catalog adds "Sport"
-          and _img[587] == '/static/cars/Supercars_2019/ford_fiesta_rallycross_mk8.png'  # "Fiesta RX (Mk8)" fuzzy
-          and _img[567] == '/static/cars/Supercars/fiesta_rallycross_mk8.png'
-          and _img[581] == '/static/cars/Supercars_2019/s1_eks_rx_quattro.png'  # duplicate name -> own class
-          and _img[566] == '/static/cars/Supercars/s1_eks_rx_quattro.png'
-          and _img[580] == '/static/cars/Supercars_2019/208_wrx.png'
-          and _img[502] == '/static/cars/Supercars/208_wrx.png', str(_img))
+          _match(469) == ('Alpine', 'Renault A110 1600 S', 'H2 RWD')      # superset name
+          and _match(514) == ('Renault', 'Clio R.S. S1600', 'RX Super 1600')  # catalog adds "Sport"
+          and _match(587) == ('Ford', 'Fiesta Rallycross MK8', 'RX Supercars 2019')  # "Fiesta RX (Mk8)" fuzzy
+          and _match(567) == ('Ford', 'Fiesta Rallycross MK8', 'RX Supercars')
+          and _match(581) == ('Audi', 'S1 EKS RX Quattro', 'RX Supercars 2019')  # duplicate name -> own class
+          and _match(566) == ('Audi', 'S1 EKS RX Quattro', 'RX Supercars')
+          and _match(580) == ('Peugeot', '208 WRX', 'RX Supercars 2019')
+          and _match(502) == ('Peugeot', '208 WRX', 'RX Supercars'),
+          str({v: _match(v) for v in (469, 514, 567, 587, 566, 581, 502, 580)}))
+    check('car page: legacy image_url is empty for every matched car (DR2-staged art only)',
+          all(v == '' for v in _img.values()), str(_img))
     r = client.get('/old/api/vehicles/data?vehicle=999999')
     check('cars data API 404 for unknown car id', r.status_code == 404,
           f'status={r.status_code}')
@@ -5935,6 +5948,17 @@ def main() -> int:
             _liv_ok = False
     check('DR2: /vehicles livery payload is valid JSON (empty or stock+lo)',
           'No vehicles are staged yet.' in _pv_html or _liv_ok, '')
+    # New LO vehicle (Hyundai i20 R5, id 741 — DiRT 4 car pack): catalog name +
+    # class from game_data, DR2-staged card as the header image. No cars.json
+    # entry yet, so no spec rows beyond Car Class.
+    _pv_new = client.get('/vehicles?vehicle=741')
+    _pv_new_html = _pv_new.get_data(as_text=True)
+    check('DR2: /vehicles renders a new LO vehicle (741) with its staged DR2 card',
+          _pv_new.status_code == 200
+          and '<option value="741" selected' in _pv_new_html
+          and 'Hyundai i20 R5' in _pv_new_html
+          and 'R5' in _pv_new_html
+          and '/static/dr2/cars/lg_i25_00.png' in _pv_new_html, f'status={_pv_new.status_code}')
 
     # ---- DR2: authenticated account page ----
     client.post('/logout')
