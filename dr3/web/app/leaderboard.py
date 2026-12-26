@@ -45,7 +45,8 @@ TYRE_FILES: dict[int, str] = {
     11: '11_wet_rx', 13: '13_dry_rx',
 }
 
-SOURCE_LABELS = {'club': 'Club', 'official': 'Official', 'timetrial': 'Time Trial'}
+SOURCE_LABELS = {'club': 'Club', 'official': 'Official', 'timetrial': 'Time Trial',
+                 'lobby': 'Lobby'}
 
 CAMERA_POSITIONS = ['bonnet', 'bumper', 'chase_close', 'chase_far', 'dash', 'head']
 INPUT_METHODS = ['keyboard', 'wheel', 'controller']

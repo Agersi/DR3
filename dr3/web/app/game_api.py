@@ -1265,11 +1265,15 @@ def api_game_stage_detail():
 
     # Source type from the snapshot's challenge_type (-1 TT / 1 official / 2 club).
     # A half-merged record without the snapshot lacks it, but a present event_id
-    # is decisive — only club runs carry one.
+    # is decisive — only club runs carry one. /lo/ runs arrive stamped with
+    # their route; 'lobby' results are custom-lobby races (their snapshots
+    # always carry challenge_type=-1) and the route labels them instead.
     source_type = {-1: 'timetrial', 1: 'official', 2: 'club'}.get(
         _int('challenge_type'), 'unknown')
     if source_type == 'unknown' and data.get('event_id'):
         source_type = 'club'
+    if str(data.get('source_route') or '') == 'lobby':
+        source_type = 'lobby'
 
     fields = {
         'source_type': source_type,

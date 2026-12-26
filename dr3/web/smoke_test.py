@@ -692,13 +692,37 @@ def main() -> int:
           and _mirror_half.get('vehicle_id') == 603
           and _mirror_half.get('physics') == 'rev',
           f'status={r.status_code} half={_mirror_half}')
+    # The lobby route stamps source_route onto the snapshot half too — custom-
+    # lobby results always carry challenge_type=-1, so without the stamp the
+    # web side could never label them (they would file as plain time trials).
+    # TT-shaped keying: ct=-1 runs buffer under (0, 0, g_utc_timestamp).
+    _dm_lobby_body = encode_stream({
+        'Statistics': {'Data': {
+            'event': 'StageEnded',
+            'keys': ['challenge_id', 'event_index', 'stage_index',
+                     'challenge_type', 'track_model_id', 'vehicle_id',
+                     'g_utc_timestamp'],
+            'values': [UInt32(0), UInt32(0), UInt32(0), -1, UInt32(642),
+                       UInt32(604), UInt32(1799999888)],
+        }},
+    })
+    r = client.post('/lo/rev/lobby/0.7.41-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'DataMining.DataEvent'},
+                    data=_dm_lobby_body)
+    _lobby_half = (_lo_disp.stage_detail._pending.get((0, 0, 1799999888)) or {}).get('datamining', {})
+    check('lo lobby: DataMining ACKed + snapshot half stamped with source_route',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and _lobby_half.get('vehicle_id') == 604
+          and _lobby_half.get('source_route') == 'lobby'
+          and _lobby_half.get('physics') == 'rev',
+          f'status={r.status_code} half={_lobby_half}')
     # The mod route records as normal: this is where the 0.7.38 PostTime for
     # LO content lands.
     r = client.post('/lo/epm/mod/0.7.38-cl1/RP17/1.18.0/STEAM/x',
                     headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
                     data=b'vdic\x00\x00\x00\x00')
     check('lo mod: PostTime still dispatched (records as normal)',
-          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime'],
+          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'DataMining.DataEvent', 'TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
     # 'sim' (Simulation FFB mode) is accepted as a physics path prefix with the
     # same dispatch/record semantics as the other models.
@@ -706,7 +730,7 @@ def main() -> int:
                     headers={**lo_headers, 'X-EgoNet-Function': 'TimeTrial.PostTime'},
                     data=b'vdic\x00\x00\x00\x00')
     check('lo sim: PostTime dispatched (sim accepted as a physics path)',
-          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
+          r.status_code == 200 and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
     # The 'lobby' route (custom-lobby results, DLL 0.7.41+) is dispatched
     # and recorded like any other route — the dispatch never branches
@@ -716,7 +740,7 @@ def main() -> int:
                     data=b'vdic\x00\x00\x00\x00')
     check('lo lobby: PostTime ACKed + dispatched (records like any route)',
           r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
-          and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
+          and _lo_calls == ['TimeTrial.PostTime', 'DataMining.DataEvent', 'DataMining.DataEvent', 'TimeTrial.PostTime', 'TimeTrial.PostTime', 'TimeTrial.PostTime'],
           f'status={r.status_code} calls={_lo_calls}')
     _lo_disp.dispatch = _lo_real_dispatch
 
@@ -1862,6 +1886,41 @@ def main() -> int:
         from app.models import StageRun as _SR5
         db.session.query(_SR5).filter(
             _SR5.challenge_id.in_((900007, 900008))).delete(synchronize_session=False)
+        db.session.commit()
+
+    # Lobby-route runs: the /lo/ feed stamps source_route onto the snapshot
+    # half, and the web side labels them 'lobby' — their challenge_type is
+    # always -1, so without the stamp they would file as time trials. The
+    # mirror route must NOT remap (mirror carries real TTs too). DNF shapes
+    # keep the probes out of best_times.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900009, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': -1, 'track_model_id': 642, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_seconds': 88.2179, 'source_route': 'lobby',
+    })
+    check('stage-detail lobby-route record ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900012, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': -1, 'track_model_id': 642, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_seconds': 91.5, 'source_route': 'mirror',
+    })
+    check('stage-detail mirror-route record ok', (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import StageRun as _SR6
+        _lb = db.session.query(_SR6).filter_by(challenge_id=900009).first()
+        _mi = db.session.query(_SR6).filter_by(challenge_id=900012).first()
+    check('stage-detail: lobby route labels the run source_type=lobby',
+          _lb is not None and _lb.source_type == 'lobby'
+          and _lb.time_ms == 88218, f'row={_lb}')
+    check('stage-detail: mirror route keeps the game challenge_type (timetrial)',
+          _mi is not None and _mi.source_type == 'timetrial', f'row={_mi}')
+    # Wipe the probe rows so later global StageRun count pins stay intact.
+    with app.app_context():
+        from app.models import StageRun as _SR7
+        db.session.query(_SR7).filter(
+            _SR7.challenge_id.in_((900009, 900012))).delete(synchronize_session=False)
         db.session.commit()
 
     # A clean stage-detail finish files the driver's personal best for car +

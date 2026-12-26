@@ -61,6 +61,11 @@ STAGE_ENDED_FIELDS: Tuple[str, ...] = (
     # the snapshot half arrives (TTs, DNF close-outs). Absent on the
     # local-server path.
     "physics",
+    # not a snapshot field: the /lo/ route the run arrived on ('mirror',
+    # 'lobby', 'clubs', ...), stamped alongside physics. The web side maps
+    # 'lobby' to source_type='lobby' — custom-lobby results always carry
+    # challenge_type=-1, so the game's field can't label them.
+    "source_route",
 )
 
 # Fields the RPC half contributes. The dispatcher/proxy paths extract these

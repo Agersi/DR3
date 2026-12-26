@@ -216,19 +216,23 @@ def lo_egonet(rest: str):
         # The DLL forwards club-stage StageEnded snapshots here — feed the
         # buffer's snapshot half; its RPC half arrives with the challenge's
         # StageComplete (mirror runs forward their real game StageComplete too,
-        # DLL 0.7.43+). Stamp the run's physics model onto the snapshot itself
-        # as well — it is the only guaranteed carrier, so a snapshot-only flush
-        # can never file its best-time follow-up under 'orig' no matter the
-        # mode driven.
-        if physics is not None:
-            _stats = payload.get("Statistics")
-            _data = _stats.get("Data") if isinstance(_stats, dict) else None
-            if (isinstance(_data, dict)
-                    and str(_data.get("event", "")) == "StageEnded"
-                    and isinstance(_data.get("keys"), list)
-                    and isinstance(_data.get("values"), list)):
+        # DLL 0.7.43+). Stamp the run's physics model and /lo/ route onto the
+        # snapshot itself as well — they are the only guaranteed carriers, so a
+        # snapshot-only flush can never file its best-time follow-up under
+        # 'orig' no matter the mode driven, and the web side labels lobby-route
+        # runs from the route (their snapshots carry no challenge_type).
+        _stats = payload.get("Statistics")
+        _data = _stats.get("Data") if isinstance(_stats, dict) else None
+        if (isinstance(_data, dict)
+                and str(_data.get("event", "")) == "StageEnded"
+                and isinstance(_data.get("keys"), list)
+                and isinstance(_data.get("values"), list)):
+            if physics is not None:
                 _data["keys"].append("physics")
                 _data["values"].append(physics)
+            if route:
+                _data["keys"].append("source_route")
+                _data["values"].append(route)
         dispatcher.feed_datamining_event(payload)
     try:
         result = dispatcher.dispatch(method, payload)
