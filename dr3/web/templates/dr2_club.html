@@ -633,7 +633,7 @@ if (!window.dr3WindowText) {
           if (v != null && bestOf[i] != null) {
             cls = ' ' + (Number(r.splits[i]) === bestOf[i] ? 'split-best' : 'split-worse');
           }
-          cells += '<td class="num split-col' + cls + '">' + (v != null ? v : '<span class="dash-tip" data-tip="Configure Telemetry">-</span>') + '</td>';
+          cells += '<td class="num split-col' + cls + '">' + (v != null ? v : '-') + '</td>';
         }
       }
       if (state.mode === 'stage') {

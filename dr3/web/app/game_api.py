@@ -48,6 +48,7 @@ from .scoring import (car_label, championship_points, championship_view,  # noqa
                       entries_filtered_by_physics, overall_rank_key, vehicle_meta)
 from .tables import RX_LOCATIONS, normalize_championship
 from dr2server.game_data import VEHICLES, Track, vehicle_class_id_for_label
+from dr2server.stage_limits import stage_limit_ms
 
 game_api_bp = Blueprint('game_api', __name__)
 
@@ -193,6 +194,94 @@ def _submission_window_ok(event: dict) -> bool:
         if sign > 0 and bound < now - timedelta(seconds=_SUBMIT_GRACE_S):
             return False
     return True
+
+
+# LO's DNF/retire fallback (0.7.43+) is a direct-REST stage-complete POST with
+# race_status != 0 + percent_of_stage_completed. Until DLL 0.7.47 it keys the
+# payload on the EgoNet StageComplete close-out index (= the leg's LAST stage
+# on terminal damage) instead of the wrecked stage, which corrupts the marker
+# block or a future slot (2026-12-24/25 incident; 12 rows repaired by
+# tools/repair_dnf_fallback_rows.sh). The guard below relocates such POSTs to
+# the wrecked stage while its close-out marker is still fresh, and rejects
+# them when the keying can't be trusted.
+_DNF_FALLBACK_REKEY_WINDOW_S = 60
+
+
+def _parse_iso_ts(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _slot_genuinely_finished(stages: list, pos: int, limit_ms: int) -> bool:
+    """Whether one flat slot holds a real finish: a time inside the known
+    limit (when the track has one), clean status. The post-wreck leaderboard
+    pre-persist stores exactly the stage limit with rs=0 and must not count —
+    nor may a DNF-flagged fill-in or an undriven placeholder."""
+    entry = stages[pos] if pos < len(stages) else None
+    if not isinstance(entry, dict):
+        return False
+    try:
+        t = int(entry.get('time_ms') or 0)
+        rs = int(entry.get('race_status') or 0)
+    except (TypeError, ValueError):
+        return False
+    if t <= 0 or rs != 0:
+        return False
+    return limit_ms <= 0 or t < limit_ms
+
+
+def _leg_prefix_completed(event: dict, stages: list, pos: int) -> bool:
+    """True when every earlier slot of the leg containing ``pos`` holds a real
+    finish — i.e. ``pos`` is the first undriven stage of that leg."""
+    for rally in championship_view(event):
+        lo = rally['offset']
+        if not (lo <= pos < lo + rally['count']):
+            continue
+        legs_stages = rally['stages'] or []
+        for k in range(lo, pos):
+            tid = legs_stages[k - lo].get('track_id') \
+                if k - lo < len(legs_stages) else None
+            limit = stage_limit_ms(tid) if tid else 0
+            if not _slot_genuinely_finished(stages, k, limit):
+                return False
+        return True
+    # pos outside every leg — unresolvable layout; keep the legacy accept.
+    return True
+
+
+def _dnf_fallback_target(event: dict, stages: list, pos: int):
+    """Where a fallback-shaped POST (rs != 0 + percent) may land: the flat
+    position to store it at, or None to reject.
+
+    1. Provably correct keying — every earlier slot of the driven leg is a real
+       finish, so ``pos`` is the first undriven stage = the wreck (also covers
+       single-stage legs and wrecks on a leg's final stage).
+    2. Mis-keyed but identifiable — the close-out marker for this wreck is
+       fresh: the mark_dnf branch stamps submitted_at only on the wrecked
+       stage, so the most recently stamped DNF-flagged entry IS the wreck;
+       relocate the payload there (what a correctly-keyed POST would have
+       produced).
+    3. Anything else — reject rather than corrupt a slot."""
+    if _leg_prefix_completed(event, stages, pos):
+        return pos
+    wreck_pos = None
+    wreck_ts = None
+    for i, s in enumerate(stages):
+        if not isinstance(s, dict) or not (s.get('race_status') or 0):
+            continue
+        ts = _parse_iso_ts(s.get('submitted_at'))
+        if ts is None:
+            continue
+        if wreck_ts is None or ts > wreck_ts:
+            wreck_pos, wreck_ts = i, ts
+    if wreck_pos is not None and \
+            (utcnow() - wreck_ts).total_seconds() <= _DNF_FALLBACK_REKEY_WINDOW_S:
+        return wreck_pos
+    return None
 
 
 def _validate_stage_fields(data: dict) -> tuple[dict, str | None]:
@@ -991,6 +1080,26 @@ def api_game_stage_complete():
         stages.append({'time_ms': 0, 'penalties_ms': 0, 'submitted_at': None})
     prev_stage_entry = stages[pos] or {}
 
+    # DNF/retire fallback guard (see _dnf_fallback_target): LO < 0.7.47 keys
+    # these on the leg's close-out stage, not the wrecked one — relocate or
+    # reject before any merge can touch the wrong slot. Markers are excluded:
+    # they are DR3's own dispatcher POSTs and always correctly keyed.
+    target_pos = pos
+    if not mark_dnf:
+        rs_sent = fields.get('race_status')
+        if rs_sent is not None and rs_sent != 0 \
+                and 'percent_of_stage_completed' in fields:
+            guard_target = _dnf_fallback_target(event, stages, pos)
+            if guard_target is None:
+                return _api_error('dnf fallback stage mismatch', 422)
+            target_pos = guard_target
+            while len(stages) <= target_pos:
+                stages.append(
+                    {'time_ms': 0, 'penalties_ms': 0, 'submitted_at': None})
+            prev_stage_entry = stages[target_pos] or {}
+            in_progress_entry = \
+                in_progress_all.get(str(target_pos), {}) or {}
+
     # Heavy per-stage payloads — stored in club_stage_states, never inside the
     # result row's JSON (kept out of every merge so legacy residue can't leak
     # back in either).
@@ -1098,7 +1207,9 @@ def api_game_stage_complete():
         # time (T - P_t); reconstruct the total and match against the cached
         # ghost total within tolerance. On hit, adopt ghost splits + penalty
         # and rebase the net so the displayed total (net + penalty) is unchanged.
-        if time_ms > 0:
+        # DNF/retire shapes are excluded — a partial total can coincidentally
+        # match a clean ghost of the same stage from an earlier attempt.
+        if time_ms > 0 and (stage_entry.get('race_status') or 0) == 0:
             stored_penalty = stage_entry.get('penalties_ms', 0) or 0
             reconstructed_total = time_ms + stored_penalty
             track_model_id = None
@@ -1117,16 +1228,16 @@ def api_game_stage_complete():
                 stage_entry['penalties_ms'] = P_g
                 stage_entry['time_ms'] = time_ms + stored_penalty - P_g
         vid = vehicle_id if vehicle_id is not None else stage_entry.get('vehicle_id')
-        stages[pos] = stage_entry
+        stages[target_pos] = stage_entry
         # Set-only-provided: a partial submission keeps the stored values.
         if fields.get('comp_damage') is not None:
-            upsert_stage_state(event_id, user.username, pos,
+            upsert_stage_state(event_id, user.username, target_pos,
                                comp_damage=fields['comp_damage'])
         if fields.get('vehicle_mud') is not None:
-            upsert_stage_state(event_id, user.username, pos,
+            upsert_stage_state(event_id, user.username, target_pos,
                                vehicle_mud=fields['vehicle_mud'])
         if fields.get('tuning_setup_b64') is not None:
-            upsert_stage_state(event_id, user.username, pos,
+            upsert_stage_state(event_id, user.username, target_pos,
                                tuning_b64=fields['tuning_setup_b64'])
 
     # The game enforces the event's class requirement client-side (Type=1
@@ -1154,11 +1265,15 @@ def api_game_stage_complete():
         for p, _t in targets:
             in_progress_all.pop(str(p), None)
     else:
-        in_progress_all.pop(str(pos), None)
+        # Pop the slot the payload actually landed on (a re-keyed fallback
+        # consumed its wrecked stage's capture, not the close-out stage's).
+        in_progress_all.pop(str(target_pos), None)
     r.in_progress_json = json.dumps(in_progress_all)
 
     # A DNF/retired finish burns an attempt; race_status==0 is a clean finish.
-    # Markers don't count — see the mark_dnf branch above.
+    # Markers don't count — see the mark_dnf branch above — and a rejected
+    # fallback never reaches here, so each wreck burns exactly once: via its
+    # (re-keyed) fallback.
     if not mark_dnf and stage_entry['race_status'] != 0:
         r.attempts_used = (r.attempts_used or 0) + 1
 

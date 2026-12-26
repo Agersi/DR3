@@ -391,6 +391,177 @@ def main() -> int:
             id='smoke-dnf-percent-event').delete()
         db.session.commit()
 
+    # 7c. DNF fallback guard (LO < 0.7.47 keys the fallback on the leg's
+    # close-out stage instead of the wrecked one): re-key over a fresh marker,
+    # reject when unidentifiable, accept provably-correct keying.
+    with app.app_context():
+        from datetime import timedelta
+        from app.models import Event
+        from dr2server.stage_limits import stage_limit_ms
+        now = utcnow()
+        gstage = lambda n, tid: {  # noqa: E731
+            'name': f'Guard Stage {n}', 'track_id': tid, 'distance_km': 8.0,
+            'conditions_id': 5, 'conditions': 'Wet',
+            'surface_deg': 'Medium', 'service_area': 'Medium'}
+        # Real catalog tracks (stage_time_limits.csv) so the bogey-aware
+        # completion check has known limits to compare against.
+        gstages = [gstage(1, 507), gstage(2, 511), gstage(3, 513)]
+        limits = {tid: stage_limit_ms(tid) for tid in (507, 511, 513)}
+        check('guard fixture: known stage limits',
+              all(v > 0 for v in limits.values()), str(limits))
+        db.session.add(Event(
+            id='smoke-dnf-guard-event', schema_version=2, name='Smoke DNF Guard Event',
+            type='daily', location='Lydden Hill', car_class='Gravel 1',
+            surface='Gravel', conditions='Wet',
+            stages_json=json.dumps(gstages), settings_json=json.dumps({}),
+            legs_json=json.dumps([{
+                'location': 'Lydden Hill', 'car_class': 'Gravel 1',
+                'surface': 'Gravel', 'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                'stages': gstages,
+            }]),
+            start_time=now - timedelta(minutes=5), end_time=now + timedelta(hours=1),
+            active=True, featured=False, club_id=None, system=False,
+        ))
+        db.session.commit()
+
+    geid = 'smoke-dnf-guard-event'
+    # Stage 0 genuinely finished; stage 1 got the post-wreck pre-persist
+    # (exactly the limit, rs=0); the close-out marker flags 1..2 and stamps
+    # submitted_at on the wrecked stage (1).
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid, 'username': 'smokedriver', 'stage_index': 0,
+        'event_index': 0, 'time_ms': 421000, 'vehicle_id': 1, 'race_status': 0,
+    })
+    check('guard: stage 0 clean finish ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid, 'username': 'smokedriver', 'stage_index': 1,
+        'event_index': 0, 'time_ms': limits[511],
+    })
+    check('guard: stage 1 pre-persist ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid, 'username': 'smokedriver', 'stage_index': 1,
+        'event_index': 0, 'mark_dnf': True, 'race_status': 5,
+        'dnf_stages': [{'stage_index': 1, 'time_ms': limits[511]},
+                       {'stage_index': 2, 'time_ms': limits[513]}],
+    })
+    check('guard: close-out marker ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+
+    # Mis-keyed fallback (LO < 0.7.47): keyed on the leg's last stage (2) but
+    # the wreck was stage 1 — must be re-keyed onto 1, leaving slot 2 as the
+    # marker fill-in, and burn exactly one attempt.
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid, 'username': 'smokedriver', 'stage_index': 2,
+        'event_index': 0, 'time_ms': 185000, 'penalties_ms': 2000,
+        'vehicle_id': 1, 'race_status': 5,
+        'percent_of_stage_completed': 63.27,
+    })
+    j = r.get_json() or {}
+    check('guard: mis-keyed fallback accepted (re-keyed)',
+          j.get('ok') is True, str(j))
+    with app.app_context():
+        from app.models import Result as GuardResult
+        raw = db.session.query(GuardResult).filter_by(
+            event_id=geid, username='smokedriver').first()
+        g = json.loads(raw.stages_json or '[]')
+        check('guard: partial data landed on the wrecked stage (1)',
+              g[1].get('percent_of_stage_completed') == 63.27
+              and g[1].get('time_ms') == 185000
+              and g[1].get('race_status') == 5, str(g[1]))
+        check('guard: close-out slot (2) kept its marker fill-in',
+              g[2].get('time_ms') == limits[513]
+              and 'percent_of_stage_completed' not in g[2], str(g[2]))
+        check('guard: exactly one attempt burned',
+              raw.attempts_used == 1, str(raw.attempts_used))
+
+    # Unidentifiable keying (no marker, a pre-persist limit sits before the
+    # claimed stage) must be rejected without touching any slot.
+    with app.app_context():
+        from datetime import timedelta
+        from app.models import Event
+        now = utcnow()
+        db.session.add(Event(
+            id='smoke-dnf-guard-event-2', schema_version=2, name='Smoke DNF Guard Event 2',
+            type='daily', location='Lydden Hill', car_class='Gravel 1',
+            surface='Gravel', conditions='Wet',
+            stages_json=json.dumps(gstages), settings_json=json.dumps({}),
+            legs_json=json.dumps([{
+                'location': 'Lydden Hill', 'car_class': 'Gravel 1',
+                'surface': 'Gravel', 'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                'stages': gstages,
+            }]),
+            start_time=now - timedelta(minutes=5), end_time=now + timedelta(hours=1),
+            active=True, featured=False, club_id=None, system=False,
+        ))
+        db.session.commit()
+
+    geid2 = 'smoke-dnf-guard-event-2'
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid2, 'username': 'smokedriver', 'stage_index': 0,
+        'event_index': 0, 'time_ms': 421000, 'vehicle_id': 1, 'race_status': 0,
+    })
+    check('guard2: stage 0 clean finish ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid2, 'username': 'smokedriver', 'stage_index': 1,
+        'event_index': 0, 'time_ms': limits[511],
+    })
+    check('guard2: stage 1 pre-persist ok (no marker follows)',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid2, 'username': 'smokedriver', 'stage_index': 2,
+        'event_index': 0, 'time_ms': 185000, 'penalties_ms': 2000,
+        'vehicle_id': 1, 'race_status': 5,
+        'percent_of_stage_completed': 63.27,
+    })
+    j = r.get_json() or {}
+    check('guard2: unidentifiable mis-keyed fallback rejected',
+          r.status_code == 422 and j.get('error') == 'dnf fallback stage mismatch',
+          f'{r.status_code} {j}')
+    with app.app_context():
+        from app.models import Result as GuardResult2
+        raw = db.session.query(GuardResult2).filter_by(
+            event_id=geid2, username='smokedriver').first()
+        g = json.loads(raw.stages_json or '[]')
+        # A rejected POST is never committed — slot 2 may not exist at all.
+        slot2 = g[2] if len(g) > 2 else {}
+        check('guard2: close-out slot (2) untouched by the reject',
+              (slot2.get('time_ms') or 0) == 0 and raw.attempts_used in (0, None),
+              f'{str(slot2)} attempts={raw.attempts_used}')
+
+    # Provably-correct keying without any marker: every earlier slot of the
+    # leg is a real finish, so the fallback may land where it claims.
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid2, 'username': 'smokedriver', 'stage_index': 1,
+        'event_index': 0, 'time_ms': 185000, 'penalties_ms': 2000,
+        'vehicle_id': 1, 'race_status': 5,
+        'percent_of_stage_completed': 47.07,
+    })
+    j = r.get_json() or {}
+    check('guard2: correctly-keyed fallback accepted (no marker needed)',
+          j.get('ok') is True, str(j))
+    with app.app_context():
+        from app.models import Result as GuardResult3
+        raw = db.session.query(GuardResult3).filter_by(
+            event_id=geid2, username='smokedriver').first()
+        g = json.loads(raw.stages_json or '[]')
+        check('guard2: percent stored on the claimed stage (1)',
+              g[1].get('percent_of_stage_completed') == 47.07
+              and g[1].get('time_ms') == 185000, str(g[1]))
+
+    # Drop the synthetic guard rows so later sections see a pristine DB.
+    with app.app_context():
+        from app.models import Event as GuardEvent
+        from app.models import Result as GuardResult4
+        db.session.query(GuardResult4).filter(
+            GuardResult4.event_id.in_([geid, geid2]),
+            GuardResult4.username == 'smokedriver').delete(synchronize_session=False)
+        db.session.query(GuardEvent).filter(
+            GuardEvent.id.in_([geid, geid2])).delete(synchronize_session=False)
+        db.session.commit()
+
     r = client.get(f'/api/game/leaderboard/{eid}', headers=headers)
     j = r.get_json() or {}
     e0 = (j.get('entries') or [{}])[0]

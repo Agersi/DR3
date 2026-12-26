@@ -77,7 +77,7 @@ def main() -> int:
     check('leaderboard: splits columns always after Diff 1st (club-board fallback)',
           '<th class="num diff-col">Diff 1st</th><th class="num split-col">Split #1</th>' in lb_rows
           and '<td class="num split-col">101.00</td>' in lb_rows
-          and '<span class="dash-tip" data-tip="Configure Telemetry">-</span>' in lb_rows, '')
+          and '<td class="num split-col">-</td>' in lb_rows, '')
     check('leaderboard: degradation column before tyres — percent for run-backed rows, dash for legacy',
           '<td class="num deg-col"><span class="ink">—</span></td>' in lb_rows
           and client.get('/old/leaderboard?stage=636&car=565').get_data(as_text=True)
@@ -725,7 +725,7 @@ def main() -> int:
               '<thead id="board-head"></thead>' in det
               and "return { n: board.split_count || 0, word: board.is_rx ? 'Lap' : 'Split' };" in det
               and "'<th class=\"num split-col\">' + spec.word + ' #' + i" in det
-              and "data-tip=\"Configure Telemetry\">-</span>" in det
+              and "(v != null ? v : '-')" in det
               and '"splits-toggle"' in det
               and det.find("'<th class=\"num split-col\">'") < det.find("'<th class=\"expand-head\">'")
               and "data-tip=\"' + (open ? 'Hide Splits' : 'Show Splits') + '\"" in det
