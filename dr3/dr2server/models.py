@@ -243,6 +243,10 @@ class Club:
     amount_of_events: int = 1
     event_index: int = 0
     is_upcoming: bool = False
+    # LO club-info footer (2026-12-27 spec): the DLL strips these two keys
+    # before the game reads the reply, so they never reach the native parser.
+    description: str = ""
+    member_count: int = 0
 
     def to_egonet(self) -> Dict[str, Any]:
         return {
@@ -254,6 +258,8 @@ class Club:
             "AmountOfEvents": self.amount_of_events,
             "EventIndex": self.event_index,
             "IsUpcoming": self.is_upcoming,
+            "Description": self.description,
+            "MemberCount": self.member_count,
         }
 
 

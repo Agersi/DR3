@@ -43,7 +43,7 @@ from .events import (
     validate_id,
 )
 from .ghost import decode_meta
-from .models import (Club, ClubMember, GameToken, GhostDecode, StageRun,  # noqa: E501
+from .models import (Club, ClubMember, GameToken, GhostDecode, Result, StageRun,  # noqa: E501
                       TTLeaderboardId, TimeTrialEntry, User, utcnow)
 from .scoring import (car_label, championship_points, championship_view,  # noqa: E501
                       entries_filtered_by_physics, overall_rank_key, vehicle_meta)
@@ -415,6 +415,40 @@ def _club_dict(club: Club, user_id: int) -> dict:
     }
 
 
+def _entrants_for_championship(champ: dict, member_usernames: set[str]) -> tuple[list[int], int]:
+    """NumEntrants counts for a championship (LO club-info footer spec):
+    distinct CURRENT members of the owning club who completed at least one
+    stage — per leg (flat stage-ordinal ranges) and over the whole
+    championship.  A completed stage is ``time_ms > 0`` with
+    ``race_status == 0``: a DNF close-out may still carry the pre-persisted
+    time-limit value, which must not count as done (same rule as
+    ``rally_standings``).  Stages complete in order, so "finished at least
+    the first stage" is exactly "finished any stage"."""
+    legs = champ.get('events', []) or []
+    rows = Result.query.filter_by(event_id=champ.get('id')).all()
+    per_leg: list[int] = []
+    total_users: set[str] = set()
+    offset = 0
+    for leg in legs:
+        count = len(leg.get('stages', []) or [])
+        done_in_leg: set[str] = set()
+        for row in rows:
+            if row.username not in member_usernames:
+                continue
+            try:
+                stages = json.loads(row.stages_json or '[]')
+            except (TypeError, ValueError):
+                stages = []
+            seg = (stages or [])[offset:offset + count]
+            if any(s and int(s.get('time_ms', 0) or 0) > 0
+                   and int(s.get('race_status', 0) or 0) == 0 for s in seg):
+                done_in_leg.add(row.username)
+        per_leg.append(len(done_in_leg))
+        total_users |= done_in_leg
+        offset += count
+    return per_leg, len(total_users)
+
+
 def _user_club_ids(user_id: int) -> list[str]:
     return [m.club_id for m in ClubMember.query.filter_by(user_id=user_id).all()]
 
@@ -632,11 +666,21 @@ def api_game_clubs():
 
     club_objs.sort(key=sort_key)
     clubs = [_club_dict(c, user.id) for c in club_objs]
-    events = [
-        normalize_championship(e)
-        for e in sort_events(get_all_events())
-        if event_is_active(e) and e.get('club_id') in set(my_club_ids)
-    ]
+    # Each event dict carries its NumEntrants counts (per leg + total) so the
+    # /lo/ dispatcher can fill Challenge.NumEntrants without DB access.
+    events = []
+    for e in sort_events(get_all_events()):
+        if not (event_is_active(e) and e.get('club_id') in set(my_club_ids)):
+            continue
+        champ = normalize_championship(e)
+        club = next((c for c in club_objs if c.id == e.get('club_id')), None)
+        member_usernames = {m.user.username
+                            for m in (club.members if club else [])
+                            if m.user and m.user.username}
+        per_leg, total = _entrants_for_championship(champ, member_usernames)
+        champ['entrants_by_leg'] = per_leg
+        champ['entrants_total'] = total
+        events.append(champ)
     return jsonify({'ok': True, 'clubs': clubs, 'events': events})
 
 

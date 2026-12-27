@@ -5702,6 +5702,27 @@ def main() -> int:
           and game_names.index('Order Beta') < game_names.index('Order Season')
           < game_names.index('Order Alpha'), str(game_names))
 
+    # 21c-ents. LO club-info footer: every event dict carries the precomputed
+    # NumEntrants counts (distinct CURRENT members with a completed stage —
+    # time_ms > 0, race_status == 0) that the /lo/ dispatcher consumes.
+    _ev_by_id = {e.get('id'): e for e in j.get('events', []) or []}
+    _ents = {eid: (e.get('entrants_by_leg'), e.get('entrants_total'))
+             for eid, e in _ev_by_id.items()}
+    check('game clubs: every event dict carries entrant count keys',
+          bool(_ev_by_id) and all(
+              isinstance(e.get('entrants_by_leg'), list)
+              and isinstance(e.get('entrants_total'), int)
+              for e in _ev_by_id.values()), str(_ents))
+    check('game clubs: Alpha entrants per leg (terminal DNF stage does not count)',
+          _ev_by_id.get('evt-smoke-alpha', {}).get('entrants_by_leg') == [2, 0]
+          and _ev_by_id['evt-smoke-alpha']['entrants_total'] == 2, str(_ents))
+    check('game clubs: Beta entrants (legacy event = one synthetic leg)',
+          _ev_by_id.get('evt-smoke-beta', {}).get('entrants_by_leg') == [1]
+          and _ev_by_id['evt-smoke-beta']['entrants_total'] == 1, str(_ents))
+    check('game clubs: Season entrants (no completed stages yet)',
+          _ev_by_id.get('evt-smoke-season', {}).get('entrants_by_leg') == [0, 0, 0]
+          and _ev_by_id['evt-smoke-season']['entrants_total'] == 0, str(_ents))
+
     # 21d. dashboard: live events show championship mode, clubs link out (#46)
     r = client.get('/old/dashboard')
     html = r.get_data(as_text=True)
@@ -5755,6 +5776,103 @@ def main() -> int:
     # DNF stage (green), Beta mid-leg (yellow), Season untouched (red).
     check('dashboard driver dot colors: yellow partial, green done, red untouched',
           'dot-yellow' in html and 'dot-green' in html and 'dot-red' in html)
+
+    # 21f. LO club-info footer over /lo/: Clubs[] entries carry Description +
+    # MemberCount and the served Challenge carries NumEntrants (Filipe's
+    # dr3_club_info_footer spec). The dispatcher has no DB access — it consumes
+    # the counts precomputed into the REST snapshot, so spy get_clubs with a
+    # pre-captured /api/game/clubs response (the test client cannot serve the
+    # dispatcher's 127.0.0.1 loopback itself).
+    _FL_DESC = 'Footer Lab: two members on one Monte Carlo leg.'
+    _FL_BETA_DESC = 'Order Beta club: a single member.'
+    with app.app_context():
+        now = _utcnow()
+        sd = User.query.filter_by(username='smokedriver').first()
+        other = User.query.filter(User.username != 'smokedriver').first()
+        fl = Club(id='club-footer-lab', name='Footer Lab', description=_FL_DESC,
+                  visibility='public', join_policy='open', created_by=sd.id)
+        db.session.add(fl)
+        db.session.flush()
+        # The creator is NOT auto-added as a member (the /old/clubs POST flow
+        # does that) — and /api/game/clubs filters by membership, so both
+        # users need explicit ClubMember rows.
+        _add_member(fl, sd)
+        _add_member(fl, other)
+        # Real resolvable location/class so the single-path challenge builds:
+        # Monte Carlo tracks are verified, Group A is a confirmed class. One
+        # leg (layout [2]) keeps it on the one-Challenge path, and the
+        # top-level fields mirror what the builder stores for leg 1.
+        db.session.add(Event(
+            id='evt-footer-lab', name='Footer Lab', club_id=fl.id,
+            start_time=now - _td(hours=1), end_time=now + _td(days=3),
+            location='Monte Carlo', car_class='Group A',
+            settings_json=json.dumps({'mode': 'multi'}),
+            stages_json=json.dumps([{'id': 'fl1', 'name': 'FL Stage 1'},
+                                    {'id': 'fl2', 'name': 'FL Stage 2'}]),
+            legs_json=json.dumps([{
+                'location': 'Monte Carlo', 'car_class': 'Group A',
+                'surface': 'Gravel',
+                'duration': {'days': 3, 'hours': 0, 'mins': 0},
+                'stages': [{'id': 'fl1', 'name': 'FL Stage 1'},
+                           {'id': 'fl2', 'name': 'FL Stage 2'}]}]),
+            active=True))
+        # Distinct members each complete a different stage (flat 0 / flat 1):
+        # both count for the single leg and for the championship total.
+        db.session.add(_Result21(event_id='evt-footer-lab', username='smokedriver',
+                                 total_time_ms=50000,
+                                 stages_json=json.dumps([{'time_ms': 50000}])))
+        db.session.add(_Result21(event_id='evt-footer-lab', username=other.username,
+                                 total_time_ms=52000,
+                                 stages_json=json.dumps([{}, {'time_ms': 52000}])))
+        beta = Club.query.filter_by(name='Order Beta').first()
+        beta.description = _FL_BETA_DESC
+        db.session.commit()
+    snap = client.get('/api/game/clubs', headers=headers).get_json() or {}
+    check('footer lab: REST snapshot carries the fixture counts',
+          snap.get('ok') is True
+          and {e.get('id'): e for e in snap.get('events', []) or []}
+              .get('evt-footer-lab', {}).get('entrants_by_leg') == [2]
+          and {e.get('id'): e for e in snap.get('events', []) or []}
+              .get('evt-footer-lab', {}).get('entrants_total') == 2, str(snap))
+    from dr2server.api_client import UpstreamClient as _UpstreamClientFL
+    _real_get_clubs = _UpstreamClientFL.get_clubs
+
+    def _spy_get_clubs(self):
+        return {'clubs': snap.get('clubs', []), 'events': snap.get('events', [])}
+
+    _UpstreamClientFL.get_clubs = _spy_get_clubs
+    try:
+        r = client.post('/lo/orig/mod/1.0.0/mod',
+                        headers={'Content-Type': 'application/egonet-stream',
+                                 'X-EgoNet-SessionID': token,
+                                 'X-EgoNet-Function': 'Clubs.GetClubs'},
+                        data=encode_stream({}))
+        try:
+            gc = decode_stream(r.data) if r.data else {}
+        except Exception:
+            gc = {'_decode_error': True}
+        check('lo GetClubs answers ok with Clubs + Challenges',
+              r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+              and isinstance(gc.get('Clubs'), list)
+              and isinstance(gc.get('Challenges'), list), f'{r.status_code} {gc}')
+        _c_names = [c.get('Name') for c in gc.get('Clubs', [])]
+        check('lo GetClubs: Clubs[] is exactly [Order Beta, Footer Lab]',
+              _c_names == ['Order Beta', 'Footer Lab'], str(_c_names))
+        _fl_out = next((c for c in gc.get('Clubs', []) if c.get('Name') == 'Footer Lab'), {})
+        _beta_out = next((c for c in gc.get('Clubs', []) if c.get('Name') == 'Order Beta'), {})
+        check('lo GetClubs: Footer Lab carries Description + MemberCount=2',
+              _fl_out.get('Description') == _FL_DESC and _fl_out.get('MemberCount') == 2,
+              str(_fl_out))
+        check('lo GetClubs: Order Beta carries Description + MemberCount=1',
+              _beta_out.get('Description') == _FL_BETA_DESC
+              and _beta_out.get('MemberCount') == 1, str(_beta_out))
+        _chals = gc.get('Challenges', [])
+        check('lo GetClubs: exactly one Challenge (Footer Lab), NumEntrants=2',
+              len(_chals) == 1 and _chals[0].get('NumEntrants') == 2
+              and int(getattr(_chals[0].get('ClubId'), 'value', -1))
+              == int(getattr(_fl_out.get('Id'), 'value', -2)), str(_chals))
+    finally:
+        _UpstreamClientFL.get_clubs = _real_get_clubs
 
     # 23. home page: site stats + footer social links (backlog #25-#29)
     r = client.get('/old/')

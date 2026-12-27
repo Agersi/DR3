@@ -735,14 +735,17 @@ _VCLASS_LABEL_TO_ID.update({
 })
 
 
-def vehicle_class_id_for_label(label: str) -> Optional[int]:
+def vehicle_class_id_for_label(label: Optional[str]) -> Optional[int]:
     """Resolve a car-class label to a confirmed VehicleClassId, or None.
 
     Returns None when the label doesn't correspond to a class the game client
-    can enforce.  Callers MUST treat None as "do not serve this event" — never
-    substitute a default class, since that would silently change the event's
-    rules and an invalid/empty requirement crashes the game.
+    can enforce (including a missing/None label — legacy events may carry a
+    null car_class).  Callers MUST treat None as "do not serve this event" —
+    never substitute a default class, since that would silently change the
+    event's rules and an invalid/empty requirement crashes the game.
     """
+    if not isinstance(label, str):
+        return None
     return _VCLASS_LABEL_TO_ID.get(label.strip().lower())
 
 

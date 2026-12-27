@@ -770,6 +770,8 @@ class RpcDispatcher:
                     served = self._serve_multi_event_club(
                         club_events[0], club_str_id, club_int_id,
                         club_name, creator, layout,
+                        description=wclub.get("description", "") or "",
+                        member_count=len(wclub.get("members", []) or []),
                     )
                     if served is not None:
                         club_egonet, challenge_egonet, prog_entry = served
@@ -787,6 +789,8 @@ class RpcDispatcher:
                     name=club_name,
                     creator_name=creator,
                     amount_of_events=len(club_events),
+                    description=wclub.get("description", "") or "",
+                    member_count=len(wclub.get("members", []) or []),
                 ).to_egonet()
             )
 
@@ -812,7 +816,7 @@ class RpcDispatcher:
                     print(f"[CLUBS] No resolvable events for {wevt.get('id')} — skipping")
                     continue
 
-                num_entrants = len(wevt.get("entries", [])) if "entries" in wevt else 0
+                num_entrants = self._entrants_for(wevt)
                 vreqs = self._vehicle_requirements(wevt, vclass_id)
                 challenges_egonet.append(
                     self._challenge_egonet(
@@ -934,6 +938,24 @@ class RpcDispatcher:
             "car_class": wevt.get("car_class", ""),
             "stages": wevt.get("stages", []),
         }]
+
+    @staticmethod
+    def _entrants_for(wevt: Dict[str, Any], leg_index: Optional[int] = None) -> int:
+        """Challenge NumEntrants for a web championship dict.
+
+        The web backend precomputes the counts into each ``/api/game/clubs``
+        event dict — distinct current club members who completed at least one
+        stage (``entrants_by_leg`` per leg, ``entrants_total`` over the whole
+        championship) — because the dispatcher has no DB access.  ``leg_index``
+        scopes to that leg (the per-leg serving model); ``None`` means the
+        whole championship (single-challenge #39 model and the one-Challenge
+        path)."""
+        if leg_index is None:
+            return int(wevt.get("entrants_total", 0) or 0)
+        by_leg = wevt.get("entrants_by_leg") or []
+        if 0 <= leg_index < len(by_leg):
+            return int(by_leg[leg_index] or 0)
+        return int(wevt.get("entrants_total", 0) or 0)
 
     def _leg_is_rx(self, wevt: Dict[str, Any], ev: Dict[str, Any]) -> bool:
         """True when a championship sub-event sits on a rallycross circuit."""
@@ -1087,6 +1109,7 @@ class RpcDispatcher:
     def _serve_multi_event_club(
         self, wevt: Dict[str, Any], club_str_id: str, club_int_id: int,
         club_name: str, creator: str, layout: List[int],
+        description: str = "", member_count: int = 0,
     ) -> Optional[tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]]]]:
         """Serve a multi-event championship the RaceNet way: only the active
         sub-event, as its own single-event Challenge, with the Club advertising
@@ -1163,10 +1186,11 @@ class RpcDispatcher:
                 return None
             events_out = [event]
 
-        num_entrants = len(wevt.get("entries", [])) if "entries" in wevt else 0
+        num_entrants = self._entrants_for(wevt, None if single else active)
         club_egonet = Club(
             id=club_int_id, name=club_name, creator_name=creator,
             amount_of_events=num_events, event_index=active,
+            description=description, member_count=member_count,
         ).to_egonet()
         # vehicle_ids is a championship-level setting; when set it replaces the
         # active leg's class requirement for every leg of this championship.
