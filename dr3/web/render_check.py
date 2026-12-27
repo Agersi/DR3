@@ -49,6 +49,7 @@ def main() -> int:
                   ('/old/forgot_password', 200), ('/old/vehicles', 200), ('/old/cars', 302), ('/old/leaderboard', 200),
                   ('/static/css/style.css', 200),
                   ('/static/logo.png', 200), ('/static/dr2/splash.png', 200),
+                  ('/ghost', 200),
                   ('/old/robots.txt', 200), ('/old/sitemap.xml', 200), ('/nope', 404)]
     for path, want in anon_pages:
         r = client.get(path)
@@ -603,6 +604,20 @@ def main() -> int:
           and isinstance(_vjson.get('version'), str) and _vjson['version'] == '0.96.1'
           and r.get_data(as_text=True).count('"version"') == 1,
           f'status={r.status_code} body={r.data[:160]!r}')
+
+    # DR2 root /ghost viewer: picker form + board table + canvas viewer all
+    # server-rendered; the board rows are fetched client-side from
+    # /api/ghosts/board, so the tbody starts as a Loading row.
+    r = client.get('/ghost?stage=580&conditions=5')
+    gh_html = r.get_data(as_text=True)
+    check('DR2 ghost: picker + board + viewer containers render',
+          r.status_code == 200
+          and 'id="gh-form"' in gh_html
+          and 'id="gh-board-body"' in gh_html
+          and 'id="gh-map"' in gh_html
+          and 'id="gh-delta"' in gh_html
+          and '<option value="580" selected' in gh_html,
+          f'status={r.status_code}')
 
     r = client.post('/old/login', data={'username': 'smokedriver', 'password': 'password123'})
     check('login', r.status_code in (302, 200), f'status={r.status_code}')

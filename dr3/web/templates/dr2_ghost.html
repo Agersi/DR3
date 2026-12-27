@@ -1,0 +1,660 @@
+{% extends "dr2_base.html" %}
+{% block title %}Ghost Viewer · DR3{% endblock %}
+
+{% block content %}
+<p class="dr2-breadcrumb">Ghosts</p>
+<div class="dr2-header">Ghost viewer</div>
+
+<form id="gh-form" class="dr3-panel" method="get" action="{{ url_for('preview.ghost') }}">
+  <div class="dr3-lbrow dr3-lbrow--primary">
+    <label class="dr3-lbfield"><span>Location</span>
+      <select id="gh-loc" name="loc">
+        {% for group_name, opts in loc_groups if opts %}
+        <optgroup label="{{ group_name }}">
+          {% for lid, lname in opts %}
+          <option value="{{ lid }}"{% if cur_loc == lid %} selected{% endif %}>{{ lname }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Stage</span>
+      <select id="gh-stage" name="stage">
+        {% for sid, sname in stage_opts %}
+        <option value="{{ sid }}"{% if track == sid %} selected{% endif %}>{{ sname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Car</span>
+      <select id="gh-car" name="car">
+        <option value="">All cars</option>
+        {% for label, group in cars %}
+        <optgroup label="{{ label }}">
+          {% set cid = class_ids.get(label) %}
+          {% if cid is not none %}
+          <option value="class-{{ cid }}"{% if car_class_id == cid %} selected{% endif %}>{{ label }} (all cars)</option>
+          {% endif %}
+          {% for vid, cname in group %}
+          <option value="{{ vid }}"{% if vehicle_id == vid %} selected{% endif %}>{{ cname }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Weather</span>
+      <select id="gh-cond" name="conditions">
+        <option value="">Any</option>
+        {% for cid, cname in conditions_options %}
+        <option value="{{ cid }}"{% if sel_conditions == cid %} selected{% endif %}>{{ cname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="dr3-lbfield"><span>Physics</span>
+      <select id="gh-phy" name="physics">
+        <option value="">Any</option>
+        {% for pid, pname in physics_options %}
+        <option value="{{ pid }}"{% if sel_physics == pid %} selected{% endif %}>{{ pname }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+</form>
+
+{% if stage_info or car_name %}
+<div class="dr3-lbinfo">
+  {% if stage_info %}
+  <span class="dr3-chip dr3-chip--accent">Stage: {{ stage_info.name }}</span>
+  {% if stage_info.location %}<span class="dr3-chip">{{ stage_info.location }}</span>{% endif %}
+  {% if stage_info.length_km %}<span class="dr3-chip">Length: {{ '%.2f'|format(stage_info.length_km) }} km</span>{% endif %}
+  {% endif %}
+  {% if car_name %}<span class="dr3-chip">{{ car_name }}{% if car_class %} ({{ car_class }}){% endif %}</span>{% endif %}
+</div>
+{% endif %}
+
+<div class="dr3-card dr3-ghostboard">
+  <h2 class="dr3-card__title">Ghosts on this stage</h2>
+  <p class="dr3-dim">Fastest stored run per driver, car and physics model. Add up to 4 ghosts to play them side by side below.</p>
+  <table class="dr2-table">
+    <colgroup>
+      <col style="width:calc(70*var(--px))"><col><col>
+      <col style="width:calc(150*var(--px))"><col style="width:calc(140*var(--px))"><col style="width:calc(120*var(--px))">
+    </colgroup>
+    <thead>
+      <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="dr3-al-center">Physics</th><th class="is-num">Time</th><th class="dr3-al-center">Ghost</th></tr>
+    </thead>
+    <tbody id="gh-board-body"><tr><td colspan="6" class="dim">Loading…</td></tr></tbody>
+  </table>
+</div>
+
+<div class="dr3-card dr3-ghostview" id="gh-view" hidden>
+  <h2 class="dr3-card__title">Viewer</h2>
+  <div id="gh-cards" class="dr3-ghostcards"></div>
+  <canvas id="gh-map" class="dr3-ghostmap"></canvas>
+  <div class="dr3-ghostctrls">
+    <button type="button" id="gh-play" class="dr2-btn">Play</button>
+    <label class="dr3-lbfield dr3-lbfield--sm"><span>Speed</span>
+      <select id="gh-speed">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
+    </label>
+    <input type="range" id="gh-scrub" min="0" max="1000" step="10" value="0" aria-label="Scrub time">
+    <span id="gh-clock" class="dr3-ghostclock">0:00.000</span>
+  </div>
+  <canvas id="gh-delta" class="dr3-ghostdelta" hidden></canvas>
+  <p id="gh-hint" class="dr3-dim"></p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  'use strict';
+  var root = '{{ request.script_root or '' }}';
+  var API_BOARD = root + '/api/ghosts/board';
+  var API_DATA = root + '/api/ghosts/data';
+  var MAX_GHOSTS = 4;
+  var COLORS = ['#FF0039', '#FFFFFF', '#3FC1FF', '#FFC63F'];
+  var PHY_LABELS = { orig: 'Original', rev: 'Revised', sim: 'Simulation', epm: 'Extended' };
+  var AUTO = {{ {'u': auto_u, 'vid': auto_vid, 'phy': auto_phy} | tojson }};
+
+  var form = document.getElementById('gh-form');
+  if (!form) return;
+  var boardBody = document.getElementById('gh-board-body');
+  var view = document.getElementById('gh-view');
+  var cardsEl = document.getElementById('gh-cards');
+  var mapCv = document.getElementById('gh-map');
+  var deltaCv = document.getElementById('gh-delta');
+  var playBtn = document.getElementById('gh-play');
+  var speedSel = document.getElementById('gh-speed');
+  var scrub = document.getElementById('gh-scrub');
+  var clockEl = document.getElementById('gh-clock');
+  var hintEl = document.getElementById('gh-hint');
+
+  // Same auto-submit behaviour as the leaderboard picker.
+  form.addEventListener('change', function (e) {
+    if (e.target && e.target.tagName === 'SELECT') form.submit();
+  });
+
+  var ghosts = [];      // {key, username, car_name, physics, time_ms, color, data, dArr, tArr}
+  var boardEntries = [];
+  var playing = false, clockT = 0, lastFrame = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtMs(ms) {
+    if (ms == null || isNaN(ms)) return '—';
+    var m = Math.floor(ms / 60000);
+    var s = Math.floor((ms % 60000) / 1000);
+    var r = Math.floor(ms % 1000);
+    return m + ':' + (s < 10 ? '0' : '') + s + '.' + ('00' + r).slice(-3);
+  }
+  function setHint(msg) { hintEl.textContent = msg || ''; }
+
+  // ── GHST decoding (port of tools/ghost_decode.py; validated against the
+  //    route 585 fixture — every §9 value matches). The stored blob is a u64 LE
+  //    size + zlib stream, so the wrapper's first 8 bytes are skipped and the
+  //    rest fed straight to DecompressionStream('deflate') (= zlib format). ──
+  function ghVarint(b, p) {
+    var v = 0, shift = 0;
+    for (;;) {
+      var c = b[p++];
+      v |= (c & 0x7F) << shift;
+      shift += 7;
+      if (!(c & 0x80)) return [v, p];
+    }
+  }
+  function ghGear(byte) {
+    var g = byte & 0x7F;
+    return (g & 0x40) ? g - 0x80 : g;
+  }
+  function ghRecord(track, off, dv) {
+    if (track === 0) {
+      return { x: dv.getFloat32(off, true), y: dv.getFloat32(off + 4, true),
+               z: dv.getFloat32(off + 8, true), progress: dv.getUint16(off + 12, true) / 65535 };
+    }
+    if (track === 1) {
+      var qx = dv.getInt8(off) / 127, qy = dv.getInt8(off + 1) / 127,
+          qz = dv.getInt8(off + 2) / 127, qw = dv.getInt8(off + 3) / 127;
+      var n = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) || 1;
+      return { qx: qx / n, qy: qy / n, qz: qz / n, qw: qw / n };
+    }
+    if (track === 2) {
+      var gb = dv.getUint8(off + 3);
+      return { throttle: dv.getUint8(off) / 255, brake: dv.getUint8(off + 1) / 255,
+               steer_rad: dv.getInt8(off + 2) / 127, gear: ghGear(gb), handbrake: (gb >> 7) & 1 };
+    }
+    if (track === 3) return { value: dv.getFloat32(off, true) };
+    return null; // tracks 4..6 are skipped by the caller via entry_size
+  }
+  function ghMetaValue(tag, dv, off, ln) {
+    if (tag === 0x00) {
+      var s = '';
+      for (var i = 0; i < ln; i++) s += String.fromCharCode(dv.getUint8(off + i));
+      return s;
+    }
+    if (tag === 0x03) {
+      var out = [];
+      for (var j = 0; j < ln / 4; j++) out.push(dv.getUint32(off + j * 4, true));
+      return out;
+    }
+    if ((tag === 0x01 || tag === 0x08 || tag === 0x09) && ln === 4) return dv.getFloat32(off, true);
+    if (ln === 4) return dv.getUint32(off, true);
+    if (ln === 8) return Number(dv.getBigUint64(off, true));
+    return null;
+  }
+  function parseGHST(ghst) {
+    var u8 = new Uint8Array(ghst);
+    if (u8[0] !== 0x47 || u8[1] !== 0x48 || u8[2] !== 0x53 || u8[3] !== 0x54) throw new Error('missing GHST magic');
+    var dv = new DataView(ghst.buffer, ghst.byteOffset, ghst.byteLength);
+    var end = 8 + dv.getUint32(4, true);
+    var version = u8[8];
+    if (version > 7) throw new Error('unsupported GHST version ' + version);
+    var r = ghVarint(u8, 9), trackMask = r[0], p = r[1];
+    var tracks = {};
+    for (var i = 0; i < 32; i++) {
+      if ((trackMask >> i) & 1) {
+        tracks[i] = { count: dv.getUint32(p, true), entry_size: u8[p + 4] };
+        p += 5;
+      }
+    }
+    var metaSize = dv.getUint16(p, true); p += 2;
+    var metaEnd = p + metaSize;
+    var meta = {};
+    while (p < metaEnd) {
+      var tag = u8[p], ln = u8[p + 1]; p += 2;
+      meta[tag] = ghMetaValue(tag, dv, p, ln);
+      p += ln;
+    }
+    var samples = { position: [], rotation: [], inputs: [] };
+    while (p < end) {
+      var chunkLen = dv.getUint32(p, true); p += 4;
+      var chunkEnd = p + chunkLen;
+      var t = dv.getUint32(p, true); p += 4;
+      while (p < chunkEnd) {
+        t += u8[p]; p += 1;
+        var rr = ghVarint(u8, p), mask = rr[0]; p = rr[1];
+        for (var k = 0; k < 7; k++) {
+          if (!((mask >> k) & 1)) continue;
+          var esize = tracks[k].entry_size;
+          var rec = null;
+          if (k === 0 || k === 1 || k === 2) rec = ghRecord(k, p, dv);
+          if (rec) { rec.t_ms = t; samples[k === 0 ? 'position' : k === 1 ? 'rotation' : 'inputs'].push(rec); }
+          p += esize;
+        }
+      }
+    }
+    return { version: version, tracks: tracks, meta: meta, samples: samples };
+  }
+  async function decodeGhost(b64) {
+    var bin = atob(b64);
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    if (u8.length < 12) throw new Error('ghost blob too small');
+    var size = Number(new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getBigUint64(0, true));
+    if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress ghosts');
+    var resp = await new Response(new Blob([u8.subarray(8)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+    var ghst = new Uint8Array(resp);
+    if (ghst.length !== size) throw new Error('ghost size mismatch');
+    return parseGHST(ghst);
+  }
+
+  // ── Board ──
+  function scopeParams() {
+    var p = ['stage=' + encodeURIComponent($('gh-stage').value)];
+    var car = $('gh-car').value; if (car) p.push('car=' + encodeURIComponent(car));
+    var cond = $('gh-cond').value; if (cond) p.push('conditions=' + encodeURIComponent(cond));
+    var phy = $('gh-phy').value; if (phy) p.push('physics=' + encodeURIComponent(phy));
+    return p.join('&');
+  }
+  function entryKey(en) { return en.username + '|' + en.vehicle_id + '|' + en.physics; }
+
+  async function loadBoard() {
+    boardBody.innerHTML = '<tr><td colspan="6" class="dim">Loading…</td></tr>';
+    try {
+      var res = await fetch(API_BOARD + '?' + scopeParams(), { headers: { 'Accept': 'application/json' } });
+      var data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'board failed');
+      boardEntries = data.entries || [];
+      renderBoard();
+      return boardEntries;
+    } catch (err) {
+      boardBody.innerHTML = '<tr><td colspan="6" class="dim">Could not load the ghost board: ' + esc(err.message) + '</td></tr>';
+      return null;
+    }
+  }
+
+  function renderBoard() {
+    if (!boardEntries.length) {
+      boardBody.innerHTML = '<tr><td colspan="6" class="dim">No stored times on this stage yet.</td></tr>';
+      return;
+    }
+    var html = [];
+    boardEntries.forEach(function (en, i) {
+      var key = entryKey(en);
+      var added = ghosts.some(function (g) { return g.key === key; });
+      var btn = added
+        ? '<span class="dr3-chip">In viewer</span>'
+        : '<button type="button" class="dr2-btn dr2-btn--ghost gh-add"' +
+          (en.has_ghost ? '' : ' disabled') + ' data-key="' + esc(key) + '">' +
+          (en.has_ghost ? 'Add' : 'No ghost') + '</button>';
+      html.push('<tr>' +
+        '<td class="is-pos">' + (i + 1) + '</td>' +
+        '<td><a href="' + root + '/profile/' + esc(en.username) + '">' + esc(en.username) + '</a></td>' +
+        '<td>' + esc(en.car_name) + '</td>' +
+        '<td class="dr3-al-center">' + esc(PHY_LABELS[en.physics] || en.physics) + '</td>' +
+        '<td class="is-num">' + fmtMs(en.time_ms) + '</td>' +
+        '<td class="dr3-al-center">' + btn + '</td></tr>');
+    });
+    boardBody.innerHTML = html.join('');
+  }
+
+  boardBody.addEventListener('click', function (e) {
+    var btn = e.target.closest('.gh-add');
+    if (!btn || btn.disabled) return;
+    var parts = btn.getAttribute('data-key').split('|');
+    addGhost({ username: parts[0], vehicle_id: parseInt(parts[1], 10), physics: parts[2] });
+  });
+
+  // ── Ghosts in the viewer ──
+  async function addGhost(en) {
+    if (ghosts.length >= MAX_GHOSTS) { setHint('Viewer is full (' + MAX_GHOSTS + ' ghosts max) — remove one first.'); return; }
+    var key = entryKey(en);
+    if (ghosts.some(function (g) { return g.key === key; })) return;
+    var params = scopeParams() + '&u=' + encodeURIComponent(en.username) +
+      '&vid=' + en.vehicle_id + '&phy=' + encodeURIComponent(en.physics || '');
+    setHint('Loading ' + en.username + '…');
+    try {
+      var res = await fetch(API_DATA + '?' + params, { headers: { 'Accept': 'application/json' } });
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      var parsed = await decodeGhost(data.ghost_b64);
+      ghosts.push({
+        key: key, username: en.username, car_name: en.car_name,
+        physics: en.physics || data.physics, time_ms: data.time_ms,
+        color: COLORS[ghosts.length % COLORS.length], data: parsed
+      });
+      buildDistanceCurves(ghosts[ghosts.length - 1]);
+      setHint('');
+      refresh();
+    } catch (err) {
+      setHint('Could not load ' + en.username + ': ' + err.message);
+    }
+  }
+
+  function removeGhost(key) {
+    ghosts = ghosts.filter(function (g) { return g.key !== key; });
+    ghosts.forEach(function (g, i) { g.color = COLORS[i]; });
+    clockT = Math.min(clockT, duration());
+    refresh();
+  }
+
+  cardsEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('.gh-rm');
+    if (btn) removeGhost(btn.getAttribute('data-key'));
+  });
+
+  // Cumulative distance + time arrays — the equal-distance delta axis.
+  function buildDistanceCurves(g) {
+    var pos = g.data.samples.position;
+    var d = [0], t = [pos[0].t_ms];
+    for (var i = 1; i < pos.length; i++) {
+      var a = pos[i - 1], b = pos[i];
+      d.push(d[i - 1] + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+      t.push(b.t_ms);
+    }
+    g.dArr = d; g.tArr = t;
+  }
+
+  function timeAtDistance(g, D) {
+    var d = g.dArr, t = g.tArr;
+    if (D <= d[0]) return t[0];
+    if (D >= d[d.length - 1]) return t[t.length - 1];
+    var lo = 0, hi = d.length - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (d[mid] <= D) lo = mid; else hi = mid; }
+    var f = (D - d[lo]) / ((d[hi] - d[lo]) || 1);
+    return t[lo] + f * (t[hi] - t[lo]);
+  }
+
+  function duration() {
+    var m = 0;
+    ghosts.forEach(function (g) { if (g.tArr.length) m = Math.max(m, g.tArr[g.tArr.length - 1]); });
+    return m;
+  }
+
+  // ── Interpolation (linear position / slerp rotation between samples) ──
+  function idxAt(arr, t) {
+    var lo = 0, hi = arr.length - 1, ans = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (arr[mid].t_ms <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return ans;
+  }
+
+  function posAt(g, t) {
+    var arr = g.data.samples.position;
+    if (!arr.length || t < arr[0].t_ms) return null;
+    var i = idxAt(arr, t);
+    var a = arr[i], b = arr[i + 1];
+    if (!b) return { x: a.x, y: a.y, z: a.z };
+    var f = (t - a.t_ms) / ((b.t_ms - a.t_ms) || 1);
+    return { x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y), z: a.z + f * (b.z - a.z) };
+  }
+
+  function quatAt(g, t) {
+    var arr = g.data.samples.rotation;
+    if (!arr.length) return null;
+    if (t <= arr[0].t_ms) return arr[0];
+    var i = idxAt(arr, t);
+    var a = arr[i], b = arr[i + 1];
+    if (!b) return arr[arr.length - 1];
+    var f = (t - a.t_ms) / ((b.t_ms - a.t_ms) || 1);
+    var dot = a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.qw * b.qw;
+    if (dot < 0) { b = { qx: -b.qx, qy: -b.qy, qz: -b.qz, qw: -b.qw }; dot = -dot; }
+    var th = Math.acos(Math.min(1, Math.max(-1, dot)));
+    if (th < 1e-4) return a;
+    var st = Math.sin(th);
+    var w1 = Math.sin((1 - f) * th) / st, w2 = Math.sin(f * th) / st;
+    return { qx: w1 * a.qx + w2 * b.qx, qy: w1 * a.qy + w2 * b.qy,
+             qz: w1 * a.qz + w2 * b.qz, qw: w1 * a.qw + w2 * b.qw };
+  }
+
+  // ── Canvas drawing (top-down: screen_x = -x, screen_y = z) ──
+  function sizeCanvas(cv) {
+    var rect = cv.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(50, rect.width), h = Math.max(50, rect.height);
+    var W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function fitBounds() {
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    ghosts.forEach(function (g) {
+      g.data.samples.position.forEach(function (p) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      });
+    });
+    if (!isFinite(minX)) return null;
+    var padX = (maxX - minX) * 0.04 + 2, padZ = (maxZ - minZ) * 0.04 + 2;
+    return { minX: minX - padX, maxX: maxX + padX, minZ: minZ - padZ, maxZ: maxZ + padZ };
+  }
+
+  function drawMap() {
+    if (!ghosts.length) return;
+    var s = sizeCanvas(mapCv);
+    var ctx = s.ctx;
+    ctx.clearRect(0, 0, s.w, s.h);
+    var b = fitBounds();
+    if (!b) return;
+    var scale = Math.min(s.w / (b.maxX - b.minX), s.h / (b.maxZ - b.minZ));
+    var ox = (s.w - (b.maxX - b.minX) * scale) / 2;
+    var oy = (s.h - (b.maxZ - b.minZ) * scale) / 2;
+    function PX(x) { return ox + (b.maxX - x) * scale; }
+    function PZ(z) { return oy + (z - b.minZ) * scale; }
+
+    ghosts.forEach(function (g, gi) {
+      var pos = g.data.samples.position;
+      if (pos.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(PX(pos[0].x), PZ(pos[0].z));
+      for (var i = 1; i < pos.length; i++) ctx.lineTo(PX(pos[i].x), PZ(pos[i].z));
+      ctx.strokeStyle = g.color;
+      ctx.globalAlpha = gi === 0 ? 0.95 : 0.8;
+      ctx.lineWidth = Math.max(1, scale * 0.6);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+
+    ghosts.forEach(function (g) {
+      var p = posAt(g, clockT);
+      if (!p) return;
+      var q = quatAt(g, clockT);
+      ctx.save();
+      ctx.translate(PX(p.x), PZ(p.z));
+      if (q) {
+        // World forward from the quaternion -> screen angle (screen_x = -x).
+        var fx = 2 * (q.qx * q.qz + q.qw * q.qy);
+        var fz = 1 - 2 * (q.qx * q.qx + q.qy * q.qy);
+        ctx.rotate(Math.atan2(-fx, -fz));
+      }
+      var r = Math.max(5, scale * 3);
+      ctx.beginPath();
+      ctx.moveTo(0, -r); ctx.lineTo(r * 0.7, r); ctx.lineTo(-r * 0.7, r); ctx.closePath();
+      ctx.fillStyle = g.color;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.8)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawDelta() {
+    if (ghosts.length < 2) { deltaCv.hidden = true; return; }
+    deltaCv.hidden = false;
+    var s = sizeCanvas(deltaCv);
+    var ctx = s.ctx;
+    ctx.clearRect(0, 0, s.w, s.h);
+    var base = ghosts[0];
+    var Dmax = Infinity;
+    ghosts.forEach(function (g) { Dmax = Math.min(Dmax, g.dArr[g.dArr.length - 1]); });
+    if (!isFinite(Dmax) || Dmax <= 0) return;
+
+    var N = 400, vals = [];
+    for (var i = 0; i < N; i++) {
+      var D = (i / (N - 1)) * Dmax;
+      var tb = timeAtDistance(base, D);
+      var row = [tb];
+      ghosts.forEach(function (g) { row.push(timeAtDistance(g, D) - tb); });
+      vals.push(row);
+    }
+    var yMin = 0, yMax = 0;
+    vals.forEach(function (v) { for (var k = 1; k < v.length; k++) { if (v[k] < yMin) yMin = v[k]; if (v[k] > yMax) yMax = v[k]; } });
+    var span = Math.max(600, (yMax - yMin) * 1.3);
+    var mid = (yMax + yMin) / 2;
+    var lo = mid - span / 2, hi = mid + span / 2;
+
+    var mL = 56, mR = 14, mT = 18, mB = 30;
+    var pw = s.w - mL - mR, ph = s.h - mT - mB;
+    function X(D) { return mL + (D / Dmax) * pw; }
+    function Y(v) { return mT + ((hi - v) / (hi - lo)) * ph; }
+
+    // Grid + axis labels.
+    ctx.font = '12px "Roboto Condensed", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.strokeStyle = 'rgba(255,255,255,.12)';
+    ctx.lineWidth = 1;
+    var xStep = niceStep(Dmax / 5);
+    for (var D = 0; D <= Dmax; D += xStep) {
+      ctx.beginPath(); ctx.moveTo(X(D), mT); ctx.lineTo(X(D), mT + ph); ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillText(Math.round(D) + ' m', X(D), s.h - 10);
+    }
+    var yStep = niceStep((hi - lo) / 5);
+    for (var v = Math.ceil(lo / yStep) * yStep; v <= hi; v += yStep) {
+      ctx.beginPath(); ctx.moveTo(mL, Y(v)); ctx.lineTo(mL + pw, Y(v)); ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText((v / 1000).toFixed(1) + 's', mL - 8, Y(v) + 4);
+    }
+    // Zero line.
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(255,255,255,.5)';
+    ctx.beginPath(); ctx.moveTo(mL, Y(0)); ctx.lineTo(mL + pw, Y(0)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Curves (vs the first-added ghost).
+    for (var k = 1; k < ghosts.length; k++) {
+      ctx.beginPath();
+      for (var j = 0; j < N; j++) {
+        var px = X((j / (N - 1)) * Dmax), py = Y(vals[j][k]);
+        if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = ghosts[k].color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    // Legend.
+    var lx = mL + 8;
+    for (var m = 0; m < ghosts.length; m++) {
+      ctx.fillStyle = ghosts[m].color;
+      ctx.fillRect(lx, 6, 14, 4);
+      ctx.fillStyle = 'rgba(255,255,255,.7)';
+      ctx.textAlign = 'left';
+      var label = m === 0 ? ghosts[m].username + ' (ref)' : ghosts[m].username;
+      ctx.fillText(label, lx + 18, 11);
+      lx += 18 + ctx.measureText(label).width + 22;
+    }
+  }
+
+  function niceStep(raw) {
+    var pow = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var n = raw / pow;
+    var f = n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10;
+    return f * pow;
+  }
+
+  // ── UI refresh + playback ──
+  function updateClock() { clockEl.textContent = fmtMs(clockT) + ' / ' + fmtMs(duration()); }
+
+  function refresh() {
+    var html = [];
+    ghosts.forEach(function (g) {
+      var meta = g.data.meta || {};
+      var pen = meta[0x10] || 0;
+      html.push('<div class="dr3-ghostcard" style="border-left-color:' + g.color + '">' +
+        '<span class="dr3-ghostcard__name"><a href="' + root + '/profile/' + esc(g.username) + '">' + esc(g.username) + '</a></span>' +
+        '<span class="dr3-ghostcard__meta">' + esc(g.car_name) + ' · ' + esc(PHY_LABELS[g.physics] || g.physics) + '</span>' +
+        '<span class="dr3-ghostcard__time">' + fmtMs(g.time_ms) +
+        (pen ? ' <b class="dr3-ghostcard__pen">+' + (pen / 1000).toFixed(1) + 's</b>' : '') + '</span>' +
+        '<button type="button" class="gh-rm" data-key="' + esc(g.key) + '" aria-label="Remove ghost">×</button></div>');
+    });
+    cardsEl.innerHTML = html.join('');
+    view.hidden = !ghosts.length;
+    scrub.max = String(Math.max(1000, duration()));
+    if (clockT > duration()) clockT = duration();
+    scrub.value = String(clockT);
+    updateClock();
+    renderBoard();
+    drawMap();
+    drawDelta();
+  }
+
+  function tick(ts) {
+    if (lastFrame == null) lastFrame = ts;
+    var dt = ts - lastFrame;
+    lastFrame = ts;
+    if (playing && ghosts.length) {
+      clockT += dt * parseFloat(speedSel.value);
+      if (clockT >= duration()) { clockT = duration(); playing = false; playBtn.textContent = 'Play'; }
+      scrub.value = String(clockT);
+      updateClock();
+    }
+    drawMap();
+    requestAnimationFrame(tick);
+  }
+
+  playBtn.addEventListener('click', function () {
+    if (!ghosts.length) return;
+    if (clockT >= duration()) clockT = 0;
+    playing = !playing;
+    playBtn.textContent = playing ? 'Pause' : 'Play';
+  });
+  scrub.addEventListener('input', function () {
+    clockT = parseFloat(scrub.value);
+    updateClock();
+    drawMap();
+  });
+  speedSel.addEventListener('change', function () { /* speed read live in tick */ });
+  window.addEventListener('resize', function () { drawMap(); drawDelta(); });
+
+  loadBoard().then(function (entries) {
+    // Deep link from a leaderboard Ghost cell: pre-add that one ghost.
+    if (!AUTO.u || !entries) return;
+    var en = entries.filter(function (x) {
+      return x.username === AUTO.u && x.vehicle_id === AUTO.vid &&
+        (!AUTO.phy || x.physics === AUTO.phy);
+    })[0];
+    if (en && en.has_ghost) addGhost(en);
+  });
+  requestAnimationFrame(tick);
+})();
+</script>
+{% endblock %}

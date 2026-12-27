@@ -164,13 +164,15 @@
         <col style="width:calc(200*var(--px))"><col style="width:calc(140*var(--px))"><col style="width:calc(120*var(--px))">
         {% if show_physics %}<col style="width:calc(120*var(--px))">{% endif %}
         <col style="width:calc(120*var(--px))"><col style="width:calc(100*var(--px))">
+        <col style="width:calc(90*var(--px))">
         {% for i in range(split_count) %}<col style="width:calc(90*var(--px))">{% endfor %}
         {% if not is_rx %}<col style="width:calc(90*var(--px))">{% endif %}
       </colgroup>
       <thead>
-        <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num dr3-al-right">Deg.</th><th class="dr3-al-center">Tyres</th><th class="is-num dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th class="dr3-al-center">Source</th>{% if show_physics %}<th class="dr3-al-center">Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th>{% for i in range(split_count) %}<th class="is-num split-col dr3-al-right">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num dr3-al-right">Penalty</th>{% endif %}</tr>
+        <tr><th class="is-pos">#</th><th>Driver</th><th>Vehicle</th><th class="is-num dr3-al-right">Deg.</th><th class="dr3-al-center">Tyres</th><th class="is-num dr3-al-center">Spares</th><th class="dr3-al-center">Input</th><th class="dr3-al-center">Camera</th><th class="dr3-al-center">Source</th>{% if show_physics %}<th class="dr3-al-center">Physics</th>{% endif %}<th class="is-num">Time</th><th class="is-num">Diff 1st</th><th class="dr3-al-center">Ghost</th>{% for i in range(split_count) %}<th class="is-num split-col dr3-al-right">{{ split_word }} #{{ i + 1 }}</th>{% endfor %}{% if not is_rx %}<th class="is-num dr3-al-right">Penalty</th>{% endif %}</tr>
       </thead>
     <tbody id="lb-board-body">
+      {% set ghost_car = (vehicle_id|string) if vehicle_id else (('class-' ~ car_class_id|string) if car_class_id is not none else '') %}
       {% for r in rows %}
       <tr class="board-row">
         <td class="is-pos">{{ r.pos }}</td>
@@ -185,11 +187,12 @@
         {% if show_physics %}<td class="dr3-al-center">{{ r.physics_label }}</td>{% endif %}
         <td class="is-num">{{ r.time_text }}</td>
         <td class="is-num">{{ r.diff_str or '—' }}</td>
+        <td class="dr3-al-center">{% if r.has_ghost %}<a class="dr3-chip" href="{{ url_for('preview.ghost', stage=track, car=ghost_car, conditions=(sel_conditions|string) if sel_conditions else '', u=r.username, vid=r.vehicle_id, phy=r.physics) }}">Ghost</a>{% else %}<span class="ink">—</span>{% endif %}</td>
         {% for v in r.splits %}<td class="is-num split-col dr3-al-right">{% if v is not none %}{{ '%.3f'|format(v) }}{% else %}-{% endif %}</td>{% endfor %}
         {% if not is_rx %}<td class="is-num dr3-al-right">{% if r.penalty_text %}{{ r.penalty_text }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endif %}
       </tr>
       {% else %}
-      <tr><td colspan="{{ 11 + split_count + (0 if is_rx else 1) + (1 if show_physics else 0) }}" class="dim">No times yet.</td></tr>
+      <tr><td colspan="{{ 12 + split_count + (0 if is_rx else 1) + (1 if show_physics else 0) }}" class="dim">No times yet.</td></tr>
       {% endfor %}
     </tbody>
     {% else %}

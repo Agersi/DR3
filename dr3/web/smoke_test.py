@@ -3852,6 +3852,109 @@ def main() -> int:
     check('tt all-board: no best_times row ever files under physics=all',
           _all_physics_rows == 0, f'n={_all_physics_rows}')
 
+    # 8a-F. Site ghost viewer: the public /api/ghosts/board + /api/ghosts/data
+    # endpoints (the /ghost page fetches them client-side) and the leaderboard
+    # Ghost column that deep-links into it. Same rows as the in-game board, but
+    # grouped per driver+car+model — no 'all' merge on the site.
+    r = client.get('/api/ghosts/board?stage=580&conditions=5')
+    _gb = r.get_json() or {}
+    _gb_entries = _gb.get('entries') or []
+    check('ghost board: one row per driver+car+model, ranked, ghost flags',
+          r.status_code == 200 and _gb.get('ok') is True
+          and [(e['username'], e['vehicle_id'], e['physics'], e['time_ms'], e['has_ghost'])
+               for e in _gb_entries] == [
+              ('smokedriver', 532, 'epm', 150000, True),
+              ('smokedriver', 532, 'orig', 160000, True),
+              ('ghostdriver', 532, 'orig', 170000, True),
+              ('smokedriver', 513, 'orig', 195000, False)],
+          str(_gb_entries))
+
+    r = client.get('/api/ghosts/board?stage=580&conditions=5&car=532')
+    _gb_car = (r.get_json() or {}).get('entries') or []
+    check('ghost board: car filter scopes to that vehicle',
+          [e['vehicle_id'] for e in _gb_car] == [532, 532, 532], str(_gb_car))
+
+    r = client.get('/api/ghosts/board?stage=580&conditions=5&physics=orig')
+    _gb_phy = (r.get_json() or {}).get('entries') or []
+    check('ghost board: physics filter scopes to that model',
+          [(e['username'], e['vehicle_id']) for e in _gb_phy] == [
+              ('smokedriver', 532), ('ghostdriver', 532), ('smokedriver', 513)],
+          str(_gb_phy))
+
+    from app.leaderboard import stage_options as _so
+    r = client.get('/api/ghosts/board')
+    _gb_def = r.get_json() or {}
+    check('ghost board: no stage arg falls back to the first catalog stage',
+          r.status_code == 200 and _gb_def.get('ok') is True
+          and _gb_def.get('stage') == _so()[0][1][0][0], str(_gb_def))
+
+    # Data endpoint: the exact stored blob per board row.
+    r = client.get('/api/ghosts/data?stage=580&conditions=5&u=smokedriver&vid=532&phy=epm')
+    _gd = r.get_json() or {}
+    check('ghost data: epm row serves its exact stored blob',
+          r.status_code == 200 and _gd.get('ok') is True
+          and _gd.get('ghost_b64') == 'ZXBt' and _gd.get('time_ms') == 150000
+          and _gd.get('physics') == 'epm', str(_gd))
+    r = client.get('/api/ghosts/data?stage=580&u=smokedriver&vid=532&phy=orig')
+    check('ghost data: orig row serves its exact stored blob',
+          (r.get_json() or {}).get('ghost_b64') == 'Y2x1Yg==', str(r.get_json()))
+    r = client.get('/api/ghosts/data?stage=580&u=ghostdriver&vid=532')
+    _gd_gh = (r.get_json() or {}).get('ghost_b64') or ''
+    check('ghost data: full stored wrapper round-trips byte-for-byte',
+          r.status_code == 200 and base64.b64decode(_gd_gh) == _gh_blob, '')
+    _raw = base64.b64decode(_gd_gh)
+    _inner = _zlib.decompress(_raw[8:])
+    _sec_off = _inner.find(b'\x03\x08')
+    check('ghost data: stored blob decodes to GHST v7 with the posted times',
+          _inner[:4] == b'GHST' and _inner[8] == 7 and _sec_off >= 0
+          and _struct.unpack('<2I', _inner[_sec_off + 2:_sec_off + 10]) == (50000, 120000),
+          f'head={_inner[:9]!r}')
+
+    r = client.get('/api/ghosts/data?stage=580&u=smokedriver&vid=513')
+    check('ghost data: row without a stored ghost -> 404',
+          r.status_code == 404, f'status={r.status_code}')
+    r = client.get('/api/ghosts/data?stage=580&u=nosuchdriver&vid=532')
+    check('ghost data: unknown driver -> 404', r.status_code == 404, f'status={r.status_code}')
+    r = client.get('/api/ghosts/data?u=smokedriver&vid=532')
+    check('ghost data: missing stage -> 400', r.status_code == 400, f'status={r.status_code}')
+    r = client.get('/api/ghosts/data?stage=580&vid=532')
+    check('ghost data: missing u -> 400', r.status_code == 400, f'status={r.status_code}')
+    r = client.get('/api/ghosts/data?stage=580&u=smokedriver')
+    check('ghost data: missing vid -> 400', r.status_code == 400, f'status={r.status_code}')
+    # The car scope applies to the lookup too — a filter that excludes the row
+    # vehicle yields 404.
+    r = client.get('/api/ghosts/data?stage=580&u=smokedriver&vid=532&car=513')
+    check('ghost data: car scope excluding the row -> 404',
+          r.status_code == 404, f'status={r.status_code}')
+
+    # The /ghost page itself: picker + board container + deep-link context.
+    r = client.get('/ghost?stage=580&conditions=5')
+    _gh_page = r.get_data(as_text=True)
+    check('ghost page: renders the picker + board + viewer containers',
+          r.status_code == 200 and 'id="gh-form"' in _gh_page
+          and 'id="gh-board-body"' in _gh_page and 'id="gh-map"' in _gh_page
+          and '<option value="580" selected' in _gh_page, f'status={r.status_code}')
+    r = client.get('/ghost?stage=580&conditions=5&u=smokedriver&vid=532&phy=epm')
+    _gh_auto = r.get_data(as_text=True)
+    check('ghost page: leaderboard deep-link carries the auto-add context',
+          '"u": "smokedriver"' in _gh_auto and '"vid": 532' in _gh_auto
+          and '"phy": "epm"' in _gh_auto, '')
+
+    # Leaderboard Ghost column: a link chip on rows with a stored ghost (the
+    # board scope + that row's coordinates), a dash otherwise.
+    r = client.get('/leaderboard?stage=580&conditions=5')
+    _lb_gh = r.get_data(as_text=True)
+    check('site lb: Ghost column header present in times mode',
+          '<th class="dr3-al-center">Ghost</th>' in _lb_gh, '')
+    # Stage 580's location (Spain rally) does not offer conditions_id 5, so the
+    # board scope carries an empty conditions — both pages drop unknown values.
+    check('site lb: ghost rows link into the viewer with row coordinates',
+          'href="/ghost?stage=580&amp;car=&amp;conditions=&amp;u=smokedriver&amp;vid=532&amp;phy=epm"' in _lb_gh
+          and 'href="/ghost?stage=580&amp;car=&amp;conditions=&amp;u=ghostdriver&amp;vid=532&amp;phy=orig"' in _lb_gh,
+          str(re.findall(r'href="(/ghost[^"]*)"', _lb_gh)))
+    check('site lb: ghostless row shows a dash, not a link',
+          _lb_gh.count('/ghost?stage=580') == 3 and '<span class="ink">—</span>' in _lb_gh, '')
+
     # 8b. Rallycross best-row attribution (2026-11-28 regression): the per-lap
     # PostTime files a compound=0 placeholder with run_id NULL; the stage-detail
     # follow-up carries the STAGE TOTAL — slower than the stored best lap, so

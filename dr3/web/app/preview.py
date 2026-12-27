@@ -2257,6 +2257,289 @@ def leaderboard():
     return render_template('dr2_leaderboard.html', **_leaderboard_context())
 
 
+# ── Ghost viewer ────────────────────────────────────────────────────────────
+# Public, read-only. A TT ghost is already public in-game data (anyone on a TT
+# board can pull any row's blob via GhostCar.Download), so these need no auth —
+# the same stance as /api/vehicles/data below.
+
+def _ghost_board_rows(track, *, vehicle_id=None, vehicle_ids=None,
+                      conditions=None, physics=None):
+    """One row per driver + car + physics model — the site's ghost board.
+
+    Mirrors best_times_board's grouping (fastest stored run per
+    username+vehicle_id+model) so a leaderboard Ghost link and an /ghost picker
+    point at the same stored blob. No 'all' merge: comparing one driver across
+    models is a feature, not a collapse."""
+    from .db import db
+    from .leaderboard import PHYSICS_VALUES
+    from .models import TimeTrialEntry
+    from .scoring import vehicle_meta
+
+    q = db.session.query(TimeTrialEntry).filter(
+        TimeTrialEntry.track == str(track)[:8])
+    if vehicle_ids is not None:
+        q = q.filter(TimeTrialEntry.vehicle_id.in_(list(vehicle_ids)))
+    elif vehicle_id is not None:
+        q = q.filter(TimeTrialEntry.vehicle_id == int(vehicle_id))
+    if conditions is not None:
+        q = q.filter(TimeTrialEntry.conditions == str(conditions))
+    if physics in PHYSICS_VALUES:   # 'all'/None -> every model
+        q = q.filter(TimeTrialEntry.physics == physics)
+
+    by_group = {}
+    for e in q.all():
+        key = (e.username, e.vehicle_id, e.physics or 'orig')
+        cur = by_group.get(key)
+        if cur is None or (e.stage_time_ms or 0) < (cur.stage_time_ms or 0):
+            by_group[key] = e
+
+    rows = []
+    for name, vid, phy in by_group:
+        e = by_group[(name, vid, phy)]
+        car_name, car_class = vehicle_meta(vid)
+        rows.append({
+            'username': name,
+            'vehicle_id': vid,
+            'car_name': car_name,
+            'physics': phy,
+            'time_ms': e.stage_time_ms or 0,
+            'has_ghost': bool(e.ghost_data_b64),
+        })
+    rows.sort(key=lambda r: (r['time_ms'], r['username']))
+    return rows
+
+
+def _ghost_car_arg():
+    """(vehicle_id, vehicle_ids) from the shared `car` query arg — a bare id or
+    class-<id>; mirrors the leaderboard's two-select car handling."""
+    from .scoring import VEHICLES
+
+    raw = (request.args.get('car') or '').strip()
+    if raw.isdigit():
+        return int(raw), None
+    if raw.startswith('class-'):
+        tail = raw[len('class-'):]
+        if tail.isdigit():
+            cid = int(tail)
+            return None, sorted(vid for vid, meta in VEHICLES.items()
+                                if int(meta['class']) == cid)
+    return None, None
+
+
+def _ghost_physics_arg():
+    from .leaderboard import PHYSICS_VALUES
+
+    raw = (request.args.get('physics') or request.args.get('phy') or '').strip()
+    return raw if raw in set(PHYSICS_VALUES) else None
+
+
+@preview_bp.get('/api/ghosts/board')
+def ghosts_board():
+    """The site ghost board for a stage (+ optional car/class, conditions,
+    physics): the fastest stored run per driver+car+model, each flagged with
+    whether a ghost blob is stored — the /ghost picker list."""
+    from .leaderboard import stage_options
+
+    def _int_arg(name):
+        raw = (request.args.get(name) or '').strip()
+        return int(raw) if raw.isdigit() else None
+
+    track = _int_arg('stage')
+    if track is None:
+        stages = stage_options()
+        track = stages[0][1][0][0] if stages else None
+    if track is None:
+        return jsonify({'ok': False, 'error': 'no catalog stages'}), 400
+
+    vehicle_id, vehicle_ids = _ghost_car_arg()
+    conditions = _int_arg('conditions')
+    physics = _ghost_physics_arg()
+    try:
+        rows = _ghost_board_rows(track, vehicle_id=vehicle_id,
+                                 vehicle_ids=vehicle_ids, conditions=conditions,
+                                 physics=physics)
+    except Exception:
+        rows = []
+    return jsonify({'ok': True, 'stage': track, 'entries': rows,
+                    'total': len(rows)})
+
+
+@preview_bp.get('/api/ghosts/data')
+def ghosts_data():
+    """The stored ghost blob (base64) for one board row.
+
+    Identified by the exact coordinates a leaderboard Ghost link carries: stage +
+    car scope + conditions + physics + the driver's username + that driver's
+    vehicle_id. Returns the exact GHST wrapper base64 stored from their fastest
+    run in scope — 404 when no row or no ghost is stored."""
+    from .db import db
+    from .models import TimeTrialEntry
+    from .scoring import vehicle_meta
+
+    def _int_arg(name):
+        raw = (request.args.get(name) or '').strip()
+        return int(raw) if raw.isdigit() else None
+
+    track = _int_arg('stage')
+    username = (request.args.get('u') or '').strip()
+    vid = _int_arg('vid')
+    if track is None or not username or vid is None:
+        return jsonify({'ok': False, 'error': 'missing stage/u/vid'}), 400
+
+    vehicle_id, vehicle_ids = _ghost_car_arg()
+    conditions = _int_arg('conditions')
+    physics = _ghost_physics_arg()
+
+    q = db.session.query(TimeTrialEntry).filter(
+        TimeTrialEntry.track == str(track)[:8],
+        TimeTrialEntry.username == username,
+        TimeTrialEntry.vehicle_id == vid)
+    if vehicle_ids is not None:
+        q = q.filter(TimeTrialEntry.vehicle_id.in_(vehicle_ids))
+    elif vehicle_id is not None:
+        q = q.filter(TimeTrialEntry.vehicle_id == int(vehicle_id))
+    if conditions is not None:
+        q = q.filter(TimeTrialEntry.conditions == str(conditions))
+    if physics is not None:
+        q = q.filter(TimeTrialEntry.physics == physics)
+
+    best = None
+    for e in q.all():
+        if best is None or (e.stage_time_ms or 0) < (best.stage_time_ms or 0):
+            best = e
+    if best is None or not best.ghost_data_b64:
+        return jsonify({'ok': False, 'error': 'no ghost stored for that entry'}), 404
+
+    car_name, car_class = vehicle_meta(vid)
+    return jsonify({
+        'ok': True,
+        'username': username,
+        'vehicle_id': vid,
+        'car_name': car_name,
+        'physics': best.physics or 'orig',
+        'time_ms': best.stage_time_ms or 0,
+        'ghost_b64': best.ghost_data_b64,
+    })
+
+
+def _ghost_context():
+    """Picker + header context for the /ghost viewer page.
+
+    Reuses the leaderboard's catalog-driven selects (location/stage, car,
+    conditions, physics) so the two pickers feel identical; the board itself is
+    fetched client-side from /api/ghosts/board."""
+    from .leaderboard import (
+        PHYSICS_VALUES, car_options, physics_options, stage_info, stage_options,
+    )
+    from .scoring import VEHICLES, vehicle_meta
+    from dr2server.game_data import (
+        Location, Track, VEHICLE_CLASSES, stage_conditions_options_for_location,
+    )
+
+    stages = stage_options()
+    cars = car_options()
+
+    def _int_arg(name):
+        raw = (request.args.get(name) or '').strip()
+        return int(raw) if raw.isdigit() else None
+
+    track = _int_arg('stage')
+    vehicle_id, vehicle_ids = _ghost_car_arg()
+    conditions = _int_arg('conditions')
+    physics = _ghost_physics_arg()
+
+    # Same two-select location/stage resolution as the leaderboard: a just-picked
+    # Location still carries the previous Stage; on conflict the picked location
+    # wins (its first stage is auto-selected).
+    _loc_by_name = {l.display_name: l for l in Location}
+    loc_sel = None
+    raw_loc = (request.args.get('loc') or '').strip()
+    if raw_loc.isdigit():
+        try:
+            loc_sel = Location(int(raw_loc))
+        except ValueError:
+            loc_sel = None
+    track_loc = None
+    if track is not None:
+        try:
+            track_loc = Track(int(track)).location
+        except (ValueError, TypeError):
+            pass
+    if track_loc is not None and loc_sel is not None and track_loc is not loc_sel:
+        track = None
+    if track is not None and track_loc is not None:
+        loc_sel = track_loc
+    elif loc_sel is not None:
+        opts = next((o for n, o in stages if _loc_by_name.get(n) is loc_sel), [])
+        track = opts[0][0] if opts else None
+    if track is None and stages:
+        track = stages[0][1][0][0]
+
+    try:
+        cur_loc = Track(int(track)).location if track is not None else None
+    except (ValueError, TypeError):
+        cur_loc = None
+
+    rally_locs, rx_locs, stage_opts = [], [], []
+    for name, opts in stages:
+        l = _loc_by_name.get(name)
+        if l is None:
+            continue
+        (rx_locs if l.discipline == 'rallycross' else rally_locs).append((int(l), name))
+        if cur_loc is not None and l is cur_loc:
+            stage_opts = opts
+    loc_groups = [('Rally', rally_locs), ('Rallycross', rx_locs)]
+
+    conditions_options = []
+    if track is not None:
+        try:
+            conditions_options = stage_conditions_options_for_location(
+                Track(int(track)).location)
+        except (ValueError, TypeError):
+            conditions_options = []
+    if conditions is not None and \
+            conditions not in {cid for cid, _ in conditions_options}:
+        conditions = None
+
+    car_arg = (request.args.get('car') or '').strip()
+    car_class_id = None
+    if car_arg.startswith('class-') and car_arg[len('class-'):].isdigit():
+        car_class_id = int(car_arg[len('class-'):])
+
+    car_name, car_class = ('', '')
+    if vehicle_id is not None and vehicle_id in VEHICLES:
+        car_name, car_class = vehicle_meta(vehicle_id)
+    elif car_class_id is not None:
+        car_name = VEHICLE_CLASSES.get(car_class_id, f'Class {car_class_id}')
+
+    return {
+        'loc_groups': loc_groups,
+        'cur_loc': int(cur_loc) if cur_loc is not None else None,
+        'stage_opts': stage_opts,
+        'cars': cars,
+        'class_ids': {label: int(cid) for cid, label in VEHICLE_CLASSES.items()},
+        'track': track,
+        'vehicle_id': vehicle_id,
+        'car_class_id': car_class_id,
+        'stage_info': stage_info(track) if track else {},
+        'car_name': car_name,
+        'car_class': car_class,
+        'conditions_options': conditions_options,
+        'physics_options': physics_options(),
+        'sel_conditions': conditions,
+        'sel_physics': physics,
+        # Leaderboard deep-link: pre-add this one ghost on load.
+        'auto_u': (request.args.get('u') or '').strip(),
+        'auto_vid': _int_arg('vid'),
+        'auto_phy': ((request.args.get('phy') or '').strip() or None),
+    }
+
+
+@preview_bp.get('/ghost')
+def ghost():
+    return render_template('dr2_ghost.html', **_ghost_context())
+
+
 @preview_bp.get('/vehicles')
 def vehicles():
     return render_template('dr2_vehicles.html', **_vehicles_context())

@@ -418,6 +418,9 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
             'tyre_damage': ([{'s': 0, 'd': d, 'd0': d0}]
                             if e.tyre_compound else []),
             'conditions_label': cond_label,
+            # A stored TT ghost blob for this exact row — the Ghost column
+            # links it to the /ghost viewer.
+            'has_ghost': bool(e.ghost_data_b64),
         })
     # Split columns: rally stages follow the game's max-time limit (15 min ->
     # 4 sectors, 30 min -> 8). The RX board is about the best LAP — an RX event
@@ -455,7 +458,9 @@ def best_times_board(track, vehicle_id, *, vehicle_ids=None, conditions=None,
             'flag_url': r['flag_url'],
             'tyres': [r['compound']] if r['compound'] else [],
             'spares': r['spares'],
+            'physics': r['physics'],
             'physics_label': PHYSICS_LABELS.get(r['physics'], r['physics']),
+            'has_ghost': r['has_ghost'],
             'input': r['input'],
             'degrad_text': _degrad_text(r['degrad']),
             'vr': r['vr'],

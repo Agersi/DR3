@@ -26,7 +26,7 @@ SITE_DESCRIPTION = 'DR3 - The backend server for LegacyOverhaul'
 INDEXABLE_ENDPOINTS = {
     'preview.home', 'preview.clubs', 'preview.club', 'preview.leaderboard',
     'preview.vehicles', 'preview.drivers', 'preview.profile', 'preview.install',
-    'preview.downloads', 'preview.about',
+    'preview.downloads', 'preview.about', 'preview.ghost',
 }
 
 
