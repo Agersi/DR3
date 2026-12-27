@@ -584,6 +584,26 @@ def main() -> int:
           and 'attachment' in (r.headers.get('Content-Disposition') or ''),
           f'status={r.status_code}')
 
+    # DR2 root /downloads page + public LO version endpoint (the smoke suite
+    # leaves two published releases behind: 0.96 and the latest 0.96.1).
+    r = client.get('/downloads')
+    html = r.get_data(as_text=True)
+    # v0.96 is a prefix of v0.96.1 — match the standalone 0.96 row with a regex.
+    _m_old = re.search(r'v0\.96(?![.\d])', html)
+    check('DR2 downloads: lists both published releases, latest first',
+          r.status_code == 200
+          and 'v0.96.1' in html and _m_old is not None
+          and html.find('v0.96.1') < _m_old.start()   # latest row first
+          and '/download/lo/0.96.1' in html and '/download/lo/0.96' in html,
+          f'status={r.status_code}')
+    r = client.get('/api/lo/version')
+    _vjson = r.get_json() or {}
+    check('DR2 lo-version: public endpoint answers the latest version as a string',
+          r.status_code == 200 and _vjson.get('ok') is True
+          and isinstance(_vjson.get('version'), str) and _vjson['version'] == '0.96.1'
+          and r.get_data(as_text=True).count('"version"') == 1,
+          f'status={r.status_code} body={r.data[:160]!r}')
+
     r = client.post('/old/login', data={'username': 'smokedriver', 'password': 'password123'})
     check('login', r.status_code in (302, 200), f'status={r.status_code}')
 

@@ -26,7 +26,7 @@ SITE_DESCRIPTION = 'DR3 - The backend server for LegacyOverhaul'
 INDEXABLE_ENDPOINTS = {
     'preview.home', 'preview.clubs', 'preview.club', 'preview.leaderboard',
     'preview.vehicles', 'preview.drivers', 'preview.profile', 'preview.install',
-    'preview.about',
+    'preview.downloads', 'preview.about',
 }
 
 
@@ -274,6 +274,7 @@ def _create_schema(db) -> None:
     _ensure_best_times_compound(db)
     _ensure_stage_run_columns(db)
     _ensure_club_stage_states(db)
+    _ensure_download_asset_versioning(db)
 
 
 def _rename_legacy_tables(db) -> None:
@@ -401,6 +402,66 @@ def _ensure_draft_permanent_column(db) -> None:
         # Lost the boot race to another worker adding the same column.
         if '1060' not in str(e) and 'duplicate column' not in str(e):
             raise
+
+
+def _ensure_download_asset_versioning(db) -> None:
+    """Versioned LO download area (2026-12-27): the single 'lo' asset row
+    becomes one row per uploaded version. Migrate the live table — rename
+    enabled -> published, add version/label/published_at, and drop the unique
+    index on `key` so several rows can share key='lo'. create_all covers fresh
+    databases; this is a no-op there (works on SQLite and MySQL)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    insp = db.inspect(db.engine)
+    cols = {c['name'] for c in insp.get_columns('download_assets')}
+    dialect = db.engine.dialect.name
+
+    if 'published' not in cols:
+        if 'enabled' in cols:
+            stmt = (
+                'ALTER TABLE download_assets CHANGE `enabled` `published` '
+                'TINYINT(1) NOT NULL DEFAULT 1'
+                if dialect == 'mysql' else
+                'ALTER TABLE download_assets RENAME COLUMN enabled TO published')
+            try:
+                with db.engine.begin() as conn:
+                    conn.execute(text(stmt))
+            except OperationalError as e:
+                # Boot race: another worker renamed first -> unknown column.
+                if '1054' not in str(e) and 'unknown column' not in str(e).lower():
+                    raise
+
+    for name, ddl in {
+        'version': 'VARCHAR(16) NULL',
+        'label': 'VARCHAR(120) NULL',
+        'published_at': 'DATETIME NULL',
+    }.items():
+        if name in cols:
+            continue
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text(f'ALTER TABLE download_assets ADD COLUMN {name} {ddl}'))
+        except OperationalError as e:
+            # Lost the boot race to another worker adding the same column.
+            if '1060' not in str(e) and 'duplicate column' not in str(e):
+                raise
+
+    # Several rows share key='lo' now — the old unique index must go. The
+    # live MySQL index name may itself carry backticks, so strip before quoting.
+    for idx in insp.get_indexes('download_assets'):
+        names = [str(c).strip('`"') for c in (idx.get('column_names') or [])]
+        if not (idx.get('unique') and names == ['key']):
+            continue
+        idx_name = str(idx['name']).strip('`"')
+        quote = '`' if dialect == 'mysql' else '"'
+        stmt = (f'ALTER TABLE download_assets DROP INDEX {quote}{idx_name}{quote}'
+                if dialect == 'mysql' else f'DROP INDEX {quote}{idx_name}{quote}')
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text(stmt))
+        except OperationalError:
+            pass   # another worker dropped it first
 
 
 def _ensure_tt_splits_column(db) -> None:

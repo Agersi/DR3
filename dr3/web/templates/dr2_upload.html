@@ -4,37 +4,78 @@
 <p class="dr2-breadcrumb">Upload</p>
 <div class="dr2-header">Upload</div>
 
-<p class="dr3-prose">This page manages the LegacyOverhaul zip behind the <a href="{{ url_for('preview.install') }}">install page</a>'s Download button. Upload a new build to replace the current one, or toggle whether it is downloadable.</p>
+<p class="dr3-prose">This page manages the versioned LegacyOverhaul download area behind the <a href="{{ url_for('preview.install') }}">install page</a>'s Download button. Upload a build, review the detected version, then save it as a release. The highest <strong>published</strong> version is what the mod's in-game update check reports; unpublish a release to pull it and roll players back to the previous number.</p>
+
+{% if staged_name %}
+<section class="dr3-card">
+  <h2 class="dr3-card__title">Review upload</h2>
+  <div class="dr3-note">File: {{ staged_name }} ({{ ((staged_size or 0) / 1048576) | round(1) }} MB)</div>
+  <p class="dr3-prose">The version was detected from the package — check it before saving. A release must be higher than the current latest{% if latest %} (v{{ latest.version }}){% else %} so far{% endif %}; files without a version never count for "latest".</p>
+  <form method="post" action="{{ url_for('preview.upload_save') }}" class="dr3-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="dr3-field" for="up-version">
+      <span>Version</span>
+      <input id="up-version" name="version" value="{{ staged_version or '' }}" placeholder="0.96" required>
+    </label>
+    <label class="dr3-field" for="up-label">
+      <span>Label (optional)</span>
+      <input id="up-label" name="label" value="{{ staged_label or '' }}" placeholder="BETA v0.96">
+    </label>
+    <div class="dr3-form__actions">
+      <button type="submit" class="dr2-btn">Save release</button>
+    </div>
+  </form>
+  <form method="post" action="{{ url_for('preview.upload_discard') }}" class="dr3-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="dr3-form__actions">
+      <button type="submit" class="dr2-btn dr2-btn--ghost">Discard upload</button>
+    </div>
+  </form>
+</section>
+{% endif %}
 
 <section class="dr3-card">
-  <h2 class="dr3-card__title">Current zip</h2>
-  {% if asset %}
-  <div class="dr3-note">File: {{ asset.filename }}</div>
-  <div class="dr3-note">Size: {{ (asset.size_bytes / 1048576) | round(1) }} MB</div>
-  <div class="dr3-note">Uploaded by: {{ asset.uploaded_by }} on {{ asset.uploaded_at.strftime('%Y-%m-%d %H:%M UTC') if asset.uploaded_at else '—' }}</div>
-  <div class="dr3-note">Downloadable: <strong>{{ 'yes' if asset.enabled else 'no' }}</strong></div>
+  <h2 class="dr3-card__title">Releases</h2>
+  {% if releases %}
+  <table class="dr2-table dr3-releases">
+    <thead>
+      <tr><th>Version</th><th>Label</th><th>Size</th><th>Published</th><th>Uploaded by</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for rel in releases %}
+      <tr{% if latest and rel.id == latest.id %} class="dr3-latest"{% endif %}>
+        <td>v{{ rel.version or '—' }}{% if latest and rel.id == latest.id %} · latest{% endif %}</td>
+        <td>{{ rel.label or '—' }}</td>
+        <td>{{ ((rel.size_bytes or 0) / 1048576) | round(1) }} MB</td>
+        <td>{{ rel.published_at.strftime('%Y-%m-%d %H:%M UTC') if rel.published else 'unpublished' }}</td>
+        <td>{{ rel.uploaded_by or '—' }}{% if rel.uploaded_at %} · {{ rel.uploaded_at.strftime('%Y-%m-%d') }}{% endif %}</td>
+        <td>
+          <form method="post" action="{{ url_for('preview.upload_toggle') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="id" value="{{ rel.id }}">
+            <button type="submit" class="dr2-btn dr2-btn--ghost">{{ 'Unpublish' if rel.published else 'Publish' }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
   {% else %}
   <div class="dr3-note">Nothing uploaded yet.</div>
   {% endif %}
 </section>
 
-<form method="post" action="{{ url_for('preview.upload_file') }}" enctype="multipart/form-data" class="dr3-form">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label class="dr3-field" for="upload-zip">
-    <span>LegacyOverhaul zip</span>
-    <input id="upload-zip" name="file" type="file" accept=".zip" required>
-  </label>
-  <div class="dr3-form__actions">
-    <button type="submit" class="dr2-btn">Upload zip</button>
-  </div>
-</form>
-
-{% if asset %}
-<form method="post" action="{{ url_for('preview.upload_toggle') }}" class="dr3-form">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="dr3-form__actions">
-    <button type="submit" class="dr2-btn">{{ 'Disable download' if asset.enabled else 'Enable download' }}</button>
-  </div>
-</form>
-{% endif %}
+<section class="dr3-card">
+  <h2 class="dr3-card__title">Upload a new build</h2>
+  <form method="post" action="{{ url_for('preview.upload_file') }}" enctype="multipart/form-data" class="dr3-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="dr3-field" for="upload-zip">
+      <span>LegacyOverhaul zip</span>
+      <input id="upload-zip" name="file" type="file" accept=".zip" required>
+    </label>
+    <div class="dr3-form__actions">
+      <button type="submit" class="dr2-btn">Upload zip</button>
+    </div>
+  </form>
+</section>
 {% endblock %}

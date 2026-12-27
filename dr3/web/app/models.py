@@ -422,16 +422,23 @@ class GhostDecode(db.Model):
 
 
 class DownloadAsset(db.Model):
-    """A downloadable asset managed from the restricted /upload page — the
-    LO mod zip behind the install page's Download button. The binary itself
-    lives on disk in UPLOAD_DIR (one file per key, e.g. lo.zip); this row
-    tracks its state + metadata so any worker can serve/toggle it."""
+    """A downloadable asset managed from the restricted /upload page.
+
+    The LO mod area is versioned (2026-12-27): one row per uploaded version,
+    each backed by ``uploads/lo-<version>.zip`` on disk. "Latest" = the highest
+    version among the PUBLISHED rows (sort key in app/lo_versioning.py) — not
+    the newest upload date, so unpublishing a broken release rolls players back
+    to the previous number. Rows without a version (legacy) never count for
+    latest."""
     __tablename__ = 'download_assets'
 
     id: int = db.Column(db.Integer, primary_key=True)
-    key: str = db.Column(db.String(32), unique=True, nullable=False)   # 'lo'
-    enabled: bool = db.Column(db.Boolean, default=True, nullable=False)
+    key: str = db.Column(db.String(32), index=True, nullable=False)   # 'lo'
+    published: bool = db.Column(db.Boolean, default=True, nullable=False)
+    version: str | None = db.Column(db.String(16))      # '0.96' — stored without the v
+    label: str | None = db.Column(db.String(120))       # e.g. 'BETA v0.96' (package json)
     filename: str | None = db.Column(db.String(255))     # name offered on download
     size_bytes: int | None = db.Column(db.BigInteger)
     uploaded_by: str | None = db.Column(db.String(64))
     uploaded_at: datetime | None = db.Column(db.DateTime)
+    published_at: datetime | None = db.Column(db.DateTime)

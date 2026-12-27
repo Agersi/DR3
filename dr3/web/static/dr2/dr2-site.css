@@ -911,6 +911,16 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 /* advanced-settings checkboxes keep their account-page look inside the panel */
 .dr3-champ__event .dr3-check { margin-top: 0; font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-80); text-transform: none; letter-spacing: normal; }
 
+/* ==========================================================================
+    Upload + downloads pages (versioned LO release tables) — site classes;
+    kit .dr2-btn / .dr2-table untouched except the compact in-row button.
+    ========================================================================== */
+.dr3-releases .dr2-btn { width: auto; min-width: calc(140 * var(--px)); height: calc(44 * var(--px)); padding: 0 calc(20 * var(--px)); }
+.dr2-btn--ghost { color: var(--w-60); border-color: var(--w-10); }
+.dr2-btn--ghost:focus-visible, .dr2-btn--ghost.is-focused { background: none; border-color: var(--w-60); color: var(--w-100); }
+.dr2-table tr.dr3-latest td { color: var(--w-100); }
+.dr2-table tr.dr3-latest td:first-child { font-style: italic; }
+
 /* ---- narrow screens: collapse the wide grid ---------------------------- */
 @media (max-width: 1100px) {
   .dr2-topbar, .dr2-main, .dr2-footer { padding-left: calc(24 * var(--px)); padding-right: calc(24 * var(--px)); }

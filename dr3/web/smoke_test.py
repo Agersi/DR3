@@ -6315,7 +6315,7 @@ def main() -> int:
               'Triple screen support', 'Extended graphic settings',
               'New Physics modes (Revised, Sim, EPM)')), '')
 
-    # ---- DR2: /upload page (whitelisted accounts only) + LO zip download ----
+    # ---- DR2: /upload page (whitelisted) + versioned LO releases + endpoint ----
     import io as _io
     import zipfile as _zipfile
 
@@ -6323,6 +6323,14 @@ def main() -> int:
 
     with app.app_context():
         create_user('Agersi', 'agersi@example.com', 'password123', email_verified=True)
+
+    # The mod's update check before anything is published.
+    r = client.get('/api/lo/version')
+    check('DR2 lo-version: empty area answers 200 JSON ok:false',
+          r.status_code == 200
+          and (r.headers.get('Content-Type') or '').startswith('application/json')
+          and r.get_json() == {'ok': False},
+          f'status={r.status_code} body={r.data[:120]!r}')
 
     anon_client = app.test_client()   # the shared client is logged in by now
     r = anon_client.get('/upload', follow_redirects=False)
@@ -6348,70 +6356,160 @@ def main() -> int:
     check('DR2 upload: logged-in non-whitelisted user gets 403',
           r.status_code == 403, f'status={r.status_code}')
 
+    # Step 1: a zip carrying the package version file (nested folder).
     buf = _io.BytesIO()
     with _zipfile.ZipFile(buf, 'w') as zf:
-        zf.writestr('README.txt', 'smoke LO zip')
+        zf.writestr('LegacyOverhaul/legacy_overhaul_version.json',
+                    '{"mod": "Legacy Overhaul", "version": "0.96", "label": "BETA v0.96"}')
+        zf.writestr('LegacyOverhaul/README.txt', 'smoke LO zip')
     zip_bytes = buf.getvalue()
     r = up_client.post('/upload/file', data={'file': (
-        _io.BytesIO(zip_bytes), 'LegacyOverhaul-smoke.zip')},
+        _io.BytesIO(zip_bytes), 'DR2 Legacy Overhaul BETA v0.96.zip')},
         content_type='multipart/form-data', follow_redirects=False)
-    check('DR2 upload: zip accepted', r.status_code == 302, f'status={r.status_code}')
+    check('DR2 upload: zip staged (redirect to review)', r.status_code == 302, f'status={r.status_code}')
+    with app.app_context():
+        _nrows = _DA.query.filter_by(key='lo').count()
+    check('DR2 upload: staging creates no release row yet', _nrows == 0, '')
+    check('DR2 upload: staged file on disk in UPLOAD_DIR',
+          (Path(os.environ['UPLOAD_DIR']) / 'lo-staging.zip').read_bytes() == zip_bytes, '')
+    r = up_client.get('/upload')
+    _up_html = r.get_data(as_text=True)
+    check('DR2 upload: review form pre-fills version + label from the package json',
+          'name="version"' in _up_html and 'value="0.96"' in _up_html
+          and 'name="label"' in _up_html and 'BETA v0.96' in _up_html, '')
+
+    # Step 2: a malformed version is refused, staging kept for the retry.
+    r = up_client.post('/upload/save', data={'version': '0.96 beta', 'label': 'BETA v0.96'},
+                       follow_redirects=False)
+    check('DR2 upload: malformed version refused on save', r.status_code == 302, f'status={r.status_code}')
+    with app.app_context():
+        _nrows = _DA.query.filter_by(key='lo').count()
+    check('DR2 upload: refused save stores nothing', _nrows == 0, '')
+
+    # Step 2 (again): the leading v is stripped before saving.
+    r = up_client.post('/upload/save', data={'version': 'v0.96', 'label': 'BETA v0.96'},
+                       follow_redirects=False)
+    check('DR2 upload: save accepted (leading v stripped)', r.status_code == 302, f'status={r.status_code}')
     with app.app_context():
         _asset = _DA.query.filter_by(key='lo').first()
-        _row_ok = (_asset is not None and _asset.enabled is True
-                   and _asset.filename == 'LegacyOverhaul-smoke.zip'
+        _row_ok = (_asset is not None and _asset.published is True
+                   and _asset.version == '0.96' and _asset.label == 'BETA v0.96'
+                   and _asset.filename == 'DR2 Legacy Overhaul BETA v0.96.zip'
                    and _asset.size_bytes == len(zip_bytes)
-                   and _asset.uploaded_by == 'Agersi')
-    check('DR2 upload: asset row recorded (enabled, filename, size, uploader)', _row_ok, '')
-    check('DR2 upload: zip stored on disk in UPLOAD_DIR',
-          (Path(os.environ['UPLOAD_DIR']) / 'lo.zip').read_bytes() == zip_bytes, '')
-    r = up_client.get('/upload')
-    _up2 = r.get_data(as_text=True)
-    check('DR2 upload: state card + toggle button appear after upload',
-          'LegacyOverhaul-smoke.zip' in _up2 and '/upload/toggle' in _up2
-          and 'Disable download' in _up2, '')
+                   and _asset.uploaded_by == 'Agersi'
+                   and _asset.published_at is not None)
+    check('DR2 upload: release row recorded (published, version, label, uploader)', _row_ok, '')
+    check('DR2 upload: zip stored on disk as lo-<version>.zip',
+          (Path(os.environ['UPLOAD_DIR']) / 'lo-0.96.zip').read_bytes() == zip_bytes, '')
 
-    # Wrong extension is rejected before anything touches disk.
+    # The endpoint now answers the latest published version (spec §3).
+    r = client.get('/api/lo/version')
+    _vbody = r.get_data(as_text=True)
+    _vjson = r.get_json() or {}
+    check('DR2 lo-version: 200 JSON with the latest version as a string',
+          r.status_code == 200 and _vjson.get('ok') is True
+          and isinstance(_vjson.get('version'), str) and _vjson['version'] == '0.96',
+          f'body={_vbody[:160]!r}')
+    check('DR2 lo-version: "version" key exactly once, body under 4 KB',
+          _vbody.count('"version"') == 1 and len(_vbody.encode()) < 4096,
+          f'len={len(_vbody)} count={_vbody.count(chr(34) + "version" + chr(34))}')
+    check('DR2 lo-version: label + published (ISO Z) + url + cache header',
+          _vjson.get('label') == 'BETA v0.96'
+          and str(_vjson.get('published', '')).endswith('Z')
+          and '/download/lo' in (_vjson.get('url') or '')
+          and r.headers.get('Cache-Control') == 'public, max-age=300',
+          f'body={_vbody[:200]!r}')
+
+    # Install page + downloads wired to the release.
+    r = client.get('/install')
+    _inst_html = r.get_data(as_text=True)
+    check('DR2 install: Download button links to /download/lo once a release is live',
+          '<a href="/download/lo" class="dr2-btn">Download</a>' in _inst_html, '')
+    check('DR2 install: latest version line shown', 'Latest release: v0.96' in _inst_html, '')
+    r = client.get('/download/lo')
+    _cd = r.headers.get('Content-Disposition') or ''
+    check('DR2 upload: /download/lo serves the latest release as an attachment',
+          r.status_code == 200 and r.data == zip_bytes
+          and 'attachment' in _cd and 'DR2 Legacy Overhaul BETA v0.96.zip' in _cd,
+          f'status={r.status_code} cd={_cd}')
+
+    r = client.get('/downloads')
+    _dl_html = r.get_data(as_text=True)
+    check('DR2 downloads: page lists the published release with a versioned link',
+          r.status_code == 200 and 'v0.96' in _dl_html and '/download/lo/0.96' in _dl_html,
+          f'status={r.status_code}')
+
+    # A second upload must be strictly HIGHER than the current latest.
+    buf2 = _io.BytesIO()
+    with _zipfile.ZipFile(buf2, 'w') as zf:
+        zf.writestr('legacy_overhaul_version.json', '{"version": "0.95"}')
+    zip2_bytes = buf2.getvalue()
+    up_client.post('/upload/file', data={'file': (
+        _io.BytesIO(zip2_bytes), 'LO v0.95.zip')}, content_type='multipart/form-data')
+    r = up_client.post('/upload/save', data={'version': '0.95', 'label': ''},
+                       follow_redirects=False)
+    check('DR2 upload: version not higher than latest refused', r.status_code == 302, f'status={r.status_code}')
+    with app.app_context():
+        _nrows = _DA.query.filter_by(key='lo').count()
+    check('DR2 upload: refused older version stores nothing', _nrows == 1, '')
+
+    # Filename fallback: no package json -> version from the file-name tail.
+    buf3 = _io.BytesIO()
+    with _zipfile.ZipFile(buf3, 'w') as zf:
+        zf.writestr('README.txt', 'no json in this one')
+    zip3_bytes = buf3.getvalue()
+    up_client.post('/upload/file', data={'file': (
+        _io.BytesIO(zip3_bytes), 'DR2 Legacy Overhaul v0.96.1.zip')},
+        content_type='multipart/form-data')
+    r = up_client.get('/upload')
+    check('DR2 upload: version suggested from the file name when the json is absent',
+          'value="0.96.1"' in r.get_data(as_text=True), '')
+    up_client.post('/upload/save', data={'version': '0.96.1', 'label': ''})
+    with app.app_context():
+        _a2 = _DA.query.filter_by(key='lo', version='0.96.1').first()
+        _id2 = _a2.id if _a2 else None
+    check('DR2 upload: 0.96.1 saved and now the latest', _a2 is not None and _a2.published, '')
+    r = client.get('/api/lo/version')
+    check('DR2 lo-version: latest follows version order, not upload date',
+          (r.get_json() or {}).get('version') == '0.96.1', f'body={r.data[:120]!r}')
+
+    # Unpublish the broken 0.96.1 -> latest rolls back to 0.96.
+    r = up_client.post('/upload/toggle', data={'id': _id2}, follow_redirects=False)
+    check('DR2 upload: unpublish accepted', r.status_code == 302, f'status={r.status_code}')
+    r = client.get('/api/lo/version')
+    check('DR2 lo-version: unpublish rolls latest back to the previous number',
+          (r.get_json() or {}).get('version') == '0.96', f'body={r.data[:120]!r}')
+    r = client.get('/download/lo/0.96.1')
+    check('DR2 upload: unpublished version no longer downloadable', r.status_code == 404, f'status={r.status_code}')
+    up_client.post('/upload/toggle', data={'id': _id2})
+    r = client.get('/api/lo/version')
+    check('DR2 lo-version: republish restores the latest',
+          (r.get_json() or {}).get('version') == '0.96.1', f'body={r.data[:120]!r}')
+
+    # Version-specific + malformed download URLs.
+    r = client.get('/download/lo/0.96')
+    check('DR2 upload: versioned download serves that release',
+          r.status_code == 200 and r.data == zip_bytes, f'status={r.status_code}')
+    r = client.get('/download/lo/0.9')
+    check('DR2 upload: malformed version in the URL 404s', r.status_code == 404, f'status={r.status_code}')
+
+    # Wrong extension / fake archive are rejected before anything is stored.
     r = up_client.post('/upload/file', data={'file': (
         _io.BytesIO(b'not a zip'), 'notes.txt')},
         content_type='multipart/form-data', follow_redirects=False)
     check('DR2 upload: non-zip filename rejected', r.status_code == 302, f'status={r.status_code}')
-    # A .zip name that is not a real archive is caught by the zip sniff.
     r = up_client.post('/upload/file', data={'file': (
         _io.BytesIO(b'PK fake'), 'fake.zip')},
         content_type='multipart/form-data', follow_redirects=False)
     with app.app_context():
-        _asset2 = _DA.query.filter_by(key='lo').first()
-        check('DR2 upload: rejected files never replace the asset',
-              _asset2.filename == 'LegacyOverhaul-smoke.zip'
-              and (Path(os.environ['UPLOAD_DIR']) / 'lo.zip').read_bytes() == zip_bytes, '')
+        _nrows = _DA.query.filter_by(key='lo').count()
+    check('DR2 upload: rejected files never create releases', _nrows == 2, '')
 
-    r = client.get('/install')
-    check('DR2 install: Download button links to /download/lo once a zip is live',
-          '<a href="/download/lo" class="dr2-btn">Download</a>' in r.get_data(as_text=True), '')
+    # Leave both releases published — render_check pins the install page and
+    # /download/lo against a live latest.
     r = client.get('/download/lo')
-    _cd = r.headers.get('Content-Disposition') or ''
-    check('DR2 upload: public download serves the uploaded bytes as an attachment',
-          r.status_code == 200 and r.data == zip_bytes
-          and 'attachment' in _cd and 'LegacyOverhaul-smoke.zip' in _cd,
-          f'status={r.status_code} cd={_cd}')
-
-    r = up_client.post('/upload/toggle', follow_redirects=False)
-    check('DR2 upload: toggle disables the download', r.status_code == 302, f'status={r.status_code}')
-    with app.app_context():
-        _asset3 = _DA.query.filter_by(key='lo').first()
-        check('DR2 upload: asset row now disabled', _asset3.enabled is False, '')
-    r = client.get('/download/lo')
-    check('DR2 upload: download 404 while disabled', r.status_code == 404, f'status={r.status_code}')
-    r = client.get('/install')
-    check('DR2 install: button inert again while disabled',
-          '<button type="button" class="dr2-btn">Download</button>' in r.get_data(as_text=True), '')
-
-    # Toggle back on — leaves a live zip for render_check's install-page pin.
-    up_client.post('/upload/toggle')
-    r = client.get('/download/lo')
-    check('DR2 upload: toggle re-enables the download',
-          r.status_code == 200 and r.data == zip_bytes, f'status={r.status_code}')
+    check('DR2 upload: /download/lo serves the latest published bytes',
+          r.status_code == 200 and r.data == zip3_bytes, f'status={r.status_code}')
 
     print()
     if failures:

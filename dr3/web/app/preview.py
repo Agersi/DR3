@@ -20,7 +20,8 @@ preview_bp = Blueprint('preview', __name__)
 # /upload is restricted to these accounts (lowercase — login matches
 # usernames case-insensitively, so the check does too).
 UPLOAD_ALLOWED_USERS = {'agersi', 'filipe411'}
-LO_ASSET_KEY = 'lo'          # download_assets row + uploads/lo.zip on disk
+LO_ASSET_KEY = 'lo'          # download_assets rows + uploads/lo-<version>.zip on disk
+LO_STAGING_NAME = 'lo-staging.zip'   # between the upload and the reviewed save
 MAX_UPLOAD_BYTES = 5 * 1024 ** 3   # keep in sync with nginx client_max_body_size (5G on /rally/)
 
 
@@ -2532,20 +2533,49 @@ def account_delete():
     )
 
 
-@preview_bp.get('/install')
-def install():
-    # The Download button goes live once a whitelisted account has uploaded
-    # the LO zip on /upload and left it enabled.
-    from pathlib import Path
+# ── Versioned LO download area (2026-12-27 spec, Filipe) ──────────────
+# One row per uploaded release; "latest" = the highest version among the
+# PUBLISHED rows (sort key in app/lo_versioning.py — the same integer the mod
+# DLL compares), so unpublishing a broken release rolls players back. The mod's
+# in-game update check calls /api/lo/version once per game start; only the
+# latest is ever reported there.
 
+def _lo_releases():
+    """All LO rows, highest version first (versionless legacy rows last)."""
+    from .lo_versioning import lo_version_sort_key
     from .models import DownloadAsset
 
-    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
-    ready = bool(
-        asset is not None and asset.enabled
-        and (Path(current_app.config['UPLOAD_DIR']) / 'lo.zip').is_file())
+    def sortkey(a):
+        return (a.version is not None,
+                lo_version_sort_key(a.version) if a.version else 0)
+    return sorted(DownloadAsset.query.filter_by(key=LO_ASSET_KEY).all(),
+                  key=sortkey, reverse=True)
+
+
+def _lo_latest():
+    """The release the mod should be told about — highest version among the
+    published rows that carry a version (spec §2.5/§2.6)."""
+    from .lo_versioning import lo_version_sort_key
+
+    cands = [a for a in _lo_releases() if a.published and a.version]
+    return max(cands, key=lambda a: lo_version_sort_key(a.version), default=None)
+
+
+def _lo_disk_path(version):
+    from pathlib import Path
+
+    return Path(current_app.config['UPLOAD_DIR']) / f'lo-{version}.zip'
+
+
+@preview_bp.get('/install')
+def install():
+    # The Download button goes live once a whitelisted account has published
+    # a release on /upload (its file is on disk).
+    latest = _lo_latest()
+    ready = bool(latest is not None and _lo_disk_path(latest.version).is_file())
     return render_template('dr2_install.html',
-                           download_url=url_for('preview.download_lo') if ready else None)
+                           download_url=url_for('preview.download_lo') if ready else None,
+                           latest=latest if ready else None)
 
 
 def _upload_gate(user):
@@ -2557,22 +2587,37 @@ def _upload_gate(user):
 @preview_bp.route('/upload', methods=['GET'])
 @_preview_login_required
 def upload():
-    from .models import DownloadAsset
-
     _upload_gate(g.preview_user)
-    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
-    return render_template('dr2_upload.html', user=g.preview_user, asset=asset)
+    # A staged file only "exists" while both the session flag and the disk
+    # file agree — a server restart or a deleted file clears the review step.
+    from pathlib import Path
+
+    staged_name = session.get('lo_staged_name')
+    staged_file = Path(current_app.config['UPLOAD_DIR']) / LO_STAGING_NAME
+    if not (staged_name and staged_file.is_file()):
+        staged_name = None
+        staged_file.unlink(missing_ok=True)
+        for k in ('lo_staged_name', 'lo_staged_size', 'lo_staged_version', 'lo_staged_label'):
+            session.pop(k, None)
+    return render_template(
+        'dr2_upload.html', user=g.preview_user, releases=_lo_releases(),
+        latest=_lo_latest(), staged_name=staged_name,
+        staged_size=session.get('lo_staged_size'),
+        staged_version=session.get('lo_staged_version'),
+        staged_label=session.get('lo_staged_label'))
 
 
 @preview_bp.route('/upload/file', methods=['POST'])
 @_preview_login_required
 def upload_file():
+    """Step 1 of the two-step flow: take the zip, sniff it, stage it, and
+    detect the version (package json first, file-name tail second — spec §2.2)
+    so step 2 can review it."""
     import os
     import zipfile
     from pathlib import Path
 
-    from .db import db
-    from .models import DownloadAsset, utcnow
+    from .lo_versioning import suggest_lo_version
 
     user = g.preview_user
     _upload_gate(user)
@@ -2587,8 +2632,8 @@ def upload_file():
 
     upload_dir = Path(current_app.config['UPLOAD_DIR'])
     upload_dir.mkdir(parents=True, exist_ok=True)
-    dest = upload_dir / 'lo.zip'
-    tmp = upload_dir / 'lo.zip.part'     # atomic swap — a partial upload never serves
+    staging = upload_dir / LO_STAGING_NAME
+    tmp = upload_dir / (LO_STAGING_NAME + '.part')   # partial upload never serves
     f.save(tmp)
     try:
         if not zipfile.is_zipfile(tmp):
@@ -2598,56 +2643,178 @@ def upload_file():
         if size > MAX_UPLOAD_BYTES:
             flash(f'File too large (max {MAX_UPLOAD_BYTES // (1024 ** 3)} GB).', 'error')
             return redirect(url_for('preview.upload'))
-        os.replace(tmp, dest)
+        os.replace(tmp, staging)
     finally:
         tmp.unlink(missing_ok=True)
 
-    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
+    version, label = suggest_lo_version(staging, name)
+    session['lo_staged_name'] = name
+    session['lo_staged_size'] = size
+    session['lo_staged_version'] = version
+    session['lo_staged_label'] = label
+    flash(f'Uploaded {name} ({size:,} bytes) — review the version, then save.',
+          'success')
+    return redirect(url_for('preview.upload'))
+
+
+@preview_bp.route('/upload/save', methods=['POST'])
+@_preview_login_required
+def upload_save():
+    """Step 2: validate the reviewed version (spec §2.3/§2.4) and publish it."""
+    import os
+    from pathlib import Path
+
+    from .db import db
+    from .lo_versioning import lo_version_sort_key, normalize_lo_version
+    from .models import DownloadAsset, utcnow
+
+    user = g.preview_user
+    _upload_gate(user)
+    staged_name = session.get('lo_staged_name')
+    staging = Path(current_app.config['UPLOAD_DIR']) / LO_STAGING_NAME
+    if not (staged_name and staging.is_file()):
+        flash('Upload a zip first — nothing is staged.', 'error')
+        return redirect(url_for('preview.upload'))
+
+    version = normalize_lo_version(request.form.get('version'))
+    if version is None:
+        flash('Version must look like 0.96, 0.96.1 or 0.96a — a number, a dot, '
+              'two digits, optional third number and optional lowercase letter.',
+              'error')
+        return redirect(url_for('preview.upload'))
+
+    latest = _lo_latest()
+    if latest is not None and lo_version_sort_key(version) <= lo_version_sort_key(latest.version):
+        flash(f'{version} is not higher than the current latest ({latest.version}) — '
+              f'unpublish that release first or use a new number.', 'error')
+        return redirect(url_for('preview.upload'))
+
+    label = (request.form.get('label') or '').strip()[:120] or None
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY, version=version).first()
     if asset is None:
-        asset = DownloadAsset(key=LO_ASSET_KEY, enabled=True)
+        asset = DownloadAsset(key=LO_ASSET_KEY, version=version, published=True)
         db.session.add(asset)
-    asset.filename = name
-    asset.size_bytes = size
+    # Re-saving an earlier (unpublished) number replaces its file and puts it
+    # back out — the fixed-release flow.
+    asset.published = True
+    asset.published_at = utcnow()
+    asset.label = label
+    asset.filename = staged_name
+    asset.size_bytes = session.get('lo_staged_size')
     asset.uploaded_by = user.username
     asset.uploaded_at = utcnow()
+
+    dest = _lo_disk_path(version)
+    os.replace(staging, dest)   # atomic — a partial file never serves
     db.session.commit()
-    flash(f'Uploaded {name} ({size:,} bytes).', 'success')
+    for k in ('lo_staged_name', 'lo_staged_size', 'lo_staged_version', 'lo_staged_label'):
+        session.pop(k, None)
+    flash(f'v{version} is now the latest release.', 'success')
+    return redirect(url_for('preview.upload'))
+
+
+@preview_bp.route('/upload/discard', methods=['POST'])
+@_preview_login_required
+def upload_discard():
+    from pathlib import Path
+
+    _upload_gate(g.preview_user)
+    (Path(current_app.config['UPLOAD_DIR']) / LO_STAGING_NAME).unlink(missing_ok=True)
+    for k in ('lo_staged_name', 'lo_staged_size', 'lo_staged_version', 'lo_staged_label'):
+        session.pop(k, None)
+    flash('Staged upload discarded.', 'success')
     return redirect(url_for('preview.upload'))
 
 
 @preview_bp.route('/upload/toggle', methods=['POST'])
 @_preview_login_required
 def upload_toggle():
+    """Publish / unpublish one release. Unpublishing the latest rolls the mod's
+    update check back to the previous number (spec §2.5)."""
     from .db import db
-    from .models import DownloadAsset
+    from .models import DownloadAsset, utcnow
 
     _upload_gate(g.preview_user)
-    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
-    if asset is None:
-        flash('Nothing uploaded yet.', 'error')
+    asset = db.session.get(DownloadAsset, request.form.get('id', type=int)) \
+        if request.form.get('id', '').isdigit() else None
+    if asset is None or asset.key != LO_ASSET_KEY:
+        flash('Unknown release.', 'error')
         return redirect(url_for('preview.upload'))
-    asset.enabled = not asset.enabled
+    asset.published = not asset.published
+    asset.published_at = utcnow() if asset.published else asset.published_at
     db.session.commit()
-    state = 'enabled' if asset.enabled else 'disabled'
-    flash(f'Download is now {state}.', 'success')
+    state = 'published' if asset.published else 'unpublished'
+    flash(f'v{asset.version or "?"} is now {state}.', 'success')
     return redirect(url_for('preview.upload'))
 
 
 @preview_bp.get('/download/lo')
 def download_lo():
-    from pathlib import Path
-
-    from .models import DownloadAsset
-
-    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY).first()
-    if asset is None or not asset.enabled:
+    """The latest published release — what the install page's button links to."""
+    asset = _lo_latest()
+    if asset is None:
         abort(404)
-    path = Path(current_app.config['UPLOAD_DIR']) / 'lo.zip'
+    path = _lo_disk_path(asset.version)
     if not path.is_file():
         abort(404)
     return send_file(path, as_attachment=True, mimetype='application/zip',
-                     download_name=asset.filename or 'LegacyOverhaul.zip',
+                     download_name=asset.filename or f'LegacyOverhaul-v{asset.version}.zip',
                      conditional=True)
+
+
+@preview_bp.get('/download/lo/<path:version>')
+def download_lo_version(version):
+    """A specific published release (the /downloads page links here)."""
+    from .lo_versioning import normalize_lo_version
+
+    version = normalize_lo_version(version)
+    if version is None:
+        abort(404)
+    from .models import DownloadAsset
+
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY, version=version).first()
+    if asset is None or not asset.published:
+        abort(404)
+    path = _lo_disk_path(version)
+    if not path.is_file():
+        abort(404)
+    return send_file(path, as_attachment=True, mimetype='application/zip',
+                     download_name=asset.filename or f'LegacyOverhaul-v{version}.zip',
+                     conditional=True)
+
+
+@preview_bp.get('/api/lo/version')
+def lo_version_api():
+    """Public update check the LO mod DLL calls once per game start (spec §3).
+
+    Contract: 200 + application/json, UTF-8; "version" is a JSON string and
+    appears exactly once in the body; body < 4 KB; no redirect. Nothing
+    published -> {"ok": false} (the mod then shows nothing)."""
+    from .config import split_site_url
+
+    latest = _lo_latest()
+    if latest is None or not _lo_disk_path(latest.version).is_file():
+        payload = {'ok': False}
+    else:
+        base, root = split_site_url(current_app.config['SITE_URL'], request.script_root)
+        payload = {'ok': True, 'version': latest.version}
+        if latest.label:
+            payload['label'] = latest.label
+        if latest.published_at is not None:
+            payload['published'] = latest.published_at.strftime('%Y-%m-%dT%H:%M:%SZ')
+        payload['url'] = f'{base}{root}/download/lo'
+    resp = jsonify(payload)
+    resp.headers['Content-Type'] = 'application/json; charset=utf-8'
+    resp.headers['Cache-Control'] = 'public, max-age=300'
+    return resp
+
+
+@preview_bp.get('/downloads')
+def downloads():
+    """Public list of the published releases — older versions stay available
+    even though the mod's update check only ever names the latest."""
+    releases = [a for a in _lo_releases() if a.published and a.version]
+    return render_template('dr2_downloads.html', releases=releases)
 
 
 @preview_bp.get('/about')
@@ -2829,7 +2996,7 @@ def sitemap_xml():
 
     base, root = split_site_url(current_app.config['SITE_URL'], request.script_root)
     urls = ['/', '/clubs', '/leaderboard', '/vehicles', '/drivers',
-            '/install', '/about']
+            '/install', '/downloads', '/about']
     urls += [f'/club/{c.id}' for c in Club.query.all()
              if club_is_visible_to(c, None)]
     urls += [f'/vehicles?vehicle={vid}' for vid in sorted(VEHICLES)]
