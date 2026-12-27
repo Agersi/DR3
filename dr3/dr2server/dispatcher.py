@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import calendar
 import hashlib
 import secrets
@@ -303,6 +304,7 @@ class RpcDispatcher:
                 lambda p: self._leaderboard(p, friends=True),
             "TimeTrial.GetLeaderboardId": self._time_trial_id,
             "TimeTrial.PostTime": self._post_time,
+            "GhostCar.Download": self._ghost_download,
             "Status.GetNextStatusEvent": self._status,
             "Advertising.EnabledCheck": self._advertising_enabled,
             "VanityFlags.GetVanityFlags": self._vanity_flags,
@@ -1938,7 +1940,9 @@ class RpcDispatcher:
             presence = e.get("Presence")
             if not isinstance(presence, dict):
                 continue
-            if presence.get("Name", "") != me:
+            # The merged 'all' board tags display names ("Name [SIM]") — strip
+            # the tag so the local player's row still matches.
+            if str(presence.get("Name", "")).split(" [")[0] != me:
                 continue
             rank = e.get("Rank", 0)
             return int(getattr(rank, "value", rank) or 0)
@@ -2097,7 +2101,12 @@ class RpcDispatcher:
     ) -> Dict[str, Any]:
         # Global boards mix every physics model; the friends tab scopes to
         # this session's model (LO traffic only — vanilla is always None).
-        board_physics = self._current_physics if friends else None
+        # The 'all' path (/lo/all/) asks for the merged board on BOTH tabs:
+        # one row per player, their fastest run across all four models.
+        if self._current_physics == "all":
+            board_physics = "all"
+        else:
+            board_physics = self._current_physics if friends else None
         if self.api_client is None:
             return {"ok": True, "TotalEntries": 0, "Entries": [], "PlayerRank": 0}
 
@@ -2131,6 +2140,12 @@ class RpcDispatcher:
                 rank    = int(e.get("rank", 0))
                 uname   = e.get("username", "Unknown")
                 acc     = stable_account_id(uname)
+                if board_physics == "all":
+                    # The merged board tags each line with the model its best
+                    # came from: "Name [SIM]".
+                    tag = str(e.get("physics") or "").upper()
+                    if tag:
+                        uname = f"{uname} [{tag}]"
                 egonet_entries.append({
                     "Presence": {
                         "Name": uname,
@@ -2147,7 +2162,9 @@ class RpcDispatcher:
                     "IsFounder":      False,
                     "IsVIP":          False,
                     "Nationality":    UInt32(nat),
-                    "GhostAvailable": False,
+                    # The row's stored ghost (GhostCar.Download serves it);
+                    # the game skips rows without one.
+                    "GhostAvailable": bool(e.get("has_ghost")),
                     "LiveryId":       UInt32(lid),
                 })
             player_rank = self._player_rank_in(egonet_entries)
@@ -2453,6 +2470,41 @@ class RpcDispatcher:
         print(f"[TT] GetLeaderboardId (local) vclass={vclass} track={track} "
               f"conditions={conditions} cat={category} -> lb_id={lb_id}")
         return {"ok": True, "ShouldPost": True, "LeaderboardId": Int64(lb_id)}
+
+    def _ghost_download(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Handle GhostCar.Download — the stored ghost of one TT board entry.
+
+        The game fires this in the time-trial loading step (after
+        TimeTrial.GetLeaderboardId), once per rival whose ghost it wants to
+        race; entries with AccountRef 0 are skipped client-side. LeaderboardId
+        + AccountRef identify the displayed row and the /lo/ path prefix scopes
+        it like that board ('all' = merged across models, a real model
+        restricts to it). The reply carries the exact GHST blob stored from
+        that driver's fastest run in scope — an empty blob when nothing is on
+        file (the client then skips the ghost)."""
+        def _extract(key: str) -> int:
+            v = params.get(key, 0)
+            return int(getattr(v, "value", v) or 0)
+
+        lb_id = _extract("LeaderboardId")
+        account_ref = _extract("AccountRef")
+        if self.api_client is None or lb_id <= 0 or account_ref <= 0:
+            return {"ok": True, "GhostData": b""}
+        physics = self._current_physics if self._current_physics in (
+            "orig", "rev", "sim", "epm", "all") else None
+        ghost_b64 = self.api_client.get_time_trial_ghost(
+            lb_id, account_ref, physics=physics)
+        if not ghost_b64:
+            print(f"[GHOST] no stored ghost for lb_id={lb_id} ref={account_ref}")
+            return {"ok": True, "GhostData": b""}
+        try:
+            blob = base64.b64decode(ghost_b64)
+        except Exception as exc:
+            print(f"[GHOST] undecodable ghost payload: {exc}")
+            return {"ok": True, "GhostData": b""}
+        print(f"[GHOST] serving {len(blob)} bytes for lb_id={lb_id} "
+              f"ref={account_ref}")
+        return {"ok": True, "GhostData": blob}
 
     def _post_time(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Handle TimeTrial.PostTime.

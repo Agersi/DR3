@@ -1859,6 +1859,39 @@ def api_game_time_trial_leaderboard_id():
     return jsonify({'ok': True, 'leaderboard_id': lb_id})
 
 
+def _tt_board_rows(vclass: int, track: int, conditions: int,
+                   physics: str | None,
+                   limit: int | None = _TT_LB_MAX_ENTRIES) -> list[TimeTrialEntry]:
+    """Ranked best_times rows for one in-game TT board cell.
+
+    One row per driver + car — the fastest stored run for that car across
+    tyre compounds (and across physics models unless a model scopes the
+    board). ``physics='all'`` is the merged board served on /lo/all/ (the
+    All tab): one row per PLAYER — their fastest run across every car of the
+    class and every model. Each surviving row keeps its own physics tag, the
+    [TAG] the dispatcher appends to the display name on the merged board."""
+    q = db.session.query(TimeTrialEntry).filter(
+        TimeTrialEntry.vclass == str(vclass)[:8],
+        TimeTrialEntry.track == str(track)[:8],
+        TimeTrialEntry.conditions == str(conditions)[:8])
+    if physics in _PHYSICS_VALUES:
+        q = q.filter(TimeTrialEntry.physics == physics)
+
+    key_fn = (lambda e: e.username) if physics == 'all' \
+        else (lambda e: (e.username, e.vehicle_id))
+    best: dict = {}
+    for e in q.all():
+        k = key_fn(e)
+        cur = best.get(k)
+        if cur is None or (e.stage_time_ms or 0) < (cur.stage_time_ms or 0):
+            best[k] = e
+
+    rows = sorted(best.values(),
+                  key=lambda e: (e.stage_time_ms or 0, e.username,
+                                 e.vehicle_id))
+    return rows[:limit] if limit is not None else rows
+
+
 @game_api_bp.route('/api/game/time-trial-leaderboard')
 @csrf.exempt  # type: ignore[untyped-decorator]
 @game_auth_required
@@ -1870,36 +1903,19 @@ def api_game_time_trial_leaderboard():
     not a row filter: it is stored as the best run's flag, not part of the
     key. An optional physics= filter scopes the board to one LO physics
     model; without it all models mix (vanilla clients have no physics
-    concept and their rows are all 'orig')."""
+    concept and their rows are all 'orig'). physics=all serves the merged
+    board the /lo/all/ All tab shows: one entry per player, their fastest
+    run across every car of the class and every model."""
     vclass = _as_int(request.args.get('vclass'))
     track = _as_int(request.args.get('track'))
     conditions = _as_int(request.args.get('conditions'))
     if None in (vclass, track, conditions):
         return _api_error('vclass/track/conditions must be integers')
     physics = request.args.get('physics') or None
-    if physics is not None and physics not in _PHYSICS_VALUES:
+    if physics is not None and physics not in _PHYSICS_VALUES and physics != 'all':
         return _api_error('bad physics')
 
-    q = db.session.query(TimeTrialEntry).filter(
-        TimeTrialEntry.vclass == str(vclass)[:8],
-        TimeTrialEntry.track == str(track)[:8],
-        TimeTrialEntry.conditions == str(conditions)[:8])
-    if physics is not None:
-        q = q.filter(TimeTrialEntry.physics == physics)
-
-    # One row per driver + car: the game renders each entry's VehicleId, so
-    # a driver's best in every car of the class is shown (the fastest row for
-    # that car across compounds — and across models when unfiltered).
-    best_by_driver_car: dict[tuple[str, int], TimeTrialEntry] = {}
-    for e in q.all():
-        key = (e.username, e.vehicle_id)
-        cur = best_by_driver_car.get(key)
-        if cur is None or (e.stage_time_ms or 0) < (cur.stage_time_ms or 0):
-            best_by_driver_car[key] = e
-
-    ordered = sorted(best_by_driver_car.values(),
-                     key=lambda e: (e.stage_time_ms or 0, e.username,
-                                    e.vehicle_id))[:_TT_LB_MAX_ENTRIES]
+    ordered = _tt_board_rows(vclass, track, conditions, physics)
     entries = []
     for i, e in enumerate(ordered):
         entries.append({
@@ -1910,8 +1926,48 @@ def api_game_time_trial_leaderboard():
             'livery_id': e.livery_id or 0,
             'nationality_id': e.nationality_id or 0,
             'physics': e.physics,
+            # GhostCar.Download serves the row's stored ghost — tell the game
+            # which rows have one (it skips the rest).
+            'has_ghost': bool(e.ghost_data_b64),
         })
     return jsonify({'ok': True, 'entries': entries, 'total': len(entries)})
+
+
+@game_api_bp.route('/api/game/time-trial-ghost')
+@csrf.exempt  # type: ignore[untyped-decorator]
+@game_auth_required
+def api_game_time_trial_ghost():
+    """The stored ghost blob of one TT board entry (GhostCar.Download).
+
+    The row is identified by the board's LeaderboardId + the entry's
+    AccountRef (the stable hash of its username) and scoped exactly like the
+    board that displayed it: a real physics model restricts to that model,
+    'all' (or an absent physics) merges every model. Returns the exact GHST
+    blob base64 stored from that driver's fastest run in scope — 404 when
+    the board is unknown or the row carries no ghost."""
+    lb_id = _as_int(request.args.get('leaderboard_id'))
+    account_ref = _as_int(request.args.get('account_ref'))
+    if lb_id is None or account_ref is None:
+        return _api_error('leaderboard_id/account_ref must be integers')
+    physics = request.args.get('physics') or 'all'
+    if physics not in _PHYSICS_VALUES and physics != 'all':
+        return _api_error('bad physics')
+
+    row = TTLeaderboardId.query.filter_by(leaderboard_id=lb_id).first()
+    if row is None:
+        return _api_error('unknown leaderboard', 404)
+
+    # dr2server.dispatcher is the single source of truth for the AccountRef
+    # hash (it stamps stable_account_id onto every Presence row); import it
+    # lazily — its module top-level is heavy and must not load at app import.
+    from dr2server.dispatcher import stable_account_id
+    for e in _tt_board_rows(row.vclass, row.track, row.conditions, physics,
+                            limit=None):
+        if stable_account_id(e.username) == account_ref:
+            if not e.ghost_data_b64:
+                return _api_error('no ghost stored for that entry', 404)
+            return jsonify({'ok': True, 'ghost_b64': e.ghost_data_b64})
+    return _api_error('no entry with that account ref on the board', 404)
 
 
 @game_api_bp.route('/api/game/my-progress')

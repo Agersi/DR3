@@ -3700,6 +3700,158 @@ def main() -> int:
     check('site lb physics: distance mode ignores the filter + hides the select',
           '<th class="phy-col">' not in lb_phy_d and 'id="lb-phy-label"' in lb_phy_d, '')
 
+    # 8a-E. Merged 'all' board (/lo/all/ All tab) + GhostCar.Download: one row
+    # per PLAYER across every car+model, each tagged with its model; ghost
+    # downloads are scoped like the board that displayed the row. The
+    # dispatcher's REST loopback is spied (unreachable under the test client)
+    # and pointed at the real endpoints, so /lo/ → dispatcher → web runs for
+    # real. A second driver 'ghostdriver' joins the 580 cell with an orig run.
+    from dr2server.egonet import Int64, decode_stream
+    from app.lo_api import _get_dispatcher
+    with app.app_context():
+        from app.auth import issue_game_token
+        ug = create_user('ghostdriver', 'ghost@example.com', 'password123',
+                         email_verified=True)
+        tokg = issue_game_token(ug).token
+        db.session.commit()
+    gh_mh = {'Authorization': f'Bearer {tokg}'}
+    _gh_blob = base64.b64decode(_make_ghost_b64([50000, 120000], 170000))
+    r = client.post('/api/game/time-trial-submit', headers=gh_mh, json={
+        'vehicle_class_id': 101, 'track_model_id': 580, 'conditions_id': 5,
+        'category': 2, 'vehicle_id': 532, 'livery_id': 8001, 'stage_time_ms': 170000,
+        'nationality_id': 44, 'using_wheel': False, 'using_assists': True,
+        'ghost_data_b64': base64.b64encode(_gh_blob).decode(), 'physics': 'orig'})
+    check('tt all-board: second driver posts an orig run with a ghost',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+
+    # Merged board: one row per player, ranked by time, each keeping its model.
+    r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5&physics=all',
+                   headers=headers)
+    _all_entries = (r.get_json() or {}).get('entries') or []
+    _all_by_user = {e['username']: e for e in _all_entries}
+    check('tt all-board: one row per player with model + has_ghost flags',
+          r.status_code == 200 and len(_all_entries) == 2
+          and _all_by_user.get('smokedriver', {}).get('physics') == 'epm'
+          and _all_by_user['smokedriver']['stage_time_ms'] == 150000
+          and _all_by_user['smokedriver']['rank'] == 1
+          and _all_by_user.get('ghostdriver', {}).get('physics') == 'orig'
+          and _all_by_user['ghostdriver']['stage_time_ms'] == 170000
+          and _all_by_user['ghostdriver']['rank'] == 2
+          and all(e.get('has_ghost') is True for e in _all_entries),
+          str(_all_entries))
+
+    # The unfiltered board still groups by driver+car (now three rows — car
+    # 532 collapses to its fastest model, exactly as before the 'all' work).
+    r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=580&conditions=5', headers=headers)
+    _plain_entries = (r.get_json() or {}).get('entries') or []
+    check('tt board: unfiltered cell keeps driver+car grouping (3 rows)',
+          r.status_code == 200 and len(_plain_entries) == 3
+          and [(e['username'], e['vehicle_id'], e['physics'], e['stage_time_ms'])
+               for e in _plain_entries] == [
+              ('smokedriver', 532, 'epm', 150000),
+              ('ghostdriver', 532, 'orig', 170000),
+              ('smokedriver', 513, 'orig', 195000)],
+          str(_plain_entries))
+
+    # Point the smoke token's dispatcher REST loopback at the real endpoints.
+    _lo_disp_g = _get_dispatcher(tokm)
+    check('tt all-board: /lo/ dispatcher ready for the smoke token',
+          _lo_disp_g is not None and _lo_disp_g.api_client is not None, '')
+
+    def _spy_tt_lb(vclass, track, conditions, category, physics=None):
+        q = {'vclass': vclass, 'track': track, 'conditions': conditions}
+        if physics:
+            q['physics'] = physics
+        rr = client.get('/api/game/time-trial-leaderboard', headers=mh,
+                        query_string=q)
+        jj = rr.get_json() or {}
+        return jj.get('entries') if rr.status_code == 200 and jj.get('ok') else []
+
+    def _spy_tt_ghost(lb_id, account_ref, physics=None):
+        q = {'leaderboard_id': int(lb_id), 'account_ref': int(account_ref)}
+        if physics:
+            q['physics'] = physics
+        rr = client.get('/api/game/time-trial-ghost', headers=mh,
+                        query_string=q)
+        jj = rr.get_json() or {}
+        return jj.get('ghost_b64') if rr.status_code == 200 and jj.get('ok') else None
+
+    _lo_disp_g.api_client.get_time_trial_leaderboard = _spy_tt_lb
+    _lo_disp_g.api_client.get_time_trial_ghost = _spy_tt_ghost
+
+    def _egonet_call(physics, function, body: dict) -> tuple:
+        resp = client.post(f'/lo/{physics}/mod/1.0.0/mod',
+                           headers={'Content-Type': 'application/egonet-stream',
+                                    **lo_mh, 'X-EgoNet-Function': function},
+                           data=encode_stream(body))
+        try:
+            parsed = decode_stream(resp.data) if resp.data else {}
+        except Exception:
+            parsed = {'_decode_error': True}
+        return resp.status_code, resp.headers.get('X-EgoNet-Result', ''), parsed
+
+    # Merged board over /lo/all/: model-tagged names + ghost flags on the wire.
+    code, res, lb = _egonet_call('all', 'RaceNetLeaderboard.GetLeaderboardEntries',
+                                 {'LeaderboardId': Int64(_tt_lb_id1)})
+    _lb_entries = lb.get('Entries') or []
+    _lb_names = [e.get('Presence', {}).get('Name') for e in _lb_entries]
+    check('/lo/all/: merged board answers with model-tagged names + ghost flags',
+          code == 200 and res == '0' and lb.get('TotalEntries') == 2
+          and _lb_names == ['smokedriver [EPM]', 'ghostdriver [ORIG]']
+          and all(e.get('GhostAvailable') is True for e in _lb_entries),
+          f'{code} res={res} {lb}')
+
+    # GhostCar.Download over /lo/all/: the exact stored blob of each row.
+    from dr2server.dispatcher import stable_account_id as _sai
+    code, res, gd = _egonet_call('all', 'GhostCar.Download',
+                                 {'LeaderboardId': Int64(_tt_lb_id1),
+                                  'AccountRef': Int64(_sai('smokedriver'))})
+    check('/lo/all/: GhostCar.Download serves smokedriver epm ghost bytes',
+          code == 200 and res == '0' and gd.get('GhostData') == base64.b64decode('ZXBt'),
+          f'{code} res={res} {gd}')
+    code, res, gd = _egonet_call('all', 'GhostCar.Download',
+                                 {'LeaderboardId': Int64(_tt_lb_id1),
+                                  'AccountRef': Int64(_sai('ghostdriver'))})
+    check('/lo/all/: GhostCar.Download serves ghostdriver orig ghost bytes',
+          code == 200 and res == '0' and gd.get('GhostData') == _gh_blob,
+          f'{code} res={res} {gd}')
+
+    # A per-model path scopes the lookup: smokedriver's best in orig is his
+    # 160000 car-532 row (ghost 'Y2x1Yg==' = b'club').
+    code, res, gd = _egonet_call('orig', 'GhostCar.Download',
+                                 {'LeaderboardId': Int64(_tt_lb_id1),
+                                  'AccountRef': Int64(_sai('smokedriver'))})
+    check('/lo/orig/: GhostCar.Download scopes to the path model (b club)',
+          code == 200 and res == '0' and gd.get('GhostData') == base64.b64decode('Y2x1Yg=='),
+          f'{code} res={res} {gd}')
+
+    # No stored ghost in scope → ok + empty blob (never an error status).
+    code, res, gd = _egonet_call('epm', 'GhostCar.Download',
+                                 {'LeaderboardId': Int64(_tt_lb_id1),
+                                  'AccountRef': Int64(_sai('ghostdriver'))})
+    check('/lo/epm/: GhostCar.Download with no ghost in scope -> ok + empty blob',
+          code == 200 and res == '0' and gd.get('GhostData') == b'',
+          f'{code} res={res} {gd}')
+
+    # TimeTrial.GetLeaderboardId still answers on /lo/all/ (read-only allowlist).
+    code, res, gid = _egonet_call('all', 'TimeTrial.GetLeaderboardId',
+                                  {'VehicleClassId': 101, 'TrackModelId': 580,
+                                   'ConditionsId': 5, 'Category': 1})
+    check('/lo/all/: GetLeaderboardId answers on the merged path',
+          code == 200 and res == '0'
+          and int(getattr(gid.get('LeaderboardId'), 'value', 0) or 0) > 0,
+          f'{code} res={res} {gid}')
+
+    # /lo/all/ is read-only: anything else gets an EgoNet error, and nothing
+    # may ever file under 'all'.
+    code, res, err = _egonet_call('all', 'TimeTrial.PostTime', {'StageTime': Int64(1)})
+    check('/lo/all/: non-read-only methods rejected with an EgoNet error',
+          code == 200 and res == '1' and 'Error' in err, f'{code} res={res} {err}')
+    with app.app_context():
+        _all_physics_rows = db.session.query(_TTE).filter_by(physics='all').count()
+    check('tt all-board: no best_times row ever files under physics=all',
+          _all_physics_rows == 0, f'n={_all_physics_rows}')
+
     # 8b. Rallycross best-row attribution (2026-11-28 regression): the per-lap
     # PostTime files a compound=0 placeholder with run_id NULL; the stage-detail
     # follow-up carries the STAGE TOTAL — slower than the stored best lap, so

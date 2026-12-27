@@ -3,7 +3,9 @@
 The LO DLL talks to this route directly instead of each player's local
 dr2server: raw EgoNet binary in, raw EgoNet binary out, the player's
 ``dr3_`` token in ``X-EgoNet-SessionID``, and the run's physics model
-(``orig``/``rev``/``sim``/``epm``) as the first path segment. The second segment is
+(``orig``/``rev``/``sim``/``epm``) as the first path segment — or ``all``, the
+read-only merged-board path that answers only board + ghost reads (the All
+tab). The second segment is
 the route: ``clubs`` (real club traffic), ``mod`` (LO-content runs),
 ``mirror`` (copies of official dailies/weeklies/monthlies/TT runs) and
 ``lobby`` (custom-lobby results, DLL 0.7.41+) — all four are dispatched and
@@ -44,6 +46,18 @@ from .models import GameToken, TTLeaderboardId
 lo_bp = Blueprint("lo", __name__)
 
 PHYSICS_VALUES = ("orig", "rev", "sim", "epm")
+# The merged-board read path (/lo/all/): serves the All tab's TT boards +
+# ghost downloads only — nothing is ever posted there (the guard in
+# lo_egonet rejects any non-read-only method, so a run can never file under
+# 'all').
+ALL_PHYSICS = "all"
+# The only methods /lo/all/ answers (read-only by contract with the LO DLL).
+_ALL_READONLY_METHODS = frozenset({
+    "RaceNetLeaderboard.GetLeaderboardEntries",
+    "RaceNetLeaderboard.GetFriendsEntries",
+    "GhostCar.Download",
+    "TimeTrial.GetLeaderboardId",
+})
 _CATALOGUE_VERSION = "1.18.0"
 _LOOPBACK_API = os.environ.get("DR3_LOOPBACK_API", "http://127.0.0.1:8001")
 _DISPATCHER_TTL_S = 300.0
@@ -190,7 +204,7 @@ def lo_egonet(rest: str):
     parts = rest.split("/")
     physics = parts[0].lower() if parts else ""
     route = parts[1].lower() if len(parts) > 1 else ""
-    if physics not in PHYSICS_VALUES:
+    if physics not in PHYSICS_VALUES and physics != ALL_PHYSICS:
         physics = None
 
     method = request.headers.get("X-EgoNet-Function", "")
@@ -201,6 +215,15 @@ def lo_egonet(rest: str):
                        note="invalid-or-revoked-token")
         return jsonify({"ok": False, "error": "invalid token"}), 401
     g.game_user = gt.user
+
+    if physics == ALL_PHYSICS and method not in _ALL_READONLY_METHODS:
+        # /lo/all/ is read-only by contract — the All tab only fetches boards
+        # and ghosts. Reject anything else loudly so a DLL bug can never file
+        # a run under 'all'.
+        _lo_debug_dump(method, physics, route, gt.user.username, "1",
+                       note="all-physics-path-is-read-only")
+        return _egonet_response(
+            encode_stream({"Error": "/lo/all/ is read-only"}), "1")
 
     payload = decode_stream(request.get_data())
     if set(payload) == {"raw_base64"}:
@@ -234,7 +257,9 @@ def lo_egonet(rest: str):
                 and str(_data.get("event", "")) == "StageEnded"
                 and isinstance(_data.get("keys"), list)
                 and isinstance(_data.get("values"), list)):
-            if physics is not None:
+            # A real model only — 'all' never reaches here (read-only guard)
+            # and must in no case be stamped onto a run record.
+            if physics in PHYSICS_VALUES:
                 _data["keys"].append("physics")
                 _data["values"].append(physics)
             if route:

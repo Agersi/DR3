@@ -577,6 +577,32 @@ class UpstreamClient:
         lb_id = result.get("leaderboard_id")
         return int(lb_id) if lb_id is not None else None
 
+    def get_time_trial_ghost(
+        self,
+        leaderboard_id: int,
+        account_ref: int,
+        physics: Optional[str] = None,
+    ) -> Optional[str]:
+        """Return the stored ghost blob (base64) of one TT board entry.
+
+        ``physics`` scopes the lookup like the board that displayed the row —
+        a real model restricts to it, 'all' (or None) merges every model.
+        Returns None when nothing is on file or on any error."""
+        path = (
+            f"/api/game/time-trial-ghost"
+            f"?leaderboard_id={int(leaderboard_id)}&account_ref={int(account_ref)}"
+        )
+        if physics:
+            path += f"&physics={physics}"
+        result = self._get(path)
+        if not result or not result.get("ok"):
+            log.warning(
+                "get_time_trial_ghost: no ghost for lb_id=%d ref=%d",
+                int(leaderboard_id), int(account_ref),
+            )
+            return None
+        return result.get("ghost_b64") or None
+
     def auth(self, steam_name: str, account_id: Optional[int] = None) -> Dict[str, Any]:
         """Validate / link a Steam account.
 
