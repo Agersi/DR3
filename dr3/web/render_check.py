@@ -579,8 +579,14 @@ def main() -> int:
     html = client.get('/install').get_data(as_text=True)
     check('DR2 install: Download button links to the uploaded LO zip',
           '<a href="/download/lo" class="dr2-btn">Download</a>' in html, '')
+    # /download/lo now only does the DB lookup + file check, then 302s to the
+    # nginx static location (Flask fallback route serves the same path).
     r = client.get('/download/lo')
-    check('anon GET /download/lo serves the uploaded zip as an attachment',
+    check('anon GET /download/lo 302s to the static release file',
+          r.status_code == 302 and '/files/lo-0.96.1.zip' in r.headers.get('Location', ''),
+          f'status={r.status_code} loc={r.headers.get("Location")}')
+    r = client.get('/files/lo-0.96.1.zip')
+    check('anon GET static release file serves the zip as an attachment',
           r.status_code == 200
           and 'attachment' in (r.headers.get('Content-Disposition') or ''),
           f'status={r.status_code}')

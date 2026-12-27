@@ -7010,7 +7010,7 @@ def main() -> int:
     check('DR2 lo-version: label + published (ISO Z) + url + cache header',
           _vjson.get('label') == 'BETA v0.96'
           and str(_vjson.get('published', '')).endswith('Z')
-          and '/download/lo' in (_vjson.get('url') or '')
+          and (_vjson.get('url') or '').endswith('/files/lo-0.96.zip')
           and r.headers.get('Cache-Control') == 'public, max-age=300',
           f'body={_vbody[:200]!r}')
 
@@ -7020,9 +7020,15 @@ def main() -> int:
     check('DR2 install: Download button links to /download/lo once a release is live',
           '<a href="/download/lo" class="dr2-btn">Download</a>' in _inst_html, '')
     check('DR2 install: latest version line shown', 'Latest release: v0.96' in _inst_html, '')
+    # /download/lo does the DB lookup + file check, then 302s to the nginx
+    # static location; the Flask fallback route serves the same path.
     r = client.get('/download/lo')
+    check('DR2 upload: /download/lo 302s to the static release file',
+          r.status_code == 302 and r.headers.get('Location', '').endswith('/files/lo-0.96.zip'),
+          f'status={r.status_code} loc={r.headers.get("Location")}')
+    r = client.get('/files/lo-0.96.zip')
     _cd = r.headers.get('Content-Disposition') or ''
-    check('DR2 upload: /download/lo serves the latest release as an attachment',
+    check('DR2 upload: static release file serves the latest bytes as an attachment',
           r.status_code == 200 and r.data == zip_bytes
           and 'attachment' in _cd and 'DR2 Legacy Overhaul BETA v0.96.zip' in _cd,
           f'status={r.status_code} cd={_cd}')
@@ -7082,8 +7088,9 @@ def main() -> int:
 
     # Version-specific + malformed download URLs.
     r = client.get('/download/lo/0.96')
-    check('DR2 upload: versioned download serves that release',
-          r.status_code == 200 and r.data == zip_bytes, f'status={r.status_code}')
+    check('DR2 upload: versioned download 302s to its static file',
+          r.status_code == 302 and r.headers.get('Location', '').endswith('/files/lo-0.96.zip'),
+          f'status={r.status_code} loc={r.headers.get("Location")}')
     r = client.get('/download/lo/0.9')
     check('DR2 upload: malformed version in the URL 404s', r.status_code == 404, f'status={r.status_code}')
 
@@ -7102,7 +7109,11 @@ def main() -> int:
     # Leave both releases published — render_check pins the install page and
     # /download/lo against a live latest.
     r = client.get('/download/lo')
-    check('DR2 upload: /download/lo serves the latest published bytes',
+    check('DR2 upload: /download/lo 302s to the latest published static file',
+          r.status_code == 302 and r.headers.get('Location', '').endswith('/files/lo-0.96.1.zip'),
+          f'status={r.status_code} loc={r.headers.get("Location")}')
+    r = client.get('/files/lo-0.96.1.zip')
+    check('DR2 upload: static release file serves the latest published bytes',
           r.status_code == 200 and r.data == zip3_bytes, f'status={r.status_code}')
 
     print()

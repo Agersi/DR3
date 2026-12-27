@@ -2851,6 +2851,20 @@ def _lo_disk_path(version):
     return Path(current_app.config['UPLOAD_DIR']) / f'lo-{version}.zip'
 
 
+def _lo_file_url(version):
+    """Absolute URL of a release file on the nginx static location.
+
+    In production the byagersi.com vhost serves /rally/files/lo-<ver>.zip
+    straight from /opt/dr3/uploads (dr3-static snippet) so the multi-GB
+    transfer never occupies a gunicorn worker; these 302s land there. Local
+    dev has no such location, so the Flask fallback route below serves the
+    same path."""
+    from .config import split_site_url
+
+    base, root = split_site_url(current_app.config['SITE_URL'], request.script_root)
+    return f'{base}{root}/files/lo-{version}.zip'
+
+
 @preview_bp.get('/install')
 def install():
     # The Download button goes live once a whitelisted account has published
@@ -3034,16 +3048,18 @@ def upload_toggle():
 
 @preview_bp.get('/download/lo')
 def download_lo():
-    """The latest published release — what the install page's button links to."""
+    """The latest published release — what the install page's button links to.
+
+    Does only the DB lookup + file check, then 302s to the nginx static
+    location: the ~4 GB zip used to stream through a gunicorn worker and two
+    concurrent downloads parked both workers for minutes (2026-12-27 outage)."""
     asset = _lo_latest()
     if asset is None:
         abort(404)
     path = _lo_disk_path(asset.version)
     if not path.is_file():
         abort(404)
-    return send_file(path, as_attachment=True, mimetype='application/zip',
-                     download_name=asset.filename or f'LegacyOverhaul-v{asset.version}.zip',
-                     conditional=True)
+    return redirect(_lo_file_url(asset.version))
 
 
 @preview_bp.get('/download/lo/<path:version>')
@@ -3054,6 +3070,35 @@ def download_lo_version(version):
     version = normalize_lo_version(version)
     if version is None:
         abort(404)
+    from .models import DownloadAsset
+
+    asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY, version=version).first()
+    if asset is None or not asset.published:
+        abort(404)
+    path = _lo_disk_path(version)
+    if not path.is_file():
+        abort(404)
+    return redirect(_lo_file_url(version))
+
+
+@preview_bp.get('/files/lo-<path:fname>')
+def lo_file(fname):
+    """The release file URL the /download/lo 302s land on.
+
+    In production nginx serves this path straight from /opt/dr3/uploads (the
+    dr3-static snippet) and it never reaches gunicorn; this route keeps local
+    dev working and is the single source of truth for what a release file URL
+    resolves to (published row + file on disk, attachment name from the row).
+    Only lo-<version>.zip names in the LO version format match — anything
+    else (staging, other uploads) 404s."""
+    import re
+
+    from .lo_versioning import normalize_lo_version
+
+    m = re.match(r'^(.+)\.zip$', fname or '')
+    if m is None or normalize_lo_version(m.group(1)) is None:
+        abort(404)
+    version = m.group(1)
     from .models import DownloadAsset
 
     asset = DownloadAsset.query.filter_by(key=LO_ASSET_KEY, version=version).first()
@@ -3074,19 +3119,18 @@ def lo_version_api():
     Contract: 200 + application/json, UTF-8; "version" is a JSON string and
     appears exactly once in the body; body < 4 KB; no redirect. Nothing
     published -> {"ok": false} (the mod then shows nothing)."""
-    from .config import split_site_url
-
     latest = _lo_latest()
     if latest is None or not _lo_disk_path(latest.version).is_file():
         payload = {'ok': False}
     else:
-        base, root = split_site_url(current_app.config['SITE_URL'], request.script_root)
         payload = {'ok': True, 'version': latest.version}
         if latest.label:
             payload['label'] = latest.label
         if latest.published_at is not None:
             payload['published'] = latest.published_at.strftime('%Y-%m-%dT%H:%M:%SZ')
-        payload['url'] = f'{base}{root}/download/lo'
+        # Direct file URL on the nginx static location — the DLL downloads it
+        # with no redirect hop and without touching a gunicorn worker.
+        payload['url'] = _lo_file_url(latest.version)
     resp = jsonify(payload)
     resp.headers['Content-Type'] = 'application/json; charset=utf-8'
     resp.headers['Cache-Control'] = 'public, max-age=300'
