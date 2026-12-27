@@ -1349,9 +1349,14 @@ def _ct_minus_one_source(username: str, track_model_id: int | None,
     track, time within _BEST_TOL_MS, and filed within _SAME_RUN_WINDOW_S (the
     snapshot flush trails the PostTime by seconds; a best row older than that
     is a previous run, not this one). No match means the run never posted a
-    PostTime (lobby RX is snapshot-only) -> 'lobby'."""
+    PostTime — a DNF/retire in a TT or offline event (no complete ghost, so no
+    PostTime), or a late/dropped PostTime copy — and files 'unknown'
+    (unlabeled): since LO 0.7.41 lobby StageEnded goes to /lobby/ only and is
+    labeled by the route stamp, a ct=-1 snapshot on /mirror//mod/ without a
+    PostTime is never a lobby run. A late PostTime copy upgrades the row via
+    the time-trial-submit retro-patch."""
     if track_model_id is None or time_ms <= 0:
-        return 'lobby'
+        return 'unknown'
     window_start = utcnow() - timedelta(seconds=_SAME_RUN_WINDOW_S)
     row = db.session.query(TimeTrialEntry.category).filter(
         TimeTrialEntry.username == username,
@@ -1361,8 +1366,23 @@ def _ct_minus_one_source(username: str, track_model_id: int | None,
         TimeTrialEntry.submitted_at >= window_start,
     ).order_by(TimeTrialEntry.submitted_at.desc()).first()
     if row is None:
-        return 'lobby'
-    return {2: 'timetrial', 1: 'event'}.get(row[0], 'lobby')
+        return 'unknown'
+    return {2: 'timetrial', 1: 'event'}.get(row[0], 'unknown')
+
+
+# LO 0.7.47+ sends X-LO-Game-Mode on every /lo/ /mod/ and /mirror/ request;
+# lo_api stamps it onto the snapshot half as game_mode. It names the game mode
+# directly, so a canonical value wins over the ct/PostTime heuristics below.
+# The non-canonical values ('esports', 'other_<n>', 'none') exist so an
+# unexpected case shows up in the record instead of being guessed — they are
+# stored as-is and render unlabeled.
+_GAME_MODE_SOURCE = {
+    'time_trial': 'timetrial',
+    'event': 'event',
+    'challenge': 'official',
+    'lobby': 'lobby',
+    'club': 'club',
+}
 
 
 @game_api_bp.route('/api/game/stage-detail', methods=['POST'])
@@ -1436,11 +1456,16 @@ def api_game_stage_detail():
     # RaceNet challenge, ct=2 a club event. ct=-1 covers both time trials and
     # offline vs-AI events (LO copies both to /mirror/) — the category that
     # distinguishes them only arrives in the run's PostTime, so it is resolved
-    # from best_times there. A half-merged record without the snapshot lacks
-    # the type, but a present event_id is decisive — only club runs carry one.
-    # /lo/ runs arrive stamped with their route; 'lobby' results are
-    # custom-lobby races (their snapshots always carry challenge_type=-1) and
-    # the route labels them instead.
+    # from best_times there (no match = unlabeled; a late PostTime copy
+    # upgrades the row retroactively). A half-merged record without the
+    # snapshot lacks the type, but a present event_id is decisive — only club
+    # runs carry one. /lo/ runs arrive stamped with their route; 'lobby'
+    # results are custom-lobby races (their snapshots always carry
+    # challenge_type=-1) and the route labels them instead. From LO 0.7.47 on
+    # the DLL's X-LO-Game-Mode header (stamped onto the snapshot as game_mode)
+    # names the mode directly and wins over all of the above; non-canonical
+    # values are stored as-is so an unexpected case shows up instead of being
+    # guessed (they render unlabeled).
     _ct = _int('challenge_type')
     source_type = {1: 'official', 2: 'club'}.get(_ct, 'unknown')
     if _ct == -1:
@@ -1450,6 +1475,9 @@ def api_game_stage_detail():
         source_type = 'club'
     if str(data.get('source_route') or '') == 'lobby':
         source_type = 'lobby'
+    _game_mode = str(data.get('game_mode') or '').strip().lower()
+    if _game_mode:
+        source_type = _GAME_MODE_SOURCE.get(_game_mode, _game_mode)
 
     fields = {
         'source_type': source_type,
@@ -1774,6 +1802,12 @@ def api_game_time_trial_submit():
                     row.splits_json = json.dumps(splits)
                 if penalties_ms is not None:
                     row.penalties_ms = penalties_ms
+                if row.source_type == 'unknown' and category in (1, 2):
+                    # A late PostTime copy: the snapshot flush filed this run
+                    # unlabeled before its best_times row existed — upgrade
+                    # the label from the category (never a lobby run; those
+                    # go to /lobby/ and carry source_type='lobby' already).
+                    row.source_type = {2: 'timetrial', 1: 'event'}[category]
     except Exception:
         pass  # best-effort; never block the submit
 

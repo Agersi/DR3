@@ -938,6 +938,9 @@ def main() -> int:
     # A mirror DataMining buffers the snapshot half AND carries the run's
     # physics model stamped from the path prefix — without it a snapshot-only
     # flush would file its best-time follow-up under 'orig' no matter the mode.
+    # LO 0.7.47+ also sends X-LO-Game-Mode on every /mod/ and /mirror/ request;
+    # the feed stamps it onto the half too, so the web side can label the run
+    # directly (absent here = pre-0.7.47 or the switch off).
     _dm_mirror_body = encode_stream({
         'Statistics': {'Data': {
             'event': 'StageEnded',
@@ -947,14 +950,16 @@ def main() -> int:
                        UInt32(1), UInt32(671), UInt32(603)],
         }},
     })
-    r = client.post('/lo/rev/mirror/0.7.38-cl1/RP17/1.18.0/STEAM/x',
-                    headers={**lo_headers, 'X-EgoNet-Function': 'DataMining.DataEvent'},
+    r = client.post('/lo/rev/mirror/0.7.47-cl1/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers, 'X-EgoNet-Function': 'DataMining.DataEvent',
+                             'X-LO-Game-Mode': 'time_trial'},
                     data=_dm_mirror_body)
     _mirror_half = (_lo_disp.stage_detail._pending.get((300055, 0, 0)) or {}).get('datamining', {})
     check('lo mirror: DataMining ACKed + snapshot half buffered with physics stamped',
           r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
           and _mirror_half.get('vehicle_id') == 603
-          and _mirror_half.get('physics') == 'rev',
+          and _mirror_half.get('physics') == 'rev'
+          and _mirror_half.get('game_mode') == 'time_trial',
           f'status={r.status_code} half={_mirror_half}')
     # The lobby route stamps source_route onto the snapshot half too — custom-
     # lobby results always carry challenge_type=-1, so without the stamp the
@@ -1960,8 +1965,8 @@ def main() -> int:
           f'flat={_sr0.flat_stage_index if _sr0 else None} '
           f'method={_sr0.input_method if _sr0 else None} '
           f'cam={_sr0.camera_position if _sr0 else None}')
-    check('stage-detail: half row stores what it has (ct=-1 without a PostTime files as lobby)',
-          _sr1 is not None and _sr1.source_type == 'lobby'
+    check('stage-detail: half row stores what it has (ct=-1 without a PostTime files unlabeled)',
+          _sr1 is not None and _sr1.source_type == 'unknown'
           and _sr1.player_finished is False and _sr1.time_ms == 0
           and _sr1.input_name is None and _sr1.distance_m is None
           and _sr1.splits_json is None and _sr1.flat_stage_index is None
@@ -2156,7 +2161,10 @@ def main() -> int:
     # half, and the web side labels them 'lobby' — their challenge_type is
     # always -1, so without the stamp they would file as time trials. A
     # mirror-route ct=-1 run is labelled by its PostTime category instead —
-    # no PostTime (the probe DNF shapes never file one) -> lobby. DNF shapes
+    # no PostTime (the probe DNF shapes never file one) -> unlabeled
+    # ('unknown'): since LO 0.7.41 a ct=-1 snapshot on /mirror//mod/ without a
+    # PostTime is a DNF/retire or a late PostTime copy, never a lobby run
+    # (those go to /lobby/ and are labeled by the route stamp). DNF shapes
     # keep the probes out of best_times.
     r = client.post('/api/game/stage-detail', headers=headers, json={
         'challenge_id': 900009, 'event_index': 0, 'stage_index': 0,
@@ -2179,8 +2187,8 @@ def main() -> int:
     check('stage-detail: lobby route labels the run source_type=lobby',
           _lb is not None and _lb.source_type == 'lobby'
           and _lb.time_ms == 88218, f'row={_lb}')
-    check('stage-detail: ct=-1 without a matching PostTime files as lobby',
-          _mi is not None and _mi.source_type == 'lobby', f'row={_mi}')
+    check('stage-detail: ct=-1 without a matching PostTime files unlabeled',
+          _mi is not None and _mi.source_type == 'unknown', f'row={_mi}')
 
     # ct=-1 category resolution (Dec-26 decision): the run's PostTime files a
     # best_times row first — as in game, where the snapshot flush trails it —
@@ -2221,15 +2229,90 @@ def main() -> int:
           _tt2 is not None and _tt2.source_type == 'timetrial', f'row={_tt2}')
     check('stage-detail: ct=-1 + PostTime category 1 labels event',
           _ev1 is not None and _ev1.source_type == 'event', f'row={_ev1}')
+
+    # X-LO-Game-Mode (LO 0.7.47+): the DLL's header, stamped onto the snapshot
+    # half by the /lo/ feed, names the mode directly and wins over the
+    # ct/PostTime heuristics — including where they would now file unlabeled.
+    # Non-canonical values are stored as-is (surfaced, never guessed). DNF
+    # shapes keep the probes out of best_times.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900020, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': -1, 'track_model_id': 647, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 164000, 'source_route': 'mirror',
+        'game_mode': 'time_trial',
+    })
+    check('stage-detail game_mode time_trial ok',
+          (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900021, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': -1, 'track_model_id': 648, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 165000, 'source_route': 'mirror',
+        'game_mode': 'event',
+    })
+    check('stage-detail game_mode event ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900022, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': 1, 'track_model_id': 649, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 166000, 'source_route': 'mirror',
+        'game_mode': 'challenge',
+    })
+    check('stage-detail game_mode challenge ok',
+          (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900023, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': -1, 'track_model_id': 650, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 167000, 'source_route': 'mirror',
+        'game_mode': 'other_1',
+    })
+    check('stage-detail game_mode other_1 ok', (r.get_json() or {}).get('ok') is True)
+    # A late PostTime copy: the snapshot flush filed the run unlabeled first;
+    # the PostTime that lands afterwards upgrades the row from its category.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900024, 'event_index': 0, 'stage_index': 0,
+        'challenge_type': -1, 'track_model_id': 646, 'vehicle_id': 565,
+        'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 163000, 'source_route': 'mirror',
+    })
+    check('stage-detail late-PostTime probe ok',
+          (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/time-trial-submit', headers=headers, json={
+        'vehicle_class_id': 97, 'track_model_id': 646, 'conditions_id': 26,
+        'category': 2, 'vehicle_id': 565, 'stage_time_ms': 163000,
+    })
+    check('tt submit (late cat 2) ok', (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import StageRun as _SR8
+        _gm = {c: db.session.query(_SR8).filter_by(challenge_id=c).first()
+               for c in (900020, 900021, 900022, 900023, 900024)}
+    check('stage-detail: game_mode time_trial labels timetrial (beats fallback)',
+          _gm[900020] is not None and _gm[900020].source_type == 'timetrial',
+          f'row={_gm[900020]}')
+    check('stage-detail: game_mode event labels event',
+          _gm[900021] is not None and _gm[900021].source_type == 'event',
+          f'row={_gm[900021]}')
+    check('stage-detail: game_mode challenge labels official',
+          _gm[900022] is not None and _gm[900022].source_type == 'official',
+          f'row={_gm[900022]}')
+    check('stage-detail: non-canonical game_mode stored as-is (not guessed)',
+          _gm[900023] is not None and _gm[900023].source_type == 'other_1',
+          f'row={_gm[900023]}')
+    check('stage-detail: late PostTime copy upgrades unlabeled row to timetrial',
+          _gm[900024] is not None and _gm[900024].source_type == 'timetrial',
+          f'row={_gm[900024]}')
     # Wipe the probe rows so later global StageRun count pins stay intact.
     with app.app_context():
         from app.models import StageRun as _SR7, TimeTrialEntry as _BT7
         db.session.query(_SR7).filter(
-            _SR7.challenge_id.in_((900009, 900012, 900013, 900014))
+            _SR7.challenge_id.in_((900009, 900012, 900013, 900014,
+                                   900020, 900021, 900022, 900023, 900024))
         ).delete(synchronize_session=False)
         db.session.query(_BT7).filter(
             _BT7.username == 'smokedriver', _BT7.vehicle_id == 565,
-            _BT7.track.in_(('644', '645'))).delete(synchronize_session=False)
+            _BT7.track.in_(('644', '645', '646'))).delete(synchronize_session=False)
         db.session.commit()
 
     # A clean stage-detail finish files the driver's personal best for car +

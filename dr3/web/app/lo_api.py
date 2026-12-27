@@ -222,7 +222,12 @@ def lo_egonet(rest: str):
         # snapshot itself as well — they are the only guaranteed carriers, so a
         # snapshot-only flush can never file its best-time follow-up under
         # 'orig' no matter the mode driven, and the web side labels lobby-route
-        # runs from the route (their snapshots carry no challenge_type).
+        # runs from the route (their snapshots carry no challenge_type). From
+        # LO 0.7.47 on the DLL also sends X-LO-Game-Mode on every /mod/ and
+        # /mirror/ request — stamp it too so the web side can label the run
+        # directly instead of falling back to the PostTime-category heuristic
+        # (absent = pre-0.7.47 or the switch off; the web ignores unknown
+        # values rather than guessing).
         _stats = payload.get("Statistics")
         _data = _stats.get("Data") if isinstance(_stats, dict) else None
         if (isinstance(_data, dict)
@@ -235,6 +240,10 @@ def lo_egonet(rest: str):
             if route:
                 _data["keys"].append("source_route")
                 _data["values"].append(route)
+            _game_mode = request.headers.get("X-LO-Game-Mode", "")
+            if _game_mode:
+                _data["keys"].append("game_mode")
+                _data["values"].append(_game_mode)
         dispatcher.feed_datamining_event(payload)
     try:
         result = dispatcher.dispatch(method, payload)

@@ -66,6 +66,11 @@ STAGE_ENDED_FIELDS: Tuple[str, ...] = (
     # 'lobby' to source_type='lobby' — custom-lobby results always carry
     # challenge_type=-1, so the game's field can't label them.
     "source_route",
+    # not a snapshot field: the DLL's X-LO-Game-Mode header (LO 0.7.47+),
+    # stamped by the /lo/ feed from the request it arrived on ('time_trial',
+    # 'event', 'challenge', ...). The web side maps the canonical values onto
+    # source_type; absent on pre-0.7.47 DLLs and when the switch is off.
+    "game_mode",
 )
 
 # Fields the RPC half contributes. The dispatcher/proxy paths extract these
