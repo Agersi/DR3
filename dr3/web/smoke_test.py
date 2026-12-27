@@ -551,15 +551,108 @@ def main() -> int:
               g[1].get('percent_of_stage_completed') == 47.07
               and g[1].get('time_ms') == 185000, str(g[1]))
 
+    # Partial-splits hand-off (LO 0.7.47+ DNF fallback): the fallback POST may
+    # carry the wrecked stage's completed-segment splits, and the /lo/ merge
+    # flush is an independent channel — row and POST can land in either order.
+    # Both must end with the splits on the run's stage_runs row.
+
+    # Ordering A — flush first: a splitless row already sits at the wrecked
+    # slot; the fallback POST's splits must be copied onto it.
+    with app.app_context():
+        from app.models import StageRun as GuardStageRun
+        db.session.add(GuardStageRun(
+            username='smokedriver', event_id=geid2, source_type='club',
+            event_index=0, stage_index=1, flat_stage_index=1,
+            track_id=511, time_ms=185000, player_finished=False,
+            player_end_status=4))
+        db.session.commit()
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid2, 'username': 'smokedriver', 'stage_index': 1,
+        'event_index': 0, 'time_ms': 185000, 'penalties_ms': 2000,
+        'vehicle_id': 1, 'race_status': 5,
+        'percent_of_stage_completed': 47.07,
+        'splits': [95.5, 89.5],
+    })
+    check('dnf-splits: flush-first fallback POST accepted',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    with app.app_context():
+        from app.models import StageRun as GuardStageRun2
+        _row = db.session.query(GuardStageRun2).filter_by(
+            username='smokedriver', event_id=geid2,
+            flat_stage_index=1).first()
+        check('dnf-splits: flush-first row patched with the POSTed splits',
+              _row is not None
+              and json.loads(_row.splits_json or '[]') == [95.5, 89.5],
+              f'row={_row}')
+
+    # Ordering B — POST first: no stage_runs row yet; the flush that follows
+    # must backfill its splits from the results entry the POST stored.
+    with app.app_context():
+        from datetime import timedelta
+        from app.models import Event as GuardEvent3
+        now = utcnow()
+        db.session.add(GuardEvent3(
+            id='smoke-dnf-guard-event-3', schema_version=2,
+            name='Smoke DNF Guard Event 3', type='daily',
+            location='Lydden Hill', car_class='Gravel 1', surface='Gravel',
+            conditions='Wet', stages_json=json.dumps(gstages),
+            settings_json=json.dumps({}),
+            legs_json=json.dumps([{
+                'location': 'Lydden Hill', 'car_class': 'Gravel 1',
+                'surface': 'Gravel',
+                'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                'stages': gstages}]),
+            start_time=now - timedelta(minutes=5),
+            end_time=now + timedelta(hours=1), active=True, featured=False,
+            club_id=None, system=False))
+        db.session.commit()
+    geid3 = 'smoke-dnf-guard-event-3'
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid3, 'username': 'smokedriver', 'stage_index': 0,
+        'event_index': 0, 'time_ms': 421000, 'vehicle_id': 1, 'race_status': 0,
+    })
+    check('dnf-splits: ordering-B stage 0 clean finish ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-complete', headers=headers, json={
+        'event_id': geid3, 'username': 'smokedriver', 'stage_index': 1,
+        'event_index': 0, 'time_ms': 185000, 'penalties_ms': 2000,
+        'vehicle_id': 1, 'race_status': 5,
+        'percent_of_stage_completed': 47.07,
+        'splits': [95.5, 89.5],
+    })
+    check('dnf-splits: ordering-B fallback POST accepted (no row to patch yet)',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'event_id': geid3, 'challenge_id': 910001, 'event_index': 0,
+        'stage_index': 1, 'flat_stage_index': 1, 'track_id': 511,
+        'vehicle_id': 1, 'time_ms': 185000, 'player_finished': False,
+        'race_status': 5, 'player_end_status': 4,
+    })
+    check('dnf-splits: ordering-B flush accepted',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    with app.app_context():
+        from app.models import StageRun as GuardStageRun3
+        _row = db.session.query(GuardStageRun3).filter_by(
+            username='smokedriver', event_id=geid3,
+            flat_stage_index=1).first()
+        check('dnf-splits: flush backfilled splits from the results entry',
+              _row is not None
+              and json.loads(_row.splits_json or '[]') == [95.5, 89.5],
+              f'row={_row}')
+
     # Drop the synthetic guard rows so later sections see a pristine DB.
     with app.app_context():
         from app.models import Event as GuardEvent
         from app.models import Result as GuardResult4
+        from app.models import StageRun as GuardStageRun4
         db.session.query(GuardResult4).filter(
-            GuardResult4.event_id.in_([geid, geid2]),
+            GuardResult4.event_id.in_([geid, geid2, geid3]),
             GuardResult4.username == 'smokedriver').delete(synchronize_session=False)
         db.session.query(GuardEvent).filter(
-            GuardEvent.id.in_([geid, geid2])).delete(synchronize_session=False)
+            GuardEvent.id.in_([geid, geid2, geid3])).delete(synchronize_session=False)
+        db.session.query(GuardStageRun4).filter(
+            GuardStageRun4.event_id.in_([geid2, geid3]),
+            GuardStageRun4.username == 'smokedriver').delete(synchronize_session=False)
         db.session.commit()
 
     r = client.get(f'/api/game/leaderboard/{eid}', headers=headers)

@@ -36,6 +36,7 @@ from .events import (
     event_is_upcoming,
     get_all_events,
     get_event,
+    get_result,
     sort_events,
     upsert_result,
     upsert_stage_state,
@@ -1239,6 +1240,34 @@ def api_game_stage_complete():
         if fields.get('tuning_setup_b64') is not None:
             upsert_stage_state(event_id, user.username, target_pos,
                                tuning_b64=fields['tuning_setup_b64'])
+        # Partial-splits hand-off (LO 0.7.47+ DNF fallback): the POST may carry
+        # the wrecked stage's completed-segment splits (validated above). The
+        # /lo/ merge flush is an independent channel — when its row already
+        # landed (flush first), copy the splits onto it so the run shows them;
+        # when it hasn't, the stage-detail handler backfills from this entry.
+        # Only DNF shapes reach here with splits — clean finishes adopt their
+        # splits from the ghost cache instead.
+        if (stage_entry.get('race_status') or 0) != 0:
+            sent_splits = stage_entry.get('splits')
+            if isinstance(sent_splits, list) and sent_splits:
+                # Match the run's row by its flat ordinal. The POST's own
+                # (event_index, stage_index) is an extra anchor only when the
+                # keying was accepted as-is — a re-keyed fallback claims the
+                # close-out stage, not the wrecked one.
+                _match = [StageRun.flat_stage_index == target_pos]
+                if target_pos == pos:
+                    _match.append(db.and_(
+                        StageRun.event_index == (data.get('event_index') or 0),
+                        StageRun.stage_index == (data.get('stage_index') or 0)))
+                _dnf_row = db.session.query(StageRun).filter(
+                    StageRun.username == user.username,
+                    StageRun.event_id == event_id,
+                    StageRun.splits_json.is_(None),
+                    StageRun.received_at >= utcnow() - timedelta(seconds=120),
+                    db.or_(*_match),
+                ).order_by(StageRun.received_at.desc()).first()
+                if _dnf_row is not None:
+                    _dnf_row.splits_json = json.dumps(sent_splits)
 
     # The game enforces the event's class requirement client-side (Type=1
     # challenge requirement, same mapping the dispatcher serves); a submission
@@ -1487,6 +1516,30 @@ def api_game_stage_detail():
             if cached.penalties_ms is not None:
                 fields['penalties_ms'] = cached.penalties_ms
             _ghost_hit = True
+
+    # Splitless club rows (LO 0.7.47+ DNF fallback): the run's stage-complete
+    # POST may already have stored its splits in the results entry — that
+    # channel wins the race to the wrecked slot, this flush may not. Adopt
+    # them so the append-only row shows what the results page reads (the
+    # entry's splits were validated at POST time). DNF shapes only: clean runs
+    # get their splits from the ghost cache above or the PostTime retroactive
+    # patch, and a re-driven stage's entry may still hold an earlier attempt's
+    # splits — adopting those would mislabel this row.
+    if is_dnf and fields['splits_json'] is None and fields['event_id']:
+        _ev = get_event(fields['event_id'])
+        if _ev is not None:
+            _pos = _stage_position(
+                _ev, fields['event_index'], fields['stage_index'])
+            if _pos is None and fields['flat_stage_index'] is not None:
+                _pos = fields['flat_stage_index']
+            if _pos is not None:
+                _res = get_result(fields['event_id'], user.username)
+                if _res is not None:
+                    _stages = json.loads(_res.stages_json or '[]')
+                    if 0 <= _pos < len(_stages):
+                        _es = (_stages[_pos] or {}).get('splits')
+                        if isinstance(_es, list) and _es:
+                            fields['splits_json'] = json.dumps(_es)
 
     # Normalized once at ingest so leaderboard filters never re-derive them:
     # input method from the raw library id, camera position from whichever
