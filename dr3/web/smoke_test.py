@@ -6943,6 +6943,10 @@ def main() -> int:
           and 'Nothing uploaded yet.' in _up_html
           and 'enctype="multipart/form-data"' in _up_html
           and '/upload/toggle' not in _up_html, f'status={r.status_code}')
+    check('DR2 upload: page carries the XHR progress bar + submit hook',
+          'id="upload-progress"' in _up_html
+          and 'dr3-upload-progress__fill' in _up_html
+          and 'xhr.upload.onprogress' in _up_html, f'status={r.status_code}')
 
     other_client = app.test_client()
     other_client.post('/login', data={'username': 'mirpilot', 'password': 'password123'})

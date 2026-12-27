@@ -67,15 +67,71 @@
 
 <section class="dr3-card">
   <h2 class="dr3-card__title">Upload a new build</h2>
-  <form method="post" action="{{ url_for('preview.upload_file') }}" enctype="multipart/form-data" class="dr3-form">
+  <p class="dr3-note">Multi-GB builds take a while — the progress bar tracks the transfer; if it drops, just retry.</p>
+  <form id="upload-form" method="post" action="{{ url_for('preview.upload_file') }}" enctype="multipart/form-data" class="dr3-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="dr3-field" for="upload-zip">
       <span>LegacyOverhaul zip</span>
       <input id="upload-zip" name="file" type="file" accept=".zip" required>
     </label>
+    <div class="dr3-upload-progress" id="upload-progress" hidden>
+      <div class="dr3-upload-progress__track"><div class="dr3-upload-progress__fill" id="upload-progress-fill"></div></div>
+      <span class="dr3-upload-progress__label" id="upload-progress-label">0%</span>
+    </div>
     <div class="dr3-form__actions">
-      <button type="submit" class="dr2-btn">Upload zip</button>
+      <button type="submit" class="dr2-btn" id="upload-submit">Upload zip</button>
     </div>
   </form>
 </section>
+
+<script>
+(function () {
+  var form = document.getElementById('upload-form');
+  if (!form) return;
+  var fileInput = document.getElementById('upload-zip');
+  var btn = document.getElementById('upload-submit');
+  var wrap = document.getElementById('upload-progress');
+  var fill = document.getElementById('upload-progress-fill');
+  var label = document.getElementById('upload-progress-label');
+  var doneUrl = {{ url_for('preview.upload') | tojson }};
+
+  function mb(b) { return (b / 1048576).toFixed(1) + ' MB'; }
+
+  // Intercept the form submit and POST via XHR so upload.onprogress can drive
+  // the bar. The server flashes the outcome (staged / validation error) and
+  // redirects back to this page, so a finished transfer just reloads it.
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!fileInput.files.length) return;
+    wrap.hidden = false;
+    btn.disabled = true;
+    fileInput.disabled = true;
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action);
+    xhr.upload.onprogress = function (ev) {
+      if (!ev.lengthComputable) return;
+      var pct = Math.min(100, Math.floor(ev.loaded / ev.total * 100));
+      fill.style.width = pct + '%';
+      label.textContent = pct + '% · ' + mb(ev.loaded) + ' of ' + mb(ev.total);
+    };
+    xhr.onload = function () {
+      btn.disabled = false;
+      fileInput.disabled = false;
+      if (xhr.status >= 400) {
+        fill.style.width = '0%';
+        label.textContent = 'Upload failed (HTTP ' + xhr.status + ') — retry.';
+        return;
+      }
+      window.location.assign(doneUrl);
+    };
+    xhr.onerror = function () {
+      btn.disabled = false;
+      fileInput.disabled = false;
+      fill.style.width = '0%';
+      label.textContent = 'Upload failed — connection dropped mid-transfer, retry.';
+    };
+    xhr.send(new FormData(form));
+  });
+})();
+</script>
 {% endblock %}

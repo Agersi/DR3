@@ -22,7 +22,9 @@ preview_bp = Blueprint('preview', __name__)
 UPLOAD_ALLOWED_USERS = {'agersi', 'filipe411'}
 LO_ASSET_KEY = 'lo'          # download_assets rows + uploads/lo-<version>.zip on disk
 LO_STAGING_NAME = 'lo-staging.zip'   # between the upload and the reviewed save
-MAX_UPLOAD_BYTES = 5 * 1024 ** 3   # keep in sync with nginx client_max_body_size (5G on /rally/)
+# keep in sync with nginx client_max_body_size (5G on /rally/ and on the
+# dr3-upload snippet's /rally/upload location — see tools/add_dr3_upload_service.sh)
+MAX_UPLOAD_BYTES = 5 * 1024 ** 3
 
 
 def _now():

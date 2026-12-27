@@ -921,6 +921,12 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr2-table tr.dr3-latest td { color: var(--w-100); }
 .dr2-table tr.dr3-latest td:first-child { font-style: italic; }
 
+/* Upload progress bar (XHR transfer on /upload) */
+.dr3-upload-progress { display: flex; align-items: center; gap: calc(16 * var(--px)); margin-top: calc(10 * var(--px)); }
+.dr3-upload-progress__track { flex: 1 1 auto; height: calc(8 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10); overflow: hidden; }
+.dr3-upload-progress__fill { height: 100%; width: 0; background: var(--dr2-red); transition: width .15s ease-out; }
+.dr3-upload-progress__label { color: var(--w-60); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* ==========================================================================
     Ghost viewer page — picker reuses .dr3-panel/.dr3-lbfield; board table and
     canvas viewer are site-only. Kit .dr2-btn / .dr2-table untouched except the
