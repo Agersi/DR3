@@ -2157,6 +2157,88 @@ def main() -> int:
             _SR5.challenge_id.in_((900007, 900008))).delete(synchronize_session=False)
         db.session.commit()
 
+    # DNF close-out burst (dom29 shape): a terminal wreck fires one StageEnded
+    # snapshot per remaining stage of the event — same cumulative time, distinct
+    # stage_index — and the buffer flushes each as its own record. Only the
+    # LOWEST index is the stage actually driven; the siblings must collapse into
+    # it (absorbing the RPC half that merged into the last index) instead of
+    # spamming recent-times with N rows. Descending arrival first (observed).
+    _burst = {
+        'challenge_type': 1, 'track_id': 580, 'track_model_id': 580,
+        'vehicle_id': 469, 'player_finished': False, 'player_end_status': 5,
+        'stage_time_seconds': 63.314,
+    }
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        **_burst, 'challenge_id': 900010, 'event_index': 0, 'stage_index': 7,
+        'stage_time_ms': 63314, 'distance_driven': 63314, 'using_wheel': True,
+        'comp_damage': {'engine': 0, 'gearbox': 0, 'front_left_wing': 82},
+        'flat_stage_index': 7,
+    })
+    check('stage-detail DNF burst idx7 ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        **_burst, 'challenge_id': 900010, 'event_index': 0, 'stage_index': 3,
+        'flat_stage_index': 3,
+    })
+    check('stage-detail DNF burst idx3 ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        **_burst, 'challenge_id': 900010, 'event_index': 0, 'stage_index': 0,
+        'library_id': 'lib_direct_input', 'driver_name': 'Simucube 2 Pro',
+        'metres_cam_head': 62900.0, 'flat_stage_index': 0,
+    })
+    check('stage-detail DNF burst idx0 ok', (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import StageRun
+        _b1 = (db.session.query(StageRun)
+               .filter_by(username='smokedriver', challenge_id=900010).all())
+    check('stage-detail: descending DNF burst collapsed to the wrecked stage',
+          len(_b1) == 1 and _b1[0].stage_index == 0, f'n={len(_b1)}')
+    _b1 = _b1[0] if _b1 else None
+    check('stage-detail: burst keeper keeps its own slot + absorbs the RPC half',
+          _b1 is not None and _b1.flat_stage_index == 0 and _b1.time_ms == 63314
+          and _b1.distance_m == 62900 and _b1.using_wheel is True
+          and _b1.comp_damage_json is not None and _b1.source_type == 'official'
+          and _b1.input_name == 'Simucube 2 Pro' and _b1.camera_position == 'head',
+          f'row={_b1}')
+
+    # Same burst, ascending arrival: the wrecked stage lands first and every
+    # later sibling folds into it (no row churn), RPC half included.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        **_burst, 'challenge_id': 900011, 'event_index': 0, 'stage_index': 0,
+        'library_id': 'lib_direct_input', 'driver_name': 'Simucube 2 Pro',
+        'metres_cam_head': 62900.0, 'flat_stage_index': 0,
+    })
+    check('stage-detail DNF burst idx0-first ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        **_burst, 'challenge_id': 900011, 'event_index': 0, 'stage_index': 4,
+        'flat_stage_index': 4,
+    })
+    check('stage-detail DNF burst idx4 ok', (r.get_json() or {}).get('ok') is True)
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        **_burst, 'challenge_id': 900011, 'event_index': 0, 'stage_index': 7,
+        'stage_time_ms': 63314, 'distance_driven': 63314, 'using_wheel': True,
+        'comp_damage': {'engine': 0, 'gearbox': 0, 'front_left_wing': 82},
+        'flat_stage_index': 7,
+    })
+    check('stage-detail DNF burst idx7-last ok', (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import StageRun
+        _b2 = (db.session.query(StageRun)
+               .filter_by(username='smokedriver', challenge_id=900011).all())
+    check('stage-detail: ascending DNF burst collapsed to the wrecked stage',
+          len(_b2) == 1 and _b2[0].stage_index == 0, f'n={len(_b2)}')
+    _b2 = _b2[0] if _b2 else None
+    check('stage-detail: late RPC half folded into the keeper without a new row',
+          _b2 is not None and _b2.flat_stage_index == 0 and _b2.time_ms == 63314
+          and _b2.using_wheel is True and _b2.comp_damage_json is not None,
+          f'row={_b2}')
+
+    # Wipe both probe challenges so later global StageRun count pins stay intact.
+    with app.app_context():
+        from app.models import StageRun as _SR6
+        db.session.query(_SR6).filter(
+            _SR6.challenge_id.in_((900010, 900011))).delete(synchronize_session=False)
+        db.session.commit()
+
     # Lobby-route runs: the /lo/ feed stamps source_route onto the snapshot
     # half, and the web side labels them 'lobby' — their challenge_type is
     # always -1, so without the stamp they would file as time trials. A

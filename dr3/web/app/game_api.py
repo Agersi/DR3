@@ -1428,6 +1428,33 @@ _GAME_MODE_SOURCE = {
     'club': 'club',
 }
 
+# Columns that name the stage slot a row was recorded for — they belong to the
+# row's own identity and are never adopted from another record when merging.
+_RUN_IDENTITY_FIELDS = ('stage_index', 'flat_stage_index')
+
+
+def _merge_run_fields(target, fields, skip=()):
+    """Order-independent per-field merge into an existing stage_runs row: fill
+    what the stored row lacks without wiping what it has.  A zero/False from
+    one half means "this half never carried the value" (the client drops
+    missing pieces), so it must not overwrite real data the other half stored
+    — and vice versa.  Strings (splits, damage, input library) are adopted
+    only when absent; a retransmit of identical data is a no-op."""
+    for key, value in fields.items():
+        if key in skip:
+            continue
+        cur = getattr(target, key, None)
+        if cur is None:
+            setattr(target, key, value)
+        elif key == 'source_type' and cur == 'unknown' \
+                and value not in (None, 'unknown'):
+            # The RPC-only half stores source_type='unknown'; let the
+            # datamining half's real type upgrade it.
+            setattr(target, key, value)
+        elif isinstance(cur, (int, float)) and not cur and value:
+            # int/float covers bools too (0/1): keep the non-zero side.
+            setattr(target, key, value)
+
 
 @game_api_bp.route('/api/game/stage-detail', methods=['POST'])
 @csrf.exempt  # type: ignore[untyped-decorator]
@@ -1445,6 +1472,13 @@ def api_game_stage_detail():
     halves of one run can also arrive in either order (a wrecked stage's detail
     half follows its close-out ~15 s later), so repeats merge per field —
     filling what the stored row lacks without wiping what it has.
+
+    DNF close-out bursts: a terminal wreck fires one StageEnded snapshot per
+    REMAINING stage of the event (same cumulative time, distinct stage_index),
+    each flushed as its own record. Only the lowest index is the stage actually
+    driven, so siblings collapse into that row — it absorbs their data (the
+    RPC half merged into the last index) and they are deleted; a sibling whose
+    wrecked-stage row already exists folds into it instead.
     """
     data = request.get_json(silent=True) or {}
     user = g.game_user
@@ -1641,6 +1675,7 @@ def api_game_stage_detail():
     # either order. Collapse repeats of the same stage slot within the window
     # into one row by merging per field below.
     existing = None
+    burst_rows = []
     if fields['challenge_id'] is not None:
         window_start = utcnow() - timedelta(seconds=120)
         q = db.session.query(StageRun).filter(
@@ -1662,27 +1697,54 @@ def api_game_stage_detail():
                     abs((cand.time_ms or 0) - time_ms) <= _BEST_TOL_MS:
                 existing = cand
                 break
-    same_run = existing is not None
-    run_row = existing
-    if same_run:
-        # Order-independent merge: fill what the stored row lacks, never wipe
-        # what it has. A zero/False from one half means "this half never
-        # carried the value" (the client drops missing pieces), so it must not
-        # overwrite real data the other half stored — and vice versa. Strings
-        # (splits, damage, input library) are adopted only when absent; a
-        # retransmit of identical data is a no-op.
-        for key, value in fields.items():
-            cur = getattr(existing, key, None)
-            if cur is None:
-                setattr(existing, key, value)
-            elif key == 'source_type' and cur == 'unknown' \
-                    and value not in (None, 'unknown'):
-                # The RPC-only half stores source_type='unknown'; let the
-                # datamining half's real type upgrade it.
-                setattr(existing, key, value)
-            elif isinstance(cur, (int, float)) and not cur and value:
-                # int/float covers bools too (0/1): keep the non-zero side.
-                setattr(existing, key, value)
+        # A terminal close-out fires one StageEnded snapshot per REMAINING
+        # stage of the event — all carrying the same cumulative time (the
+        # wreck moment), each flushed by the client buffer as its own record.
+        # Left alone, one wreck lands as N rows that spam recent-times and
+        # inflate the driver's stage counts. The wrecked stage is the LOWEST
+        # index in the burst — the only one the car was actually on (its
+        # StageBegin) — so collapse the siblings into it: keep the row with
+        # the minimum stage_index, absorb the rest, drop them.
+        if existing is None and is_dnf and time_ms > 0 \
+                and fields['challenge_id'] != 0:
+            burst_rows = [
+                r for r in db.session.query(StageRun).filter(
+                    StageRun.username == user.username,
+                    StageRun.challenge_id == fields['challenge_id'],
+                    StageRun.event_index == fields['event_index'],
+                    StageRun.player_finished.is_(False),
+                    StageRun.received_at >= window_start,
+                ).all()
+                if abs((r.time_ms or 0) - time_ms) <= _BEST_TOL_MS
+            ]
+
+    run_row = None
+    if existing is not None:
+        # Same stage slot within the window — a retransmit / late half of a
+        # row already stored; merge per field (order-independent).
+        _merge_run_fields(existing, fields)
+        run_row = existing
+    elif burst_rows:
+        keeper_index = min([fields['stage_index']] +
+                           [r.stage_index or 0 for r in burst_rows])
+        if fields['stage_index'] == keeper_index:
+            # This snapshot is the wrecked stage — it becomes the keeper.
+            # Absorb each sibling's data (the same game state dumped once per
+            # stage, plus the RPC half merged into the last index) and drop
+            # the siblings.
+            run_row = StageRun(username=user.username, **fields)
+            db.session.add(run_row)
+            for sib in sorted(burst_rows, key=lambda r: r.stage_index or 0):
+                _merge_run_fields(
+                    run_row, {k: getattr(sib, k) for k in fields},
+                    skip=_RUN_IDENTITY_FIELDS)
+                db.session.delete(sib)
+        else:
+            # The wrecked stage's row was already stored — fold this sibling
+            # into it and drop the record.
+            keeper = min(burst_rows, key=lambda r: r.stage_index or 0)
+            _merge_run_fields(keeper, fields, skip=_RUN_IDENTITY_FIELDS)
+            run_row = keeper
     else:
         run_row = StageRun(username=user.username, **fields)
         db.session.add(run_row)

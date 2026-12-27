@@ -19,7 +19,7 @@ conn = pymysql.connect(host=m.group(3), port=int(m.group(4) or 3306), user=m.gro
 cur = conn.cursor()
 
 print('== stage_runs (all tracks) ==')
-cur.execute("SELECT id, source_type, event_id, track_model_id, vehicle_id, time_ms, player_end_status, penalties_ms, flat_stage_index, conditions_id, received_at FROM stage_runs WHERE username=%s ORDER BY received_at", (u,))
+cur.execute("SELECT id, source_type, event_id, challenge_id, event_index, stage_index, track_model_id, vehicle_id, time_ms, player_end_status, penalties_ms, flat_stage_index, conditions_id, LEFT(splits_json, 120), received_at FROM stage_runs WHERE username=%s ORDER BY received_at", (u,))
 rows = cur.fetchall()
 for r in rows:
     print(r)
