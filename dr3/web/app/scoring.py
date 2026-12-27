@@ -10,6 +10,13 @@ minute bogey. The bogey is a constant, not a cap — slow real finishes above
 it stand — it accrues for every unfinished stage, and drivers rank by the
 resulting total, interleaved with slow finishers rather than forced to the
 bottom.
+
+A DNF close-out (``race_status != 0``) is an unfinished stage even when it
+still carries a time — either the partial wreck time or the pre-persisted
+time-limit value. Every TOTAL scores it the stage's bogey ("max stage time");
+the per-stage boards keep showing the stored partial so the driver's actual
+running is visible (flagged DNF). Only clean finishes (``race_status == 0``)
+qualify for the power-stage bonus.
 """
 from __future__ import annotations
 
@@ -224,17 +231,30 @@ def flat_stage_bogeys_ms(event: dict) -> list[int]:
     return out
 
 
+def _stage_finished(s: dict | None) -> bool:
+    """Whether a stage entry is a clean finish: a real time AND no DNF
+    close-out status. A non-zero ``race_status`` means the stage was not
+    finished — it may still carry the partial wreck time or the pre-persisted
+    time-limit value, but neither counts as a result."""
+    if not s:
+        return False
+    t = int(s.get('time_ms', 0) or 0)
+    rs = int(s.get('race_status', 0) or 0)
+    return t > 0 and rs == 0
+
+
 def adjusted_total_ms(entry: dict, bogeys: list[int], offset: int = 0) -> int:
     """Total the way the game scored it: real time + penalties where a stage
-    was finished, that stage's bogey time where it wasn't. ``bogeys`` are the
-    per-stage bogey times starting at flat ordinal ``offset``."""
+    was finished, that stage's bogey ("max stage time") where it wasn't —
+    including DNF close-outs that still carry a partial time. ``bogeys`` are
+    the per-stage bogey times starting at flat ordinal ``offset``."""
     stages = entry.get('stages') or []
     total = 0
     for i, bogey in enumerate(bogeys):
         s = stages[offset + i] if offset + i < len(stages) else None
-        t = int((s or {}).get('time_ms', 0) or 0)
-        if t > 0:
-            total += t + int((s or {}).get('penalties_ms', 0) or 0)
+        if _stage_finished(s):
+            total += int(s.get('time_ms', 0) or 0) \
+                + int(s.get('penalties_ms', 0) or 0)
         else:
             total += bogey
     return total
@@ -271,7 +291,9 @@ def entries_filtered_by_physics(event: dict, entries: list[dict],
         for i, bogey in enumerate(bogeys):
             s = stages[i] if i < len(stages) else None
             t = int((s or {}).get('time_ms', 0) or 0)
-            if t > 0 and ((s or {}).get('physics') or 'orig') == physics:
+            # A DNF close-out never counts as a matching run — it scores its
+            # bogey like every other unfinished stage (see adjusted_total_ms).
+            if _stage_finished(s) and ((s or {}).get('physics') or 'orig') == physics:
                 matched += 1
                 total += t + int((s or {}).get('penalties_ms', 0) or 0)
             else:
@@ -339,9 +361,7 @@ def rally_standings(entries: list[dict], rally: dict) -> list[dict]:
         seg += [None] * (count - len(seg))
         # A stage with a non-zero race_status is a DNF close-out (it may still
         # carry the pre-persisted time-limit value) — it doesn't count as done.
-        done = sum(1 for s in seg
-                   if s and int(s.get('time_ms', 0) or 0) > 0
-                   and int(s.get('race_status', 0) or 0) == 0)
+        done = sum(1 for s in seg if _stage_finished(s))
         rows.append({
             'username': e.get('username', ''),
             'car': car_label(e),
@@ -420,9 +440,7 @@ def _range_standings(entries: list[dict], offset: int, count: int,
     for e in entries:
         seg = (e.get('stages', []) or [])[offset:offset + count]
         seg += [None] * (count - len(seg))
-        done = sum(1 for s in seg
-                   if s and int(s.get('time_ms', 0) or 0) > 0
-                   and int(s.get('race_status', 0) or 0) == 0)
+        done = sum(1 for s in seg if _stage_finished(s))
         rows.append({
             'username': e.get('username', ''),
             'car': car_label(e),
@@ -471,10 +489,13 @@ def championship_points_breakdown(event: dict, entries: list[dict]) -> dict[str,
             runners: list[tuple[int, str]] = []
             for row in rows:
                 s = row['stages'][final_idx] if final_idx < len(row['stages']) else None
-                t = int((s or {}).get('time_ms', 0) or 0)
-                if t > 0:
-                    runners.append((t + int((s or {}).get('penalties_ms', 0) or 0),
-                                    row['username']))
+                # Only clean finishes qualify — a DNF close-out on the final
+                # stage (partial time, non-zero race_status) can't take the
+                # power-stage bonus.
+                if _stage_finished(s):
+                    runners.append(
+                        (int(s.get('time_ms', 0) or 0)
+                         + int(s.get('penalties_ms', 0) or 0), row['username']))
             runners.sort(key=lambda x: x[0])
             for i, (_t, name) in enumerate(runners[:len(POWER_STAGE_BONUS)]):
                 cells = out.get(name)

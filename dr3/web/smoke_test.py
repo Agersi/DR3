@@ -4622,6 +4622,71 @@ def main() -> int:
     check('codemasters points: field-size scale, dnf takes position points',
           championship_points(fake_event, fake_entries) == {'A': 5, 'B': 3, 'C': 4},
           f"points={championship_points(fake_event, fake_entries)}")
+
+    # 19d'. DNF close-out scoring: a terminal wreck's stage entry carries a
+    #      partial time with race_status != 0. Every TOTAL must score that
+    #      stage its bogey ("max stage time"), while per-stage boards keep the
+    #      partial — so a fast partial on a DNF'd final stage can neither win
+    #      the round nor take the power-stage bonus. (Repro: World Tour Group
+    #      B, Scotland leg — 2:16.228 partial on the final stage ranked first
+    #      in the round and earned +5.) Location '' has no roster → every
+    #      stage scores the short bogey (900000 ms).
+    from app.scoring import adjusted_total_ms, entries_filtered_by_physics
+    dnf_event = {
+        'id': 'evt-fake-dnf', 'type': 'weekly',
+        'events': [
+            {'location': '', 'car_class': '', 'surface': 'Gravel',
+             'duration': {'days': 1, 'hours': 0, 'mins': 0},
+             'stages': [{'distance_km': 1.0}] * 3},
+        ],
+        'settings': {'scoring': 'wrc', 'power_stage': True, 'mode': 'season'},
+    }
+
+    def _dstage(t, rs=0, pen=0, physics=None):
+        s = {'time_ms': t, 'penalties_ms': pen, 'race_status': rs}
+        if physics:
+            s['physics'] = physics
+        return s
+
+    # X terminals the final stage with a 60 s partial; Y finishes all three.
+    dnf_entries = [
+        {'username': 'X', 'stages': [_dstage(100000), _dstage(100000),
+                                     _dstage(60000, rs=5)]},
+        {'username': 'Y', 'stages': [_dstage(120000), _dstage(120000),
+                                     _dstage(300000)]},
+    ]
+    check('dnf partial scores its bogey in the total (not the partial)',
+          adjusted_total_ms(dnf_entries[0], [900000] * 3) == 1100000,
+          f"total={adjusted_total_ms(dnf_entries[0], [900000] * 3)}")
+    check('clean stage keeps real time + penalty',
+          adjusted_total_ms({'stages': [_dstage(60000, pen=10000)]}, [900000]) == 70000, '')
+    check('dnf partial penalties do not accrue (flat bogey)',
+          adjusted_total_ms({'stages': [_dstage(60000, rs=5, pen=10000)]}, [900000]) == 900000, '')
+    check('pre-persisted limit-time fill-in (rs!=0) scores the same bogey',
+          adjusted_total_ms({'stages': [_dstage(900000, rs=5)]}, [900000]) == 900000, '')
+    check('offset slice: dnf at flat idx 2 of a 3-stage entry',
+          adjusted_total_ms(dnf_entries[0], [900000] * 2, offset=1) == 1000000,
+          f"total={adjusted_total_ms(dnf_entries[0], [900000] * 2, offset=1)}")
+    check('dnf final-stage partial can neither win the round nor the power stage',
+          championship_points(dnf_event, dnf_entries) == {'X': 17, 'Y': 30},
+          f"points={championship_points(dnf_event, dnf_entries)}")
+    # Physics scope: a DNF partial under that model is not a matching run —
+    # it scores its bogey. Z: rev stage 0 (100 s) + DNF partial on rev stage 1
+    # (bogey, NOT the 50 s partial) + unrun stage 2 (bogey) = 1,900,000. W is
+    # a clean rev finisher (300 s + 400 s + unrun bogey) = 1,600,000 and must
+    # rank ahead of Z — the old code scored Z at 1,050,000 and put him first.
+    phys_entries = [
+        {'username': 'Z', 'stages': [_dstage(100000, physics='rev'),
+                                     _dstage(50000, rs=5, physics='rev')]},
+        {'username': 'W', 'stages': [_dstage(300000, physics='rev'),
+                                     _dstage(400000, physics='rev')]},
+    ]
+    phys_ranked = entries_filtered_by_physics(dnf_event, phys_entries, 'rev')
+    check('physics filter: dnf partial scores bogey, clean finisher ranks ahead',
+          [e['username'] for e in phys_ranked] == ['W', 'Z']
+          and phys_ranked[0]['total_time_ms'] == 1600000
+          and phys_ranked[1]['total_time_ms'] == 1900000,
+          f"ranked={[(e['username'], e['total_time_ms']) for e in phys_ranked]}")
     r = client.get(f'/old/clubs/{club_id}/championship/new')
     check('new screen offers scoring systems + power stage',
           r.status_code == 200 and b'name="scoring" value="wrc" checked' in r.data
