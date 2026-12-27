@@ -464,7 +464,7 @@ def _recent_row_links(row):
                     loc = Track(stage).location
                 except (TypeError, ValueError):
                     loc = None
-            if row.get('source_type') in {'timetrial', 'official'}:
+            if row.get('source_type') in {'timetrial', 'official', 'event'}:
                 kwargs = {'mode': 'times', 'stage': stage}
                 if loc is not None:
                     kwargs['loc'] = int(loc)
@@ -490,7 +490,8 @@ def _preview_recent_times(offset=0, limit=None):
         from .pages.views import _recent_stage_times
 
         club_rows = list(_recent_stage_times())
-        source_labels = {'timetrial': 'Timetrial', 'official': 'Official', 'lobby': 'Lobby'}
+        source_labels = {'timetrial': 'Timetrial', 'official': 'Official',
+                         'event': 'Event', 'lobby': 'Lobby'}
         runs = StageRun.query.filter(StageRun.source_type != 'club', StageRun.time_ms > 0).all()
         usernames = {row.get('driver_username') for row in club_rows if row.get('driver_username')}
         usernames.update(run.username for run in runs if run.username)

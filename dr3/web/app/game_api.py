@@ -1311,6 +1311,31 @@ def api_game_stats_record():
     return jsonify({'ok': True})
 
 
+def _ct_minus_one_source(username: str, track_model_id: int | None,
+                         time_ms: int) -> str:
+    """Label for a challenge_type=-1 run. The game's -1 covers both official
+    time trials (PostTime Category 2) and offline vs-AI events (Category 1),
+    and a StageEnded snapshot carries no category of its own — so resolve it
+    from the driver's best_times row filed by this run's PostTime: same user +
+    track, time within _BEST_TOL_MS, and filed within _SAME_RUN_WINDOW_S (the
+    snapshot flush trails the PostTime by seconds; a best row older than that
+    is a previous run, not this one). No match means the run never posted a
+    PostTime (lobby RX is snapshot-only) -> 'lobby'."""
+    if track_model_id is None or time_ms <= 0:
+        return 'lobby'
+    window_start = utcnow() - timedelta(seconds=_SAME_RUN_WINDOW_S)
+    row = db.session.query(TimeTrialEntry.category).filter(
+        TimeTrialEntry.username == username,
+        TimeTrialEntry.track == str(track_model_id)[:8],
+        TimeTrialEntry.stage_time_ms >= time_ms - _BEST_TOL_MS,
+        TimeTrialEntry.stage_time_ms <= time_ms + _BEST_TOL_MS,
+        TimeTrialEntry.submitted_at >= window_start,
+    ).order_by(TimeTrialEntry.submitted_at.desc()).first()
+    if row is None:
+        return 'lobby'
+    return {2: 'timetrial', 1: 'event'}.get(row[0], 'lobby')
+
+
 @game_api_bp.route('/api/game/stage-detail', methods=['POST'])
 @csrf.exempt  # type: ignore[untyped-decorator]
 @game_auth_required
@@ -1378,13 +1403,20 @@ def api_game_stage_detail():
         # No channel reported a value (a half that never carried any) — unknown.
         distance_m = None
 
-    # Source type from the snapshot's challenge_type (-1 TT / 1 official / 2 club).
-    # A half-merged record without the snapshot lacks it, but a present event_id
-    # is decisive — only club runs carry one. /lo/ runs arrive stamped with
-    # their route; 'lobby' results are custom-lobby races (their snapshots
-    # always carry challenge_type=-1) and the route labels them instead.
-    source_type = {-1: 'timetrial', 1: 'official', 2: 'club'}.get(
-        _int('challenge_type'), 'unknown')
+    # Source type from the snapshot's challenge_type: ct=1 is an official
+    # RaceNet challenge, ct=2 a club event. ct=-1 covers both time trials and
+    # offline vs-AI events (LO copies both to /mirror/) — the category that
+    # distinguishes them only arrives in the run's PostTime, so it is resolved
+    # from best_times there. A half-merged record without the snapshot lacks
+    # the type, but a present event_id is decisive — only club runs carry one.
+    # /lo/ runs arrive stamped with their route; 'lobby' results are
+    # custom-lobby races (their snapshots always carry challenge_type=-1) and
+    # the route labels them instead.
+    _ct = _int('challenge_type')
+    source_type = {1: 'official', 2: 'club'}.get(_ct, 'unknown')
+    if _ct == -1:
+        source_type = _ct_minus_one_source(
+            user.username, _int('track_model_id'), time_ms)
     if source_type == 'unknown' and data.get('event_id'):
         source_type = 'club'
     if str(data.get('source_route') or '') == 'lobby':

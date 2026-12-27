@@ -321,7 +321,10 @@ class StageRun(db.Model):
     id: int = db.Column(db.Integer, primary_key=True)
     username: str = db.Column(db.String(64), nullable=False, index=True)
     received_at: datetime = db.Column(db.DateTime, default=utcnow, index=True)
-    # club / official / timetrial (from the StageEnded challenge_type)
+    # club / official / timetrial / event / lobby — from the StageEnded
+    # challenge_type (ct=1 official, ct=2 club); ct=-1 resolves to timetrial or
+    # event via the run's PostTime category in best_times, and to lobby when
+    # the run never posted a PostTime (or the /lo/ route stamp says lobby).
     source_type: str = db.Column(db.String(16), default='unknown')
     event_id: str | None = db.Column(db.String(64))   # web event id (club runs only)
     challenge_id: int | None = db.Column(db.Integer)

@@ -151,8 +151,10 @@ def _get_dispatcher(token: str) -> Any:
         def _send(record: Dict[str, Any]) -> None:
             # Merged StageEnded + StageComplete record. The local server's twin
             # (httpd._emit_stage_detail) applies PostTime-stash fixes that do
-            # not apply here: club rows carry their own splits/distance and TTs
-            # never route through /lo/.
+            # not apply here: club rows carry their own splits/distance, and a
+            # run's PostTime files its best over REST on its own — even for the
+            # mirror-route TT snapshots that DO route through /lo/ (their
+            # category rides along in the PostTime, not this record).
             api_client.record_stage_detail(record)
 
         dispatcher.stage_detail = StageDetailBuffer(_send)
