@@ -24,7 +24,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .game_data import (
     Location, Track, VERIFIED_TRACK_IDS,
@@ -368,14 +368,35 @@ class UpstreamClient:
         every model mixed. Each entry has at minimum: rank, username,
         total_time_ms. Returns an empty list on error.
         """
+        entries, _bogeys = self.get_leaderboard_full(event_id, physics=physics)
+        return entries
+
+    def get_leaderboard_full(
+        self, event_id: str, physics: Optional[str] = None
+    ) -> Tuple[List[Dict[str, Any]], List[int]]:
+        """Return ``(entries, bogeys)`` for an event's leaderboard.
+
+        ``bogeys`` is the web side's per-flat-stage-ordinal bogey list (an
+        unfinished or DNF close-out stage scores it in a championship total);
+        empty when the web server predates the key or errors out — callers
+        must fall back to a default. See get_leaderboard for the entry shape.
+        """
         path = f"/api/game/leaderboard/{event_id}"
         if physics:
             path += f"?physics={physics}"
         result = self._get(path)
         if not result or not result.get("ok"):
             log.warning("get_leaderboard: empty or error response for event=%s", event_id)
-            return []
-        return result.get("entries", [])
+            return [], []
+        bogeys: List[int] = []
+        raw = result.get("bogeys")
+        if isinstance(raw, list):
+            for b in raw:
+                try:
+                    bogeys.append(int(b))
+                except (TypeError, ValueError):
+                    bogeys.append(0)
+        return result.get("entries", []) or [], bogeys
 
     def get_event(self, event_id: str) -> Optional[Dict[str, Any]]:
         """Return event details dict, or None on error / not found."""

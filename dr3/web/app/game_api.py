@@ -46,7 +46,8 @@ from .ghost import decode_meta
 from .models import (Club, ClubMember, GameToken, GhostDecode, Result, StageRun,  # noqa: E501
                       TTLeaderboardId, TimeTrialEntry, User, utcnow)
 from .scoring import (car_label, championship_points, championship_view,  # noqa: E501
-                      entries_filtered_by_physics, overall_rank_key, vehicle_meta)
+                      entries_filtered_by_physics, flat_stage_bogeys_ms,
+                      overall_rank_key, vehicle_meta)
 from .tables import RX_LOCATIONS, normalize_championship
 from dr2server.game_data import VEHICLES, Track, vehicle_class_id_for_label
 from dr2server.stage_limits import stage_limit_ms
@@ -2159,6 +2160,10 @@ def api_game_leaderboard(event_id: str):
     # its bogey; no-match entries drop out). ``points`` stays the official
     # championship points — computed over the full entry set either way.
     physics = request.args.get('physics') or None
+    # 'all' (the /lo/all/ merged board) is unscoped — one row per player with
+    # every model mixed, ranked exactly like a vanilla board.
+    if physics == 'all':
+        physics = None
     if physics is not None and physics not in _PHYSICS_VALUES:
         return _api_error('bad physics')
 
@@ -2189,7 +2194,13 @@ def api_game_leaderboard(event_id: str):
             'nationality_id': entry_nationality(e),
             'stages': stages,
         })
-    return jsonify({'ok': True, 'entries': out, 'total': len(out)})
+    # Per flat stage ordinal, the bogey time an unfinished (or DNF close-out)
+    # stage scores in a championship total. The dispatcher's capped in-game
+    # boards sum real times + penalties for clean finishes and this bogey for
+    # everything else — the same semantics as adjusted_total_ms on the web.
+    # Additive: legacy clients ignore the key.
+    return jsonify({'ok': True, 'entries': out, 'total': len(out),
+                    'bogeys': flat_stage_bogeys_ms(event)})
 
 
 @game_api_bp.route('/api/game/events/<event_id>')

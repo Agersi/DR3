@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from threading import RLock, Thread
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .account_store import AccountStore
 from .api_client import UpstreamClient
@@ -2084,49 +2084,110 @@ class RpcDispatcher:
         keys = params.get("keys", [])
         return {"ok": True, "strings": {key: key for key in keys}}
 
+    # Fallback bogey when the web side returns no per-stage list (pre-bogeys
+    # deploy or a failed fetch): the 15-minute sprint-stage "max stage time".
+    _DEFAULT_STAGE_BOGEY_MS = 15 * 60 * 1000
+
+    @staticmethod
+    def _stage_state(s: Optional[Dict[str, Any]],
+                     physics: Optional[str] = None) -> Tuple[bool, bool]:
+        """Classify one stored stage entry for board scoring.
+
+        Returns ``(attempted, finished)``: ``attempted`` when the stage carries
+        a time — a DNF close-out counts, it still holds the partial wreck time
+        or the pre-persisted time-limit value; ``finished`` only for a clean
+        finish (time > 0 AND race_status == 0). With a physics scope, only a
+        stage run under that model qualifies for either (untagged runs are
+        vanilla clients = 'orig'); out-of-scope stages behave like never
+        driven. Mirrors app/scoring.py ``_stage_finished`` + the physics
+        matching in ``entries_filtered_by_physics``."""
+        if not s:
+            return False, False
+        if physics is not None and (s.get("physics") or "orig") != physics:
+            return False, False
+        t = int(s.get("time_ms", 0) or 0)
+        if t <= 0:
+            return False, False
+        rs = int(s.get("race_status", 0) or 0)
+        return True, rs == 0
+
     @staticmethod
     def _cap_entries_at_stage(
         entries: List[Dict[str, Any]],
         cutoff_stage_index: int,
         start_stage_index: int = 0,
+        bogeys: Optional[List[int]] = None,
+        physics: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Return entries that completed every stage in
-        [start_stage_index, cutoff_stage_index].
+        """Cap a championship board at a stage, scoring it the way the web
+        scores a cumulative total (app/scoring.py ``adjusted_total_ms``, sliced
+        to [start_stage_index, cutoff_stage_index]): a clean finish scores
+        ``time_ms + penalties_ms``, a DNF close-out and an unfinished stage
+        score that flat ordinal's bogey from ``bogeys``.
 
         Each kept entry is a shallow copy annotated with ``partial_total_ms``
-        (sum of ``time_ms + penalties_ms`` across stages start..cutoff
-        inclusive). ``start_stage_index`` is the flat ordinal of the first
-        stage of the rally being viewed, so a multi-location rally shows
-        each rally's own times instead of a running championship total.
-        Entries are excluded when any stage in that range is missing, ``None``,
-        or has ``time_ms <= 0``. The result is stably sorted ascending by
-        ``partial_total_ms``.
+        and ``partial_dnf`` (at least one in-range stage not cleanly finished).
+        ``start_stage_index`` is the flat ordinal of the first stage of the
+        rally being viewed, so a multi-location rally shows each rally's own
+        times instead of a running championship total. An entry is kept when it
+        attempted at least one in-range stage (the web cumulative board's
+        inclusion rule) — so a driver who DNF'd stays on the board with bogey
+        totals instead of vanishing, or worse, showing a partial time as a
+        finish. The result is sorted clean-finishers-first, then by total
+        (the web board's ``(dnf, score)`` order), so a DNF can never outrank a
+        real finisher on the capped board.
         """
         kept: List[Dict[str, Any]] = []
         start_stage_index = max(0, start_stage_index)
+        span = cutoff_stage_index - start_stage_index + 1
         for e in entries:
             stages = e.get("stages") or []
-            if len(stages) <= cutoff_stage_index:
-                continue
-            partial = 0
-            ok = True
+            # No length guard: a driver's stages array is padded only to the
+            # furthest stage they submitted, so ordinals past it are "never
+            # driven" and score their bogey — exactly like the web board.
+            total = 0
+            done = 0
+            ran = False
             for i in range(start_stage_index, cutoff_stage_index + 1):
-                s = stages[i]
-                if not s:
-                    ok = False
-                    break
-                t = int(s.get("time_ms", 0) or 0)
-                if t <= 0:
-                    ok = False
-                    break
-                partial += t + int(s.get("penalties_ms", 0) or 0)
-            if not ok:
+                s = stages[i] if i < len(stages) else None
+                attempted, finished = RpcDispatcher._stage_state(s, physics)
+                if attempted:
+                    ran = True
+                if finished:
+                    done += 1
+                    total += int(s.get("time_ms", 0) or 0) \
+                        + int(s.get("penalties_ms", 0) or 0)
+                else:
+                    total += (bogeys[i] if bogeys and i < len(bogeys)
+                              else RpcDispatcher._DEFAULT_STAGE_BOGEY_MS)
+            if not ran:
                 continue
             capped = dict(e)
-            capped["partial_total_ms"] = partial
+            capped["partial_total_ms"] = total
+            capped["partial_dnf"] = done < span
             kept.append(capped)
-        kept.sort(key=lambda x: x["partial_total_ms"])
+        kept.sort(key=lambda x: (x["partial_dnf"], x["partial_total_ms"]))
         return kept
+
+    @staticmethod
+    def _adjusted_total(e: Dict[str, Any], bogeys: List[int]) -> int:
+        """The web's championship-total semantics over ALL flat stages
+        (app/scoring.py ``adjusted_total_ms``): clean finishes score time +
+        penalties, DNF close-outs and unfinished stages score the stage's
+        bogey. Used for uncapped full-event boards, where the stored
+        ``total_time_ms`` is a raw sum that would count DNF partials as
+        finishes."""
+        stages = e.get("stages") or []
+        total = 0
+        for i, bogey in enumerate(bogeys):
+            s = stages[i] if i < len(stages) else None
+            attempted, finished = RpcDispatcher._stage_state(s)
+            if finished:
+                total += int(s.get("time_ms", 0) or 0) \
+                    + int(s.get("penalties_ms", 0) or 0)
+            else:
+                total += bogey
+        return total
 
     def _leaderboard(
         self, params: Dict[str, Any], friends: bool = False
@@ -2369,11 +2430,11 @@ class RpcDispatcher:
         # global boards mix every model. Vanilla clients have _current_physics
         # None either way and get every model mixed.
         try:
-            entries = self.api_client.get_leaderboard(
+            entries, bogeys = self.api_client.get_leaderboard_full(
                 event_id, physics=board_physics)
         except Exception as exc:
             print(f"[LB] api_client.get_leaderboard({event_id}) raised: {exc}")
-            entries = []
+            entries, bogeys = [], []
 
         # Determine the cutoff stage for capping opponents' totals. For
         # stage-level leaderboard requests the cutoff is encoded in lb_id.
@@ -2404,26 +2465,34 @@ class RpcDispatcher:
             if cutoff is None and range_end is not None:
                 cutoff = range_end - 1
 
+        # 'all' (the /lo/all/ merged board) is unscoped — the entry set is
+        # already one row per player with every model mixed.
+        cap_physics = None if board_physics == "all" else board_physics
         if cutoff is not None:
-            source = self._cap_entries_at_stage(entries, cutoff, range_start)
+            source = self._cap_entries_at_stage(
+                entries, cutoff, range_start, bogeys=bogeys, physics=cap_physics)
             use_partial = True
         else:
             source = entries
             use_partial = False
 
-        leader_ms = 0
-        if source:
+        def row_total(e: Dict[str, Any]) -> int:
             if use_partial:
-                leader_ms = int(source[0]["partial_total_ms"])
-            else:
-                leader_ms = int(source[0].get("total_time_ms", 0) or 0)
+                return int(e["partial_total_ms"])
+            if cap_physics is None and bogeys:
+                # Uncapped full-event board without a physics scope: the stored
+                # total is a raw sum that counts DNF partials as finishes —
+                # score the web's adjusted total instead. Physics-scoped rows
+                # already carry their filtered (bogey-adjusted) total in
+                # total_time_ms.
+                return self._adjusted_total(e, bogeys)
+            return int(e.get("total_time_ms", 0) or 0)
+
+        leader_ms = row_total(source[0]) if source else 0
 
         egonet_entries = []
         for i, e in enumerate(source):
-            if use_partial:
-                total_ms = int(e["partial_total_ms"])
-            else:
-                total_ms = int(e.get("total_time_ms", 0) or 0)
+            total_ms = row_total(e)
             vehicle_id = e.get("vehicle_id", 0)
             if not isinstance(vehicle_id, int):
                 vehicle_id = 0

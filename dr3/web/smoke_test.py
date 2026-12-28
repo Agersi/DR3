@@ -2763,6 +2763,23 @@ def main() -> int:
     check('dnf: marker keeps the pre-persisted limit time',
           e0.get('total_time_ms') == 900000, str(e0.get('total_time_ms')))
 
+    # The capped in-game board needs the web's per-stage bogeys to score an
+    # unfinished (or DNF close-out) stage like the web does — the REST
+    # response carries them, one value per flat stage ordinal.
+    r = client.get(f'/api/game/leaderboard/{eid2}', headers=headers)
+    j = r.get_json() or {}
+    bogeys = j.get('bogeys')
+    check('dnf: leaderboard carries per-stage bogeys (in-game capped-board scoring)',
+          isinstance(bogeys, list) and len(bogeys) == 2
+          and all(isinstance(b, int) and b in (900000, 1800000) for b in bogeys),
+          str(bogeys))
+    # The /lo/all/ merged board asks the club endpoint with physics=all — it
+    # must be accepted as "no scope" instead of a 422.
+    r = client.get(f'/api/game/leaderboard/{eid2}?physics=all', headers=headers)
+    check('dnf: leaderboard accepts physics=all (merged /lo/all/ board)',
+          r.status_code == 200 and (r.get_json() or {}).get('ok') is True,
+          f'{r.status_code} {str(r.get_json())[:200]}')
+
     r = client.get('/api/game/my-progress', headers=headers)
     j = r.get_json() or {}
     ev2 = next((x for x in j.get('events', []) if x['event_id'] == eid2), {})
