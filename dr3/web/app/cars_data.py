@@ -246,6 +246,67 @@ def fastest_stages_by_location(vid: int) -> dict[str, list[dict]]:
     return {'overall': summarize(overall), 'in_class': summarize(in_class)}
 
 
+def driver_stage_records(username: str) -> dict[str, list[dict]]:
+    """Per location, how many distinct stages this driver holds the best time on
+    — overall (fastest of any car/driver) and in-class (fastest among cars
+    sharing the class of their record-setting car; a driver may hold in-class
+    records in several classes on one stage). Same source and rule as
+    :func:`fastest_stages_by_location` — best_times, where every row is a clean
+    finish. Each row carries the stages it wins ('stages' — {name, track_id,
+    class} entries; ``class`` is the record-setting car's class, used for the
+    leaderboard link; None on overall rows)."""
+    from dr2server.game_data import TRACKS, VEHICLES
+
+    from .db import db
+    from .models import TimeTrialEntry
+
+    rows = (db.session.query(TimeTrialEntry.track, TimeTrialEntry.vehicle_id,
+                             TimeTrialEntry.username, TimeTrialEntry.stage_time_ms)
+            .filter(TimeTrialEntry.stage_time_ms > 0)
+            .all())
+    overall: dict[tuple, tuple] = {}                # (loc, track) -> (ms, username)
+    per_class: dict[tuple, dict[object, tuple]] = {}  # (loc, track) -> {class: (ms, username)}
+    for track_s, vehicle, uname, ms in rows:
+        try:
+            tinfo = TRACKS.get(int(track_s))
+        except (TypeError, ValueError):
+            continue
+        if not tinfo:
+            continue
+        key = (tinfo['location_id'], int(track_s))
+        cur = overall.get(key)
+        if cur is None or ms < cur[0]:
+            overall[key] = (ms, uname)
+        cls = VEHICLES.get(vehicle, {}).get('class')
+        if cls is None:
+            continue
+        cur2 = per_class.setdefault(key, {}).get(cls)
+        if cur2 is None or ms < cur2[0]:
+            per_class[key][cls] = (ms, uname)
+
+    def summarize(owners: dict[tuple, list[tuple[str, object]]]) -> list[dict]:
+        """owners: (loc, track) -> [(username, class_or_None), ...]."""
+        by_loc: dict[int, list[tuple[str, int, object]]] = {}
+        for (loc, track), holder_list in owners.items():
+            for uname, cls in holder_list:
+                if uname == username:
+                    by_loc.setdefault(loc, []).append((stage_name(track), track, cls))
+                    break
+        out = []
+        for loc, items in by_loc.items():
+            items.sort(key=lambda it: it[0].lower())
+            out.append({'location': location_name(loc), 'count': len(items),
+                        'stages': [{'name': n, 'track_id': t, 'class': c}
+                                   for n, t, c in items]})
+        out.sort(key=lambda r: (-r['count'], r['location'].lower()))
+        return out
+
+    overall_owners = {k: [(v[1], None)] for k, v in overall.items()}
+    class_owners = {k: [(h, cls) for cls, (_ms, h) in v.items()]
+                    for k, v in per_class.items()}
+    return {'overall': summarize(overall_owners), 'in_class': summarize(class_owners)}
+
+
 def distance_driven_by_user(vid: int) -> list[dict]:
     """Total distance driven in this car, per driver (only entries with
     >0 km), most first."""
@@ -269,7 +330,7 @@ def distance_driven_by_user(vid: int) -> list[dict]:
             'username': username,
             'display_name': user.display_name if user else username,
             'flag_url': flag_url((user.country or '') if user else ''),
-            'driver_url': url_for('pages.profile', username=username),
+            'driver_url': url_for('preview.profile', username=username),
             'km': int(dist) / 1000.0,
         })
     out.sort(key=lambda r: (-r['km'], r['username']))

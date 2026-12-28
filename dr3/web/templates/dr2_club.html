@@ -420,7 +420,7 @@ if (!window.dr3WindowText) {
     p.set('round', state.round_index);
     p.set('mode', state.mode);
     p.set('stage', state.stage);
-    return root + '/preview/club/' + state.club_id + '/event-board?' + p.toString();
+    return root + '/club/' + state.club_id + '/event-board?' + p.toString();
   }
 
   function tyreName(slug) {
@@ -555,7 +555,7 @@ if (!window.dr3WindowText) {
       '<div class="board-info-row">' +
       (board.combined && i.location ? '<span class="chip">Location: ' + esc(i.location) + '</span>' : '') +
       (i.track_id ?
-        '<a class="chip chip-accent" href="' + root + '/preview/leaderboard?stage=' + i.track_id + '" title="Open this stage on the leaderboard">Stage: ' + esc(i.name || '') + '</a>' :
+        '<a class="chip chip-accent" href="' + root + '/leaderboard?stage=' + i.track_id + '" title="Open this stage on the leaderboard">Stage: ' + esc(i.name || '') + '</a>' :
         '<span class="chip chip-accent">Stage: ' + esc(i.name || '') + '</span>') +
       (i.length_km ? '<span class="chip">Length: ' + Number(i.length_km).toFixed(2) + ' km</span>' : '') +
       (i.laps ? '<span class="chip">Laps: ' + i.laps + '</span>' : '') +
@@ -633,7 +633,7 @@ if (!window.dr3WindowText) {
           if (v != null && bestOf[i] != null) {
             cls = ' ' + (Number(r.splits[i]) === bestOf[i] ? 'split-best' : 'split-worse');
           }
-          cells += '<td class="num split-col' + cls + '">' + (v != null ? v : '-') + '</td>';
+          cells += '<td class="num split-col' + cls + '">' + (v != null ? v : '<span class="ink">—</span>') + '</td>';
         }
       }
       if (state.mode === 'stage') {
@@ -646,7 +646,7 @@ if (!window.dr3WindowText) {
   function standingsUrl() {
     var p = new URLSearchParams();
     p.set('event', state.event_id);
-    return root + '/preview/club/' + state.club_id + '/championship-standings?' + p.toString();
+    return root + '/club/' + state.club_id + '/championship-standings?' + p.toString();
   }
 
   function standingsCell(c) {

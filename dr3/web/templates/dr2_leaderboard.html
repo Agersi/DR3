@@ -188,7 +188,7 @@
         <td class="is-num">{{ r.time_text }}</td>
         <td class="is-num">{{ r.diff_str or '—' }}</td>
         <td class="dr3-al-center">{% if r.has_ghost %}<a class="dr3-chip" href="{{ url_for('preview.ghost', stage=track, car=ghost_car, conditions=(sel_conditions|string) if sel_conditions else '', u=r.username, vid=r.vehicle_id, phy=r.physics) }}">Ghost</a>{% else %}<span class="ink">—</span>{% endif %}</td>
-        {% for v in r.splits %}<td class="is-num split-col dr3-al-right">{% if v is not none %}{{ '%.3f'|format(v) }}{% else %}-{% endif %}</td>{% endfor %}
+        {% for v in r.splits %}<td class="is-num split-col dr3-al-right">{% if v is not none %}{{ '%.3f'|format(v) }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endfor %}
         {% if not is_rx %}<td class="is-num dr3-al-right">{% if r.penalty_text %}{{ r.penalty_text }}{% else %}<span class="ink">—</span>{% endif %}</td>{% endif %}
       </tr>
       {% else %}

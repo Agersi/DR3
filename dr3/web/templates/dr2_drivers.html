@@ -12,20 +12,21 @@
 
 <div class="lb-table dr3-times" id="drivers-board-box">
   <table class="dr2-table" id="drivers-board-table">
-    <colgroup><col><col style="width:calc(180*var(--px))"><col style="width:calc(200*var(--px))"><col style="width:calc(160*var(--px))"></colgroup>
+    <colgroup><col><col style="width:calc(180*var(--px))"><col style="width:calc(230*var(--px))"><col style="width:calc(160*var(--px))"><col style="width:calc(190*var(--px))"></colgroup>
     <thead>
-      <tr><th>Driver</th><th>Stages driven</th><th>Stages completed</th><th>Distance</th></tr>
+      <tr><th>Driver</th><th>Stages driven</th><th>Stages completed</th><th>Distance</th><th>Account age</th></tr>
     </thead>
     <tbody id="drivers-board-body" data-dr2-group>
       {% for d in drivers %}
       <tr class="board-row" data-url="{{ url_for('preview.profile', username=d.username) }}">
         <td>{{ flag_img(d.flag_url) }}{{ d.driver }}</td>
         <td class="is-num">{{ d.stages }}</td>
-        <td class="is-num">{{ d.completed }}</td>
+        <td class="is-num">{{ d.completed }}{% if d.pct is not none %} ({{ d.pct }}%){% else %} (<span class="ink">—</span>){% endif %}</td>
         <td class="is-num">{{ d.distance }}</td>
+        <td>{{ d.age }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="4" class="dim">No drivers with distance yet.</td></tr>
+      <tr><td colspan="5" class="dim">No drivers with distance yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

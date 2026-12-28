@@ -464,9 +464,6 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 }
 
 /* Profile page: live-style driving table inside the DR2 kit */
-.dr3-profile__meta { display: flex; flex-wrap: wrap; align-items: center; gap: calc(10 * var(--px)); margin-top: calc(8 * var(--px)); font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-60); }
-.dr3-profile__meta .flag { height: calc(16 * var(--px)); width: auto; vertical-align: middle; margin-right: calc(4 * var(--px)); }
-.dr3-profile { margin-top: calc(30 * var(--px)); }
 .dr3-dim { color: var(--w-40); }
 .dr2-table.dr3-driving { width: 100%; table-layout: fixed; }
 .dr2-table.dr3-driving th, .dr2-table.dr3-driving td { height: auto; padding: calc(14 * var(--px)) calc(9 * var(--px)); vertical-align: top; white-space: normal; line-height: 1.45; }
@@ -650,7 +647,8 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-clubpage button.round-box:hover .round-class-thumb,
 .dr3-clubpage button.round-box.active .round-class-thumb { opacity: 1; }
 .dr3-clubpage .round-loc {
-  position: absolute; left: 0; right: 0; bottom: calc(30 * var(--px));
+  /* Sits directly above the two-line .round-window (2×24 line box + 2×6 padding = 60). */
+  position: absolute; left: 0; right: 0; bottom: calc(60 * var(--px));
   padding: calc(6 * var(--px)) calc(12 * var(--px));
   font: italic var(--fw-display) calc(22 * var(--px))/1.1 var(--font-display);
   text-transform: uppercase; color: var(--w-100);

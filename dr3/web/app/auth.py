@@ -129,11 +129,11 @@ def login_required(f):
         if not uid:
             if request.path.startswith('/api/'):
                 return jsonify({'ok': False, 'error': 'authentication required'}), 401
-            return redirect(url_for('pages.login', next=request.script_root + request.path))
+            return redirect(url_for('preview.login', next=request.script_root + request.path))
         g.user = db.session.get(User, uid)
         if g.user is None:
             session.clear()
-            return redirect(url_for('pages.login'))
+            return redirect(url_for('preview.login'))
         return f(*args, **kwargs)
     return wrapper
 
@@ -145,18 +145,18 @@ def verified_required(f):
         if not uid:
             if request.path.startswith('/api/'):
                 return jsonify({'ok': False, 'error': 'authentication required'}), 401
-            return redirect(url_for('pages.login', next=request.script_root + request.path))
+            return redirect(url_for('preview.login', next=request.script_root + request.path))
         user = db.session.get(User, uid)
         if user is None:
             session.clear()
-            return redirect(url_for('pages.login'))
+            return redirect(url_for('preview.login'))
         if not user.email_verified:
             if request.path.startswith('/api/'):
                 return jsonify({'ok': False, 'error': 'email verification required'}), 403
             from flask import flash
             g.user = user
             flash('Please verify your email first.', 'warning')
-            return redirect(url_for('pages.account'))
+            return redirect(url_for('preview.account'))
         g.user = user
         return f(*args, **kwargs)
     return wrapper

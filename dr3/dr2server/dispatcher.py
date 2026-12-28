@@ -904,8 +904,14 @@ class RpcDispatcher:
             start_ep = self._epoch_utc(wevt["start_time"])
             end_ep = self._epoch_utc(wevt["end_time"])
             if end_ep > start_ep:
+                # Upcoming championship: the game lists a challenge once its
+                # Visible time has passed but blocks entry until Start, so an
+                # event shows as 'upcoming' from one day before it opens
+                # (matches upstream RaceNet's Clubs_GetClubs.bin — a
+                # future-dated challenge carries Visible = Start − 86400).
+                visible = start_ep - 86400 if start_ep > int(time.time()) else start_ep
                 return EntryWindow(
-                    visible=start_ep, start=start_ep,
+                    visible=visible, start=start_ep,
                     last_entry=end_ep, end=end_ep,
                 )
         except (KeyError, ValueError, TypeError):
@@ -1101,8 +1107,10 @@ class RpcDispatcher:
         leg_end = leg_start + dur
         if leg_end <= leg_start:
             return None
+        # Upcoming leg: visible from leg_start − 86400 (see _window_for).
+        visible = leg_start - 86400 if leg_start > int(time.time()) else leg_start
         return EntryWindow(
-            visible=leg_start, start=leg_start,
+            visible=visible, start=leg_start,
             last_entry=leg_end, end=leg_end,
         )
 

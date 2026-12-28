@@ -627,12 +627,9 @@ def _preview_board_assets(board):
         return board
     for row in board.get('rows') or []:
         url = row.get('driver_url') or ''
-        row['driver_url'] = '/preview' + url if url.startswith('/profile/') else '/preview/drivers'
-        car = row.get('car_url') or ''
-        if car.startswith('/vehicles?'):
-            row['car_url'] = '/preview' + car
-        elif car and not car.startswith('/preview'):
-            row['car_url'] = '/preview' + car
+        if not url.startswith('/profile/'):
+            row['driver_url'] = '/drivers'
+        # car_url is already a root path (/vehicles?...) from results_view.
     label_to_class = {}
     for car in A.dr2_all_cars():
         if car.get('class_label') and car.get('class_id') is not None:
@@ -654,7 +651,8 @@ def _preview_board_assets(board):
 def _preview_standings_assets(table):
     for row in (table or {}).get('rows') or []:
         url = row.get('driver_url') or ''
-        row['driver_url'] = '/preview' + url if url.startswith('/profile/') else '/preview/drivers'
+        if not url.startswith('/profile/'):
+            row['driver_url'] = '/drivers'
     return table
 
 
@@ -717,7 +715,7 @@ def _sample_club_context(club_id):
         rows.append({
             'pos': i + 1,
             'username': r['driver'],
-            'driver_url': '/preview/drivers',
+            'driver_url': '/drivers',
             'flag_url': flag_url(''),
             'vehicle': r.get('car') or '',
             'car_url': '',
@@ -792,7 +790,7 @@ def _sample_club_context(club_id):
             {
                 'pos': int(s['pos']),
                 'username': s['driver'],
-                'driver_url': '/preview/drivers',
+                'driver_url': '/drivers',
                 'flag_url': flag_url(''),
                 'vehicle': '',
                 'cells': [
@@ -1358,6 +1356,24 @@ def _leaderboard_context():
     }
 
 
+def _account_age(created_at):
+    """Human account age for the drivers table: 'today', '4 days',
+    '4 months, 2 days' (30-day months; zero remainders omitted)."""
+    if not created_at:
+        return '—'
+    from .models import utcnow
+    days = max((utcnow() - created_at).days, 0)
+    if days < 1:
+        return 'today'
+    if days < 30:
+        return f'{days} day' + ('s' if days != 1 else '')
+    months, rem = divmod(days, 30)
+    label = f'{months} month' + ('s' if months != 1 else '')
+    if rem == 0:
+        return label
+    return f'{label}, {rem} day' + ('s' if rem != 1 else '')
+
+
 def _drivers_context():
     try:
         from .db import db
@@ -1382,12 +1398,17 @@ def _drivers_context():
         if username not in users and m <= 0:
             continue
         u = users.get(username)
+        n = int(stages)
+        done = int(finished.get(username, 0))
         data.append({
             'username': username,
             'driver': (u.display_name or username) if u else username,
             'flag_url': flag_url((u.country or '') if u else ''),
-            'stages': int(stages),
-            'completed': int(finished.get(username, 0)),
+            'stages': n,
+            'completed': done,
+            # Same definition as the profile page's pct_completed.
+            'pct': round(done / n * 100) if n else None,
+            'age': _account_age(u.created_at if u else None),
             '_m': m,
         })
     data.sort(key=lambda r: (-r['_m'], r['driver']))
@@ -2573,14 +2594,28 @@ def drivers():
 
 @preview_bp.get('/profile/<username>')
 def profile(username):
+    from .cars_data import driver_stage_records
     from .models import User
     from .pages.views import _profile_stats
 
     user = User.query.filter_by(username=username).first()
     if user is None:
         return render_template('dr2_profile.html', target=None, stats={}), 404
+    stats = _profile_stats(user)
+    try:
+        records = driver_stage_records(user.username)
+    except Exception:
+        records = {'overall': [], 'in_class': []}
+    stat_tiles = [
+        {'value': f"{stats.get('runs', 0):,}", 'label': 'Stages driven'},
+        {'value': f"{stats.get('distance_km', 0):,.1f} km", 'label': 'Distance via DR3'},
+        {'value': f"{stats.get('pct_completed', 0)}%", 'label': 'Stages completed'},
+    ]
+    if user.show_sessions and stats.get('sessions'):
+        stat_tiles.append({'value': f"{stats['sessions']:,}", 'label': 'Sessions'})
     return render_template(
-        'dr2_profile.html', target=user, stats=_profile_stats(user))
+        'dr2_profile.html', target=user, stats=stats, records=records,
+        stat_tiles=stat_tiles)
 
 
 def _preview_current_user():
@@ -3334,24 +3369,3 @@ def sitemap_xml():
     return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
                     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                     + body + '</urlset>', mimetype='application/xml')
-
-
-# ── Legacy /preview/* redirects (pre-swap URLs) ──────────
-
-_LEGACY_PREVIEW_MAP = {
-    'home': '/',
-    'api/recent-times': '/api/home/recent-times',
-}
-
-
-@preview_bp.get('/preview')
-def legacy_preview_index():
-    return redirect(url_for('preview.home'), code=301)
-
-
-@preview_bp.get('/preview/<path:rest>')
-def legacy_preview(rest: str):
-    target = _LEGACY_PREVIEW_MAP.get(rest, '/' + rest)
-    query = f'?{request.query_string.decode()}' if request.query_string else ''
-    # Raw string redirect — Flask won't prepend script_root, so restore it.
-    return redirect(_local_next(target) + query, code=301)

@@ -5,76 +5,157 @@
 
 {% if target %}
 <div class="dr2-header">{{ target.display_name }}</div>
-<p class="dr3-profile__meta">
-  <span>@{{ target.username }}</span>
-  {% if target.country %}<span class="dr3-profile__sep">·</span><span>{{ flag_img(flag_url(target.country)) }}{{ target.country }}</span>{% endif %}
-</p>
+<div class="dr2-info">
+  <div class="dr2-info__item"><span class="dr2-info__label">Username</span><span class="dr2-info__value">@{{ target.username }}</span></div>
+  {% if target.country %}
+  <div class="dr2-info__item"><span class="dr2-info__label">Country</span><span class="dr2-info__value dr2-info__value--country">{{ flag_img(flag_url(target.country)) }}{{ target.country }}</span></div>
+  {% endif %}
+  {% if target.created_at %}
+  <div class="dr2-info__item"><span class="dr2-info__label">Member since</span><span class="dr2-info__value">{{ target.created_at.strftime('%b %Y') }}</span></div>
+  {% endif %}
+</div>
 {% if target.bio %}<div class="dr3-prose">{{ target.bio }}</div>{% endif %}
 
-{% if stats %}
-<section class="dr3-card dr3-profile">
-  <h2 class="dr3-card__title">Driving</h2>
-  <table class="dr2-table dr3-driving">
-    <colgroup><col style="width:calc(260*var(--px))"><col><col style="width:calc(260*var(--px))"><col></colgroup>
-    <tbody>
-      <tr>
-        <th class="dr3-statkey" scope="row">Favorite car</th>
-        <td>{{ stats.fav_car or '—' }}</td>
-        <th class="dr3-statkey" scope="row">Favorite location</th>
-        <td>{{ stats.fav_location or '—' }}</td>
-      </tr>
-      <tr>
-        <th class="dr3-statkey" scope="row">Stages driven</th>
-        <td>{{ stats.runs }}<span class="dr3-dim"> ({{ stats.pct_completed }}% completed)</span></td>
-        <th class="dr3-statkey" scope="row">Distance via DR3</th>
-        <td>{{ '%.1f'|format(stats.distance_km) }} km</td>
-      </tr>
-      {% if stats.top_cars or stats.top_locations %}
-      <tr>
-        <th class="dr3-statkey" scope="row">Most driven cars</th>
-        <td>
-          {% for c in stats.top_cars %}
-          <div class="dr3-topline"><a href="{{ url_for('preview.vehicles', vehicle=c.car) }}">{{ c.label }}</a><span>{{ '%.1f'|format(c.km) }} km</span></div>
-          {% else %}<span class="dr3-dim">—</span>{% endfor %}
-        </td>
-        <th class="dr3-statkey" scope="row">Most driven locations</th>
-        <td>
-          {% for l in stats.top_locations %}
-          <div class="dr3-topline">{{ l.label }}<span>{{ '%.1f'|format(l.km) }} km</span></div>
-          {% else %}<span class="dr3-dim">—</span>{% endfor %}
-        </td>
-      </tr>
-      {% endif %}
-      <tr>
-        <th class="dr3-statkey" scope="row">Input devices</th>
-        <td colspan="3">
-          {% if stats.devices %}
-          <div class="dr3-chips">
-            {% for d in stats.devices %}<span class="dr3-chip"><b>{{ d.label }}</b>&nbsp;{{ d.pct }}% · {{ '%.1f'|format(d.km) }} km</span>{% endfor %}
-          </div>
-          {% elif stats.device %}{{ stats.device }}{% else %}<span class="dr3-dim">—</span>{% endif %}
-        </td>
-      </tr>
-    </tbody>
-  </table>
+<div class="dr3-split">
+  <div class="dr3-stack dr3-split__main">
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Driving</h2>
+      {% if stats %}
+      <table class="dr2-table dr3-driving">
+        <colgroup><col style="width:calc(260*var(--px))"><col><col style="width:calc(260*var(--px))"><col></colgroup>
+        <tbody>
+          <tr>
+            <th class="dr3-statkey" scope="row">Favorite car</th>
+            <td>{{ stats.fav_car or '—' }}</td>
+            <th class="dr3-statkey" scope="row">Favorite location</th>
+            <td>{{ stats.fav_location or '—' }}</td>
+          </tr>
+          <tr>
+            <th class="dr3-statkey" scope="row">Stages driven</th>
+            <td>{{ stats.runs }}<span class="dr3-dim"> ({{ stats.pct_completed }}% completed)</span></td>
+            <th class="dr3-statkey" scope="row">Distance via DR3</th>
+            <td>{{ '%.1f'|format(stats.distance_km) }} km</td>
+          </tr>
+          {% if stats.top_cars or stats.top_locations %}
+          <tr>
+            <th class="dr3-statkey" scope="row">Most driven cars</th>
+            <td>
+              {% for c in stats.top_cars %}
+              <div class="dr3-topline"><a href="{{ url_for('preview.vehicles', vehicle=c.car) }}">{{ c.label }}</a><span>{{ '%.1f'|format(c.km) }} km</span></div>
+              {% else %}<span class="dr3-dim">—</span>{% endfor %}
+            </td>
+            <th class="dr3-statkey" scope="row">Most driven locations</th>
+            <td>
+              {% for l in stats.top_locations %}
+              <div class="dr3-topline">{{ l.label }}<span>{{ '%.1f'|format(l.km) }} km</span></div>
+              {% else %}<span class="dr3-dim">—</span>{% endfor %}
+            </td>
+          </tr>
+          {% endif %}
+          <tr>
+            <th class="dr3-statkey" scope="row">Input devices</th>
+            <td colspan="3">
+              {% if stats.devices %}
+              <div class="dr3-chips">
+                {% for d in stats.devices %}<span class="dr3-chip"><b>{{ d.label }}</b>&nbsp;{{ d.pct }}% · {{ '%.1f'|format(d.km) }} km</span>{% endfor %}
+              </div>
+              {% elif stats.device %}{{ stats.device }}{% else %}<span class="dr3-dim">—</span>{% endif %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
-  {% set ns = namespace(play_lines=[]) %}
-  {% if target.show_days_played and stats.days_played %}{% set ns.play_lines = ns.play_lines + ['Days played: ' ~ stats.days_played] %}{% endif %}
-  {% if target.show_seconds_played and stats.seconds_played %}{% set ns.play_lines = ns.play_lines + ['Time played: ' ~ stats.seconds_played] %}{% endif %}
-  {% if target.show_sessions and stats.sessions %}{% set ns.play_lines = ns.play_lines + ['Sessions: ' ~ stats.sessions] %}{% endif %}
-  {% if target.show_device_name and (stats.devices or stats.device) %}
-    {% set device_text = stats.devices | map(attribute='label') | join(', ') if stats.devices else stats.device %}
-    {% set ns.play_lines = ns.play_lines + ['Input: ' ~ device_text] %}
-  {% endif %}
-  {% if ns.play_lines %}
-  <div class="dr3-chips">
-    {% for line in ns.play_lines %}<span class="dr3-chip">{{ line }}</span>{% endfor %}
+      {% set ns = namespace(play_lines=[]) %}
+      {% if target.show_days_played and stats.days_played %}{% set ns.play_lines = ns.play_lines + ['Days played: ' ~ stats.days_played] %}{% endif %}
+      {% if target.show_seconds_played and stats.seconds_played %}{% set ns.play_lines = ns.play_lines + ['Time played: ' ~ stats.seconds_played] %}{% endif %}
+      {% if target.show_sessions and stats.sessions %}{% set ns.play_lines = ns.play_lines + ['Sessions: ' ~ stats.sessions] %}{% endif %}
+      {% if target.show_device_name and (stats.devices or stats.device) %}
+        {% set device_text = stats.devices | map(attribute='label') | join(', ') if stats.devices else stats.device %}
+        {% set ns.play_lines = ns.play_lines + ['Input: ' ~ device_text] %}
+      {% endif %}
+      {% if ns.play_lines %}
+      <div class="dr3-chips">
+        {% for line in ns.play_lines %}<span class="dr3-chip">{{ line }}</span>{% endfor %}
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="dr3-note">No stage data recorded yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Records</h2>
+      <p class="dr3-note">Stages where this driver holds the site's fastest time — overall and in-class.</p>
+      {% set lb = url_for('preview.leaderboard') %}
+      <div class="dr3-fastest-duo">
+        <div class="dr3-fastest-col">
+          <h3 class="dr3-subhead dr3-subhead--sm">Fastest in class</h3>
+          <table class="dr2-table dr3-fastest">
+            <thead><tr><th>Location</th><th class="is-num">Stages</th></tr></thead>
+            <tbody id="rec-class-body">
+              {% for row in records.in_class %}
+              <tr class="vf-loc"><td><span class="vf-mark">+</span>{{ row.location }}</td><td class="is-num">{{ row.count }}</td></tr>
+              {% for s in row.stages %}
+              <tr class="vf-stage"><td colspan="2"><a href="{{ lb }}?stage={{ s.track_id }}{% if s.class is not none %}&car=class-{{ s.class }}{% endif %}">{{ s.name }}</a></td></tr>
+              {% endfor %}
+              {% else %}
+              <tr><td colspan="2" class="dim">No stages yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="dr3-fastest-col">
+          <h3 class="dr3-subhead dr3-subhead--sm">Fastest overall</h3>
+          <table class="dr2-table dr3-fastest">
+            <thead><tr><th>Location</th><th class="is-num">Stages</th></tr></thead>
+            <tbody id="rec-overall-body">
+              {% for row in records.overall %}
+              <tr class="vf-loc"><td><span class="vf-mark">+</span>{{ row.location }}</td><td class="is-num">{{ row.count }}</td></tr>
+              {% for s in row.stages %}
+              <tr class="vf-stage"><td colspan="2"><a href="{{ lb }}?stage={{ s.track_id }}">{{ s.name }}</a></td></tr>
+              {% endfor %}
+              {% else %}
+              <tr><td colspan="2" class="dim">No stages yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </div>
-  {% endif %}
-</section>
-{% else %}
-<div class="dr3-card dr3-profile"><p class="dr3-note">No stage data recorded yet.</p></div>
-{% endif %}
+
+  <aside class="dr3-split__side">
+    <section class="dr3-card">
+      <h2 class="dr3-card__title">Stats</h2>
+      <div class="dr3-stats">
+        {% for s in stat_tiles %}
+        <div class="dr3-stat"><span class="dr3-stat__value">{{ s.value }}</span><span class="dr3-stat__label">{{ s.label }}</span></div>
+        {% endfor %}
+      </div>
+    </section>
+  </aside>
+</div>
+
+<script>
+  // Expandable location rows (same pattern as the vehicles page).
+  ['rec-class-body', 'rec-overall-body'].forEach(function (id) {
+    var tbody = document.getElementById(id);
+    if (!tbody) return;
+    tbody.addEventListener('click', function (e) {
+      var row = e.target.closest ? e.target.closest('tr.vf-loc') : null;
+      if (!row || row.parentElement !== tbody) return;
+      var details = [];
+      var sib = row.nextElementSibling;
+      while (sib && sib.classList.contains('vf-stage')) { details.push(sib); sib = sib.nextElementSibling; }
+      if (!details.length) return;
+      var open = !details[0].classList.contains('open');
+      details.forEach(function (d) { d.classList.toggle('open', open); });
+      var mark = row.querySelector('.vf-mark');
+      if (mark) mark.textContent = open ? '–' : '+';
+    });
+  });
+</script>
 
 {% else %}
 <div class="dr2-header">Driver not found</div>

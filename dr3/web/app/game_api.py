@@ -505,7 +505,7 @@ def api_token_generate():
             gt.revoked_at = utcnow()
     gt = issue_game_token(g.user)
     session['new_game_token'] = gt.token
-    return redirect(_local_next() or url_for('pages.dashboard'))
+    return redirect(_local_next() or url_for('preview.account'))
 
 
 @game_api_bp.route('/api/token/revoke', methods=['POST'])
@@ -517,7 +517,7 @@ def api_token_revoke():
             gt.revoked_at = utcnow()
     db.session.commit()
     flash('Game token revoked.', 'info')
-    return redirect(_local_next() or url_for('pages.dashboard'))
+    return redirect(_local_next() or url_for('preview.account'))
 
 
 # ── Game API (Bearer dr3_ token; legacy df_ tokens valid) ──
@@ -668,9 +668,22 @@ def api_game_clubs():
     clubs = [_club_dict(c, user.id) for c in club_objs]
     # Each event dict carries its NumEntrants counts (per leg + total) so the
     # /lo/ dispatcher can fill Challenge.NumEntrants without DB access.
+    # A club serves its live championship; only when it has no live event do
+    # its upcoming ones serve instead, so the game lists them as upcoming
+    # challenges (visible from start − 1 day, enterable at start — see the
+    # dispatcher's _window_for). Pre-start submissions are still rejected by
+    # _submission_window_ok.
+    all_events = get_all_events()
+    my_club_ids = set(my_club_ids)
+    live_club_ids = {e.get('club_id') for e in all_events
+                     if event_is_active(e) and e.get('club_id') in my_club_ids}
     events = []
-    for e in sort_events(get_all_events()):
-        if not (event_is_active(e) and e.get('club_id') in set(my_club_ids)):
+    for e in sort_events(all_events):
+        cid = e.get('club_id')
+        if cid not in my_club_ids:
+            continue
+        if not (event_is_active(e)
+                or (cid not in live_club_ids and event_is_upcoming(e))):
             continue
         champ = normalize_championship(e)
         club = next((c for c in club_objs if c.id == e.get('club_id')), None)

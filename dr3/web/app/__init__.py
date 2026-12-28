@@ -5,7 +5,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, g, request, url_for
+from flask import Flask, g, render_template, request, url_for
 from flask_wtf import CSRFProtect
 from markupsafe import Markup
 
@@ -21,8 +21,7 @@ DISCORD_URL = 'https://discord.com/invite/U3h9dWGgGY'
 SITE_DESCRIPTION = 'DR3 - The backend server for LegacyOverhaul'
 
 # Endpoints whose pages search engines may index; every other endpoint
-# (auth, account, dashboard, championship builder, APIs, and the whole legacy
-# /old site) renders noindex.
+# (auth, account, championship builder, APIs) renders noindex.
 INDEXABLE_ENDPOINTS = {
     'preview.home', 'preview.clubs', 'preview.club', 'preview.leaderboard',
     'preview.vehicles', 'preview.drivers', 'preview.profile', 'preview.install',
@@ -209,6 +208,10 @@ def create_app() -> Flask:
     app.register_blueprint(lo_bp)
     register_page_blueprints(app)
     app.register_blueprint(preview_bp)
+
+    @app.errorhandler(404)
+    def _not_found(_e):
+        return render_template('dr2_not_found.html'), 404
 
     with app.app_context():
         _create_schema(db)

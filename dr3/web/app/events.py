@@ -51,7 +51,9 @@ def event_is_active(e: dict, now: datetime | None = None) -> bool:
 
 
 def event_is_upcoming(e: dict, now: datetime | None = None) -> bool:
-    """Scheduled but not started yet (never served to the game)."""
+    """Scheduled but not started yet. Served to the game as an upcoming
+    challenge only for clubs with no live event (visible from start − 1 day;
+    entry is still blocked until start)."""
     if not e.get('active'):
         return False
     start = e.get('start_time')
