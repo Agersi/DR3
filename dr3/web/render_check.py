@@ -268,11 +268,14 @@ def main() -> int:
     check('install: Download CTA links to the published release',
           '<a href="/download/lo" class="dr2-btn">Download</a>' in inst
           and 'Latest release: v0.96.1' in inst, '')
-    check('install: no-DR3 note + exact featlist paragraphs',
+    check('install: no-DR3 note + exact featlist bullets',
           '<h3>Using LO without DR3</h3>' in inst
-          and '<h3>Legacy Overhaul adds</h3>' in inst
-          and 'Come to DR2 with Legacy Overhaul mod! For now it "only" adds 34 cars' in inst
-          and "If there's enough interest on Legacy Overhaul, it will eventually evolve to also feature some WRC content." in inst, '')
+          and '<h3>Legacy Overhaul adds:</h3>' in inst
+          and '<ul class="dr3-featlist">' in inst
+          and '<li>34 cars from previous DiRT games.</li>' in inst
+          and '<li>Improved Pikes Peak from DR1, in both Asphalt, Mixed and Gravel.</li>' in inst
+          and '<li>New FFB models (Original, Revised, Simulation)</li>' in inst
+          and '<li>and much more!</li>' in inst, '')
 
     # DR2 root /upload page: anonymous bounces to login; the smoke suite's
     # upload section leaves a live LO zip behind for these two pins.

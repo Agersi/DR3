@@ -6758,15 +6758,17 @@ def main() -> int:
 
     # The live /install page is the LO-mod flow (no client download): header,
     # Download CTA (a plain button until a release is published) and the
-    # two-paragraph "Legacy Overhaul adds" list pinned to its source text.
+    # bulleted "Legacy Overhaul adds:" list pinned to its source text.
     _install_html = client.get('/install').get_data(as_text=True)
     check('docs: install page renders the LO flow + Download CTA',
           'Getting started' in _install_html
           and 'Download' in _install_html
           and 'DR3 token' in _install_html, '')
     check('docs: install page Legacy Overhaul adds list matches the source text',
-          'Come to DR2 with Legacy Overhaul mod!' in _install_html
-          and 'WRC content' in _install_html, '')
+          '<h3>Legacy Overhaul adds:</h3>' in _install_html
+          and '<ul class="dr3-featlist">' in _install_html
+          and 'Improved Pikes Peak from DR1, in both Asphalt, Mixed and Gravel.' in _install_html
+          and 'and much more!' in _install_html, '')
 
     # The README no longer documents a client build (there is no client app);
     # pin the project description instead so it keeps saying what DR3 is.
@@ -6985,11 +6987,15 @@ def main() -> int:
           and 'will not upload' in _inst_html, '')
     check('DR2: install page lists what LO adds',
           all(item in _inst_html for item in (
-              'Legacy Overhaul adds', 'Come to DR2 with Legacy Overhaul mod!',
-              '34 cars from previous DiRT games', 'Pikes Peak maps from DR1',
-              'native triple screen support', 'photo mode', 'VR improvements',
-              'reworked TAA', '1 kHz FFB update rate',
-              'evolve to also feature some WRC content')), '')
+              'Legacy Overhaul adds:', '34 cars from previous DiRT games.',
+              'Improved Pikes Peak from DR1, in both Asphalt, Mixed and Gravel.',
+              'Full online leaderboards and club integration with DR3.',
+              'Native Triple Screen support.', 'Photo mode.', 'VR improvements.',
+              'reworked TAA', 'Optional Copilot radio effect for cars with only 1 seat.',
+              'DR1 soundtrack and camera style.',
+              'Staggered starts with AI opponents live on track.',
+              'New FFB models (Original, Revised, Simulation)',
+              '1 kHz FFB update rate.', 'and much more!')), '')
 
     # ---- DR2: /upload page (whitelisted) + versioned LO releases + endpoint ----
     import io as _io
