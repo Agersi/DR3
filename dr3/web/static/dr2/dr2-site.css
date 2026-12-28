@@ -228,6 +228,20 @@ a.dr3-card:hover .dr3-card__title { color: var(--dr2-red); }
 .dr3-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(16 * var(--px)); margin-top: calc(20 * var(--px)); }
 .dr3-account-actions form { display: inline; margin: 0; }
 .dr3-account-actions .dr3-card__btn { min-width: calc(200 * var(--px)); text-align: center; }
+
+/* account page notifications (list + unread badge + inline actions) */
+.dr3-notif { list-style: none; margin: calc(16 * var(--px)) 0 0; padding: 0; }
+.dr3-notif__row { display: flex; align-items: center; justify-content: space-between; gap: calc(24 * var(--px)); padding: calc(12 * var(--px)) 0; border-bottom: max(1px, calc(2 * var(--px))) solid var(--w-10); }
+.dr3-notif__row:last-child { border-bottom: none; }
+.dr3-notif__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: calc(4 * var(--px)); }
+.dr3-notif__msg { font: 400 var(--fs-body)/1.4 var(--font-body); color: var(--w-100); }
+.dr3-notif__row--unread .dr3-notif__msg::before { content: ''; display: inline-block; width: calc(8 * var(--px)); height: calc(8 * var(--px)); margin-right: calc(10 * var(--px)); background: var(--dr2-red); }
+.dr3-notif__msg a { color: var(--w-100); text-decoration: none; }
+.dr3-notif__msg a:hover { color: var(--dr2-red); }
+.dr3-notif__time { font: 400 var(--fs-small)/1.2 var(--font-body); color: var(--w-50); white-space: nowrap; }
+.dr3-notif__actions { flex: 0 0 auto; display: flex; gap: calc(10 * var(--px)); }
+.dr3-notif .dr3-card__btn { padding: calc(5 * var(--px)) calc(12 * var(--px)); font-size: calc(14 * var(--px)); }
+.dr3-notif__count { display: inline-block; min-width: calc(28 * var(--px)); margin-left: calc(12 * var(--px)); padding: 0 calc(8 * var(--px)); background: var(--dr2-red); color: var(--w-100); font: italic var(--fw-display) calc(20 * var(--px))/calc(26 * var(--px)) var(--font-display); text-align: center; vertical-align: middle; }
 .dr2-info__value--country {
   display: flex; flex-direction: row; align-items: center; gap: .5rem;
   height: calc(30 * var(--px));

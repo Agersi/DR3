@@ -358,6 +358,9 @@ def main() -> int:
     check('account: header + verified email info bar',
           '<div class="dr2-header">Smoke Driver</div>' in acc
           and 'Verified' in acc, '')
+    check('account: notifications card (list or empty state)',
+          '>Notifications' in acc
+          and ('dr3-notif__row' in acc or 'No notifications.' in acc), '')
     check('account: game token card (masked value + revoke/replace)',
           'class="dr3-token" data-token="dr3_' in acc
           and '<code id="dr3TokenValue">' in acc

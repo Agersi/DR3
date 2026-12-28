@@ -18,6 +18,35 @@
 <div class="dr3-split">
   <div class="dr3-stack dr3-split__main">
     <section class="dr3-card">
+      <h2 class="dr3-card__title">Notifications{% if unread %}<span class="dr3-notif__count">{{ unread }}</span>{% endif %}</h2>
+      {% if notifications %}
+      <ul class="dr3-notif">
+        {% for nt in notifications %}
+        <li class="dr3-notif__row{% if not nt.read %} dr3-notif__row--unread{% endif %}">
+          <div class="dr3-notif__body">
+            <span class="dr3-notif__msg">{{ nt.message|safe }}</span>
+            <span class="dr3-notif__time">{{ nt.created_at|timeago }}</span>
+          </div>
+          {% if nt.actions %}
+          <div class="dr3-notif__actions">
+            {% for act in nt.actions %}
+            <form method="post" action="{{ act.url }}" style="margin:0;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="/account">
+              <button type="submit" class="dr3-card__btn{% if act.danger %} dr3-card__btn--danger{% endif %}">{{ act.label }}</button>
+            </form>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="dr3-note">No notifications.</p>
+      {% endif %}
+    </section>
+
+    <section class="dr3-card">
       <h2 class="dr3-card__title">Profile</h2>
       <form method="post" class="dr3-form dr3-account-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

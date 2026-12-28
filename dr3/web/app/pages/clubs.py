@@ -311,6 +311,9 @@ def _post_request_notify(club: Club, requester_username: str) -> None:
             'club_id': club.id,
             'from_username': requester_username,
         })
+        # Commit before any email side-effect: a rollback in the except below
+        # must not discard an already-written alert row.
+        db.session.commit()
         if notif is None:
             continue
         reviewer = get_user_by_name(reviewer_name)

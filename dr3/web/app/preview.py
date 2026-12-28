@@ -2642,6 +2642,110 @@ def _preview_login_required(f):
     return wrapper
 
 
+def _notification_rows(user):
+    """Account-page notification list, newest first (capped at 50).
+
+    A row is actionable — and keeps its inline buttons + unread state — only
+    while the underlying thing is still pending: an invite the user actually
+    holds, or a join request that is still in the club's queue AND the user
+    can review it. Everything else renders as an informational line and is
+    marked read on this render (actionable rows are dropped by their own
+    endpoints via clear_invite_notification / clear_join_request_notification).
+    """
+    import json
+
+    from markupsafe import Markup, escape
+
+    from .db import db
+    from .models import Club, Notification
+    from .clubs import (
+        club_reviewers, pending_requests, user_has_invite,
+    )
+
+    rows = []
+    to_mark_read = []
+    notifs = (Notification.query
+              .filter_by(user_id=user.id)
+              .order_by(Notification.created_at.desc(), Notification.id.desc())
+              .limit(50)
+              .all())
+    for n in notifs:
+        try:
+            payload = json.loads(n.payload_json or '{}')
+        except (TypeError, ValueError):
+            payload = {}
+        club_id = str(payload.get('club_id') or '')
+        from_username = str(payload.get('from_username') or '')
+        club_name = str(payload.get('club_name') or '')
+        club_url = ''
+        club = db.session.get(Club, club_id) if club_id else None
+        if club is not None:
+            club_name = club.name
+            club_url = url_for('preview.club', club_id=club.id)
+        name_html = (f'<a href="{club_url}">{escape(club_name)}</a>'
+                     if club_url else escape(club_name or 'the club'))
+        who = f'from {escape(from_username)}' if from_username else ''
+
+        actions = []
+        kind = n.kind
+        if kind == 'club_invite':
+            if club is not None and user_has_invite(club, user.username):
+                message = f'Invite to join {name_html} {who}.'
+                actions = [
+                    {'label': 'Accept',
+                     'url': url_for('clubs.accept_invite', club_id=club.id),
+                     'danger': False},
+                    {'label': 'Decline',
+                     'url': url_for('clubs.decline_invite', club_id=club.id),
+                     'danger': True},
+                ]
+            else:
+                message = f'Your invite to {name_html} {who} is no longer active.'
+        elif kind == 'club_join_request':
+            actionable = (
+                club is not None
+                and user.username in club_reviewers(club)
+                and any(r.get('username') == from_username
+                        for r in pending_requests(club))
+            )
+            message = f'{escape(from_username)} requested to join {name_html}.'
+            if actionable:
+                actions = [
+                    {'label': 'Approve',
+                     'url': url_for('clubs.approve_join_request', club_id=club.id,
+                                    username=from_username),
+                     'danger': False},
+                    {'label': 'Deny',
+                     'url': url_for('clubs.deny_join_request', club_id=club.id,
+                                    username=from_username),
+                     'danger': True},
+                ]
+        elif kind == 'club_join_approved':
+            message = f'Your request to join {name_html} was approved.'
+        elif kind == 'club_join_denied':
+            message = f'Your request to join {name_html} was denied.'
+        elif kind == 'club_admin_granted':
+            message = f'You were made an admin of {name_html} {who}.'
+        elif kind == 'club_admin_revoked':
+            message = f'You were removed from admins of {name_html} {who}.'
+        else:
+            message = n.kind or 'Notification.'
+
+        if not actions and not n.read:
+            to_mark_read.append(n)
+        rows.append({
+            'message': Markup(message),
+            'created_at': n.created_at,
+            'read': bool(n.read),
+            'actions': actions,
+        })
+    if to_mark_read:
+        for n in to_mark_read:
+            n.read = True
+        db.session.commit()
+    return rows
+
+
 def _account_context(user):
     from .models import ClubMember, Notification
     from .scoring import VEHICLES
@@ -2672,12 +2776,16 @@ def _account_context(user):
     vehicle_ids = set(VEHICLES)
     locations = sorted(Location, key=lambda loc: loc.display_name.lower())
     location_ids = {int(loc) for loc in locations}
+    notifications = _notification_rows(user)
     return {
         'user': user,
         'verified': user.email_verified,
         'token': active_token.token if active_token else '',
         'masked_token': (active_token.token[:4] + '•' * 20) if active_token else '',
+        # Counted after _notification_rows marked informational rows read:
+        # the badge shows what still needs the user's action.
         'unread': Notification.query.filter_by(user_id=user.id, read=False).count(),
+        'notifications': notifications,
         'stat_tiles': stat_tiles,
         'clubs': clubs,
         'vehicle_ids': vehicle_ids,

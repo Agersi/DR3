@@ -4204,9 +4204,19 @@ def main() -> int:
         reqs = json.loads(club.pending_requests_json or '[]')
         check('pending request stored', any(x.get('username') == 'secondpilot' for x in reqs), str(reqs))
 
-    # 14. owner approves the request
-    r = client.post(f'/clubs/{club_id}/requests/secondpilot/approve', follow_redirects=False)
-    check('approve redirects', r.status_code == 302, f'status={r.status_code}')
+    # 14. owner approves the request — from the account-page notification row
+    r = client.get('/account')
+    acc_req = r.get_data(as_text=True)
+    check('account notifications: pending join request row with Approve/Deny',
+          'secondpilot requested to join' in acc_req
+          and f'action="/clubs/{club_id}/requests/secondpilot/approve"' in acc_req
+          and f'action="/clubs/{club_id}/requests/secondpilot/deny"' in acc_req,
+          f'status={r.status_code}')
+    r = client.post(f'/clubs/{club_id}/requests/secondpilot/approve',
+                    data={'next': '/account'}, follow_redirects=False)
+    check('approve from /account redirects back to /account',
+          r.status_code == 302 and (r.headers.get('Location') or '').endswith('/account'),
+          f'status={r.status_code} loc={r.headers.get("Location")}')
     with app.app_context():
         m = ClubMember.query.filter_by(club_id=club_id, user_id=u2.id).first()
         check('approved user is now a member', m is not None, '')
@@ -4252,10 +4262,26 @@ def main() -> int:
           _inv_n is not None and _inv_p.get('club_id') == club_id
           and _inv_p.get('from_username') == 'smokedriver', str(_inv_p))
 
-    r = client3.post(f'/clubs/{club_id}/invite/accept', follow_redirects=False)
+    # The invitee handles the club_invite row from their account page.
+    r = client3.get('/account')
+    acc_inv = r.get_data(as_text=True)
+    check('account notifications: pending invite row with Accept/Decline + unread badge',
+          'Invite to join' in acc_inv
+          and f'action="/clubs/{club_id}/invite/accept"' in acc_inv
+          and f'action="/clubs/{club_id}/invite/decline"' in acc_inv
+          and 'dr3-notif__row--unread' in acc_inv
+          and 'dr3-notif__count' in acc_inv,
+          f'status={r.status_code}')
+    r = client3.post(f'/clubs/{club_id}/invite/accept', data={'next': '/account'}, follow_redirects=False)
+    check('invite accept from /account redirects back to /account',
+          r.status_code == 302 and (r.headers.get('Location') or '').endswith('/account'),
+          f'status={r.status_code} loc={r.headers.get("Location")}')
     with app.app_context():
         m3 = ClubMember.query.filter_by(club_id=club_id, user_id=u3.id).first()
         check('invite accepted -> member', m3 is not None, '')
+        _inv_left = Notification.query.filter_by(user_id=u3.id, kind='club_invite').count()
+    check('invite notification row cleared after accepting from /account',
+          _inv_left == 0, str(_inv_left))
 
     # 17. invite link (shareable) flow
     r = client.post(f'/clubs/{club_id}/invite-link', follow_redirects=False)
