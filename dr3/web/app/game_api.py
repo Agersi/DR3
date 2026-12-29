@@ -9,10 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from flask import Blueprint, current_app, g, jsonify, redirect, request, session, url_for
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from . import csrf
@@ -1470,6 +1472,45 @@ def _merge_run_fields(target, fields, skip=()):
             setattr(target, key, value)
 
 
+@contextmanager
+def _run_record_lock(user_id: int, challenge_id: int | None, event_index: int,
+                     track_model_id: int | None = None,
+                     vehicle_id: int | None = None):
+    """Serialize one run's stage-detail recording across gunicorn workers.
+
+    The client's pairing buffer is per worker, so a DNF burst's sibling records
+    (one per remaining stage) flush from different client buffers within ~1 s
+    of each other and can reach the handler concurrently on different web
+    workers. Under MySQL REPEATABLE READ two handlers can both snapshot an
+    empty stage_runs state for the run and both insert — leaving a stray
+    sibling row that the DNF collapse was meant to prevent (observed live:
+    GS540, Dec 28 + Dec 29). A short per-run named lock makes lookup + insert
+    + commit atomic; if the lock is unavailable or times out we proceed
+    unlocked (no worse than before). The key scopes to the run: challenge +
+    event leg — TT runs all share challenge_id=0, so car + track disambiguate
+    back-to-back TTs on different boards."""
+    if challenge_id is None:
+        yield
+        return
+    key = f"dr3_sd_{user_id}_{challenge_id}_{event_index}"
+    if challenge_id == 0:
+        key += f"_{track_model_id}_{vehicle_id}"
+    conn = None
+    try:
+        conn = db.session.connection()
+        conn.execute(text("SELECT GET_LOCK(:k, 10)"), {"k": key}).scalar()
+    except Exception:
+        conn = None
+    try:
+        yield
+    finally:
+        if conn is not None:
+            try:
+                conn.execute(text("RELEASE_LOCK(:k)"), {"k": key}).scalar()
+            except Exception:
+                pass  # connection already gone — MySQL releases on close
+
+
 @game_api_bp.route('/api/game/stage-detail', methods=['POST'])
 @csrf.exempt  # type: ignore[untyped-decorator]
 @game_auth_required
@@ -1687,118 +1728,123 @@ def api_game_stage_detail():
     # twice — and for a wrecked stage the detail half (splits / flat index) is
     # emitted AFTER its close-out half, so the halves of one run can land in
     # either order. Collapse repeats of the same stage slot within the window
-    # into one row by merging per field below.
-    existing = None
-    burst_rows = []
-    if fields['challenge_id'] is not None:
-        window_start = utcnow() - timedelta(seconds=120)
-        q = db.session.query(StageRun).filter(
-            StageRun.username == user.username,
-            StageRun.challenge_id == fields['challenge_id'],
-            StageRun.event_index == fields['event_index'],
-            StageRun.stage_index == fields['stage_index'],
-            StageRun.received_at >= window_start,
-        )
-        if fields['challenge_id'] == 0:
-            # TT runs all carry challenge_id=0 — disambiguate by car + track
-            # and time so back-to-back repeats don't collapse into one row.
-            q = q.filter(StageRun.track_model_id == fields['track_model_id'],
-                         StageRun.vehicle_id == fields['vehicle_id'])
-        for cand in q.order_by(StageRun.received_at.desc()).all():
-            # Non-TT slots always collapse; TT rows must also be within
-            # tolerance on time (a back-to-back repeat is NOT a retransmit).
-            if fields['challenge_id'] != 0 or \
-                    abs((cand.time_ms or 0) - time_ms) <= _BEST_TOL_MS:
-                existing = cand
-                break
-        # A terminal close-out fires one StageEnded snapshot per REMAINING
-        # stage of the event — all carrying the same cumulative time (the
-        # wreck moment), each flushed by the client buffer as its own record.
-        # Left alone, one wreck lands as N rows that spam recent-times and
-        # inflate the driver's stage counts. The wrecked stage is the LOWEST
-        # index in the burst — the only one the car was actually on (its
-        # StageBegin) — so collapse the siblings into it: keep the row with
-        # the minimum stage_index, absorb the rest, drop them.
-        if existing is None and is_dnf and time_ms > 0 \
-                and fields['challenge_id'] != 0:
-            burst_rows = [
-                r for r in db.session.query(StageRun).filter(
-                    StageRun.username == user.username,
-                    StageRun.challenge_id == fields['challenge_id'],
-                    StageRun.event_index == fields['event_index'],
-                    StageRun.player_finished.is_(False),
-                    StageRun.received_at >= window_start,
-                ).all()
-                if abs((r.time_ms or 0) - time_ms) <= _BEST_TOL_MS
-            ]
+    # into one row by merging per field below. The lookup + insert + commit
+    # runs under a per-run named lock so concurrent sibling records handled in
+    # other workers see each other's committed rows (see _run_record_lock).
+    with _run_record_lock(user.id, fields['challenge_id'],
+                          fields['event_index'],
+                          fields['track_model_id'], fields['vehicle_id']):
+        existing = None
+        burst_rows = []
+        if fields['challenge_id'] is not None:
+            window_start = utcnow() - timedelta(seconds=120)
+            q = db.session.query(StageRun).filter(
+                StageRun.username == user.username,
+                StageRun.challenge_id == fields['challenge_id'],
+                StageRun.event_index == fields['event_index'],
+                StageRun.stage_index == fields['stage_index'],
+                StageRun.received_at >= window_start,
+            )
+            if fields['challenge_id'] == 0:
+                # TT runs all carry challenge_id=0 — disambiguate by car + track
+                # and time so back-to-back repeats don't collapse into one row.
+                q = q.filter(StageRun.track_model_id == fields['track_model_id'],
+                             StageRun.vehicle_id == fields['vehicle_id'])
+            for cand in q.order_by(StageRun.received_at.desc()).all():
+                # Non-TT slots always collapse; TT rows must also be within
+                # tolerance on time (a back-to-back repeat is NOT a retransmit).
+                if fields['challenge_id'] != 0 or \
+                        abs((cand.time_ms or 0) - time_ms) <= _BEST_TOL_MS:
+                    existing = cand
+                    break
+            # A terminal close-out fires one StageEnded snapshot per REMAINING
+            # stage of the event — all carrying the same cumulative time (the
+            # wreck moment), each flushed by the client buffer as its own record.
+            # Left alone, one wreck lands as N rows that spam recent-times and
+            # inflate the driver's stage counts. The wrecked stage is the LOWEST
+            # index in the burst — the only one the car was actually on (its
+            # StageBegin) — so collapse the siblings into it: keep the row with
+            # the minimum stage_index, absorb the rest, drop them.
+            if existing is None and is_dnf and time_ms > 0 \
+                    and fields['challenge_id'] != 0:
+                burst_rows = [
+                    r for r in db.session.query(StageRun).filter(
+                        StageRun.username == user.username,
+                        StageRun.challenge_id == fields['challenge_id'],
+                        StageRun.event_index == fields['event_index'],
+                        StageRun.player_finished.is_(False),
+                        StageRun.received_at >= window_start,
+                    ).all()
+                    if abs((r.time_ms or 0) - time_ms) <= _BEST_TOL_MS
+                ]
 
-    run_row = None
-    if existing is not None:
-        # Same stage slot within the window — a retransmit / late half of a
-        # row already stored; merge per field (order-independent).
-        _merge_run_fields(existing, fields)
-        run_row = existing
-    elif burst_rows:
-        keeper_index = min([fields['stage_index']] +
-                           [r.stage_index or 0 for r in burst_rows])
-        if fields['stage_index'] == keeper_index:
-            # This snapshot is the wrecked stage — it becomes the keeper.
-            # Absorb each sibling's data (the same game state dumped once per
-            # stage, plus the RPC half merged into the last index) and drop
-            # the siblings.
+        run_row = None
+        if existing is not None:
+            # Same stage slot within the window — a retransmit / late half of a
+            # row already stored; merge per field (order-independent).
+            _merge_run_fields(existing, fields)
+            run_row = existing
+        elif burst_rows:
+            keeper_index = min([fields['stage_index']] +
+                               [r.stage_index or 0 for r in burst_rows])
+            if fields['stage_index'] == keeper_index:
+                # This snapshot is the wrecked stage — it becomes the keeper.
+                # Absorb each sibling's data (the same game state dumped once per
+                # stage, plus the RPC half merged into the last index) and drop
+                # the siblings.
+                run_row = StageRun(username=user.username, **fields)
+                db.session.add(run_row)
+                for sib in sorted(burst_rows, key=lambda r: r.stage_index or 0):
+                    _merge_run_fields(
+                        run_row, {k: getattr(sib, k) for k in fields},
+                        skip=_RUN_IDENTITY_FIELDS)
+                    db.session.delete(sib)
+            else:
+                # The wrecked stage's row was already stored — fold this sibling
+                # into it and drop the record.
+                keeper = min(burst_rows, key=lambda r: r.stage_index or 0)
+                _merge_run_fields(keeper, fields, skip=_RUN_IDENTITY_FIELDS)
+                run_row = keeper
+        else:
             run_row = StageRun(username=user.username, **fields)
             db.session.add(run_row)
-            for sib in sorted(burst_rows, key=lambda r: r.stage_index or 0):
-                _merge_run_fields(
-                    run_row, {k: getattr(sib, k) for k in fields},
-                    skip=_RUN_IDENTITY_FIELDS)
-                db.session.delete(sib)
-        else:
-            # The wrecked stage's row was already stored — fold this sibling
-            # into it and drop the record.
-            keeper = min(burst_rows, key=lambda r: r.stage_index or 0)
-            _merge_run_fields(keeper, fields, skip=_RUN_IDENTITY_FIELDS)
-            run_row = keeper
-    else:
-        run_row = StageRun(username=user.username, **fields)
-        db.session.add(run_row)
 
-    # Personal best: a clean finish updates the driver's best for car + track
-    # + conditions. The PostTime that preceded this StageComplete usually got
-    # there first (with the ghost) at the SAME ms — then this call only absorbs
-    # the splits; when the PostTime POST failed, it lands the best outright.
-    if (not is_dnf and time_ms > 0 and fields['vehicle_id']
-            and fields['track_model_id']):
-        db.session.flush()
-        _upsert_best(
-            user.username, fields['vehicle_id'], fields['track_model_id'],
-            fields['conditions_id'] or '0', time_ms,
-            vclass=fields['vehicle_class_id'],
-            livery_id=data.get('livery_id') or None,
-            using_wheel=data.get('using_wheel'),
-            using_assists=data.get('using_assists'),
-            tyre_compound=fields['tyre_compound'],
-            # Physics model from the /lo/ path prefix (the dispatcher stamps it
-            # into the merged record); not a StageRun column, so it must come
-            # from the raw payload — vanilla clients send none -> 'orig'.
-            physics=data.get('physics'),
-            splits=json.loads(fields['splits_json']) if fields['splits_json'] else None,
-            penalties_ms=fields['penalties_ms'],
-            splits_authoritative=_ghost_hit,
-            run_id=run_row.id)
-        # Rallycross: the best row is a single lap with no stage-run of its own —
-        # point it at this run when one of this run's laps set the record.
-        try:
-            loc = Track(int(fields['track_model_id'])).location
-        except (ValueError, TypeError):
-            loc = None
-        if loc is not None and loc.display_name in RX_LOCATIONS:
-            _stamp_rx_run_id(
+        # Personal best: a clean finish updates the driver's best for car + track
+        # + conditions. The PostTime that preceded this StageComplete usually got
+        # there first (with the ghost) at the SAME ms — then this call only absorbs
+        # the splits; when the PostTime POST failed, it lands the best outright.
+        if (not is_dnf and time_ms > 0 and fields['vehicle_id']
+                and fields['track_model_id']):
+            db.session.flush()
+            _upsert_best(
                 user.username, fields['vehicle_id'], fields['track_model_id'],
-                fields['conditions_id'] or '0',
-                json.loads(fields['splits_json']) if fields['splits_json'] else None,
-                run_row.id, fields['tyre_compound'])
-    db.session.commit()
+                fields['conditions_id'] or '0', time_ms,
+                vclass=fields['vehicle_class_id'],
+                livery_id=data.get('livery_id') or None,
+                using_wheel=data.get('using_wheel'),
+                using_assists=data.get('using_assists'),
+                tyre_compound=fields['tyre_compound'],
+                # Physics model from the /lo/ path prefix (the dispatcher stamps it
+                # into the merged record); not a StageRun column, so it must come
+                # from the raw payload — vanilla clients send none -> 'orig'.
+                physics=data.get('physics'),
+                splits=json.loads(fields['splits_json']) if fields['splits_json'] else None,
+                penalties_ms=fields['penalties_ms'],
+                splits_authoritative=_ghost_hit,
+                run_id=run_row.id)
+            # Rallycross: the best row is a single lap with no stage-run of its own —
+            # point it at this run when one of this run's laps set the record.
+            try:
+                loc = Track(int(fields['track_model_id'])).location
+            except (ValueError, TypeError):
+                loc = None
+            if loc is not None and loc.display_name in RX_LOCATIONS:
+                _stamp_rx_run_id(
+                    user.username, fields['vehicle_id'], fields['track_model_id'],
+                    fields['conditions_id'] or '0',
+                    json.loads(fields['splits_json']) if fields['splits_json'] else None,
+                    run_row.id, fields['tyre_compound'])
+        db.session.commit()
 
     return jsonify({'ok': True})
 

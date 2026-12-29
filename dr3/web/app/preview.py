@@ -493,7 +493,7 @@ def _preview_recent_times(offset=0, limit=None):
 
         club_rows = list(_recent_stage_times())
         source_labels = {'timetrial': 'Timetrial', 'official': 'Official',
-                         'event': 'Event', 'lobby': 'Lobby'}
+                         'event': 'Offline Event', 'lobby': 'Lobby'}
         runs = StageRun.query.filter(StageRun.source_type != 'club', StageRun.time_ms > 0).all()
         usernames = {row.get('driver_username') for row in club_rows if row.get('driver_username')}
         usernames.update(run.username for run in runs if run.username)

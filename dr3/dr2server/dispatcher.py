@@ -2002,19 +2002,42 @@ class RpcDispatcher:
         # Map numeric club_id back to web club_id string.  An unknown ClubId
         # (e.g. a club that no longer exists) yields an empty board — never
         # another club's event, which would show the wrong standings.
+        #
+        # The map is only populated by _clubs_from_api on a Clubs.GetClubs call
+        # to THIS dispatcher object; per-worker dispatcher caches (lo_api.py)
+        # mean a standings call can land on a fresh object whose map is empty,
+        # which used to answer "no leaderboard entries" for a live event. Club
+        # int ids are deterministic (_stable_int_id, md5-based), so one
+        # get_clubs() reply rebuilds every mapping — fetch it once (falling
+        # back to the last snapshot this dispatcher saw) and use the same
+        # reply for the active-event lookup below.
         web_club_id = self._club_id_map.get(club_id)
-
-        event_id = None
-        if web_club_id:
+        data: Optional[Dict[str, Any]] = None
+        if self.api_client is not None:
             try:
                 data = self.api_client.get_clubs()
-                events = data.get("events", [])
-                for e in events:
-                    if e.get("club_id") == web_club_id and e.get("active"):
-                        event_id = e.get("id")
-                        break
             except Exception as exc:
                 print(f"[CLUB_LB] fetch clubs failed: {exc}")
+        if data is None:
+            data = self._clubs_snapshot
+
+        if web_club_id is None and data:
+            for wclub in data.get("clubs", []):
+                sid = wclub.get("id")
+                if not sid:
+                    continue
+                club_int = _stable_int_id(sid, base=2000)
+                self._club_id_map.setdefault(club_int, sid)
+                if club_int == club_id:
+                    web_club_id = sid
+                    break
+
+        event_id = None
+        if web_club_id and data:
+            for e in data.get("events", []):
+                if e.get("club_id") == web_club_id and e.get("active"):
+                    event_id = e.get("id")
+                    break
 
         entries = []
         if event_id:
@@ -2119,11 +2142,12 @@ class RpcDispatcher:
         bogeys: Optional[List[int]] = None,
         physics: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Cap a championship board at a stage, scoring it the way the web
-        scores a cumulative total (app/scoring.py ``adjusted_total_ms``, sliced
-        to [start_stage_index, cutoff_stage_index]): a clean finish scores
-        ``time_ms + penalties_ms``, a DNF close-out and an unfinished stage
-        score that flat ordinal's bogey from ``bogeys``.
+        """Cap a championship board at a stage, scoring it the way the web's
+        per-stage board scores (app/results_view.py stage mode): a clean finish
+        AND a DNF close-out both score their real ``time_ms + penalties_ms`` —
+        an in-game entry has no status field, so a DNF can only look right
+        through its time and its position — while a never-attempted stage
+        scores that flat ordinal's bogey from ``bogeys``.
 
         Each kept entry is a shallow copy annotated with ``partial_total_ms``
         and ``partial_dnf`` (at least one in-range stage not cleanly finished).
@@ -2131,11 +2155,12 @@ class RpcDispatcher:
         rally being viewed, so a multi-location rally shows each rally's own
         times instead of a running championship total. An entry is kept when it
         attempted at least one in-range stage (the web cumulative board's
-        inclusion rule) — so a driver who DNF'd stays on the board with bogey
-        totals instead of vanishing, or worse, showing a partial time as a
-        finish. The result is sorted clean-finishers-first, then by total
-        (the web board's ``(dnf, score)`` order), so a DNF can never outrank a
-        real finisher on the capped board.
+        inclusion rule) — so a driver who DNF'd stays on the board instead of
+        vanishing, or worse, showing a partial time as a finish. The result is
+        sorted clean-finishers-first, then by total (the web board's
+        ``(dnf, score)`` order), so a DNF can never outrank a real finisher on
+        the capped board; its TimeDiff is zeroed at the call site for the same
+        reason (a negative diff would render it faster than the winner).
         """
         kept: List[Dict[str, Any]] = []
         start_stage_index = max(0, start_stage_index)
@@ -2153,13 +2178,16 @@ class RpcDispatcher:
                 attempted, finished = RpcDispatcher._stage_state(s, physics)
                 if attempted:
                     ran = True
-                if finished:
-                    done += 1
+                    # Real time for both clean finishes and DNF close-outs —
+                    # a wrecked stage still holds its partial StageTime (the
+                    # web's stage board shows exactly this).
                     total += int(s.get("time_ms", 0) or 0) \
                         + int(s.get("penalties_ms", 0) or 0)
                 else:
                     total += (bogeys[i] if bogeys and i < len(bogeys)
                               else RpcDispatcher._DEFAULT_STAGE_BOGEY_MS)
+                if finished:
+                    done += 1
             if not ran:
                 continue
             capped = dict(e)
@@ -2498,6 +2526,11 @@ class RpcDispatcher:
                 vehicle_id = 0
             uname = e.get("username", "Unknown")
             acc = stable_account_id(uname)
+            # A DNF row's real partial time can sit BELOW the leader's total;
+            # a negative TimeDiff would render it faster than the winner, so
+            # capped DNF rows show zero diff (the web board leaves them blank).
+            diff_ms = 0 if (use_partial and e.get("partial_dnf")) \
+                else total_ms - leader_ms
             egonet_entries.append({
                 "Presence": {
                     "Name": uname,
@@ -2508,7 +2541,7 @@ class RpcDispatcher:
                 },
                 "PersonalBest":   Int64(total_ms),
                 "CumulativeBest": Int64(total_ms),
-                "TimeDiff":       Int64(total_ms - leader_ms),
+                "TimeDiff":       Int64(diff_ms),
                 "Rank":           (i + 1) if use_partial else e.get("rank", i + 1),
                 "VehicleId":      UInt32(vehicle_id),
                 "IsFounder":      False,
