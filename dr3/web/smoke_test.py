@@ -2295,6 +2295,88 @@ def main() -> int:
             _SR6.challenge_id.in_((900010, 900011))).delete(synchronize_session=False)
         db.session.commit()
 
+    # DNF close-out completeness (Dec-30 shape): the snapshot can drop the
+    # event id and/or the track model — the deterministic club-challenge id
+    # (md5 of the event id, 200000 space) + the championship layout resolve
+    # both, so the row lands complete instead of trackless.
+    with app.app_context():
+        from app.game_api import _stable_int_id as _sid_bf
+        from app.models import Event as _EvBF
+        from dr2server.game_data import Track as _TrackBF
+        _bf_stages = [
+            {'name': 'BF Stage 1', 'track_id': 580, 'distance_km': 9.0,
+             'conditions_id': 5, 'conditions': 'Dry',
+             'surface_deg': 'Medium', 'service_area': 'Medium'},
+            {'name': 'BF Stage 2', 'track_id': 578, 'distance_km': 8.0,
+             'conditions_id': 5, 'conditions': 'Dry',
+             'surface_deg': 'Medium', 'service_area': 'Medium'},
+        ]
+        db.session.add(_EvBF(
+            id='evt-dnf-bf', schema_version=2, name='Smoke DNF BF',
+            type='daily', location='Portugal', car_class='Gravel 1',
+            surface='Gravel', conditions='Dry',
+            stages_json=json.dumps(_bf_stages),
+            settings_json=json.dumps({'mode': 'multi'}),
+            legs_json=json.dumps([{'location': 'Portugal',
+                                   'car_class': 'Gravel 1',
+                                   'surface': 'Gravel',
+                                   'duration': {'days': 0, 'hours': 1, 'mins': 0},
+                                   'stages': _bf_stages}]),
+            active=False,
+        ))
+        db.session.commit()
+        _chal_bf = _sid_bf('evt-dnf-bf', 200000)
+    # Invalidate the reverse-map cache: an earlier probe may have built it
+    # before this event existed.
+    import app.game_api as _ga_bf
+    _ga_bf._chal_reverse_cache.update({'at': 0.0, 'map': {}})
+
+    # Shape (b): snapshot with no event id AND no track — both resolved.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': _chal_bf, 'event_index': 0, 'stage_index': 1,
+        'vehicle_id': 565, 'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 123456,
+    })
+    check('stage-detail DNF no-event snapshot ok',
+          (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import StageRun as _SRBF
+        _bf1 = (db.session.query(_SRBF)
+                .filter_by(username='smokedriver', challenge_id=_chal_bf,
+                           stage_index=1).first())
+    check('stage-detail: dropped event id restored from the club challenge id',
+          _bf1 is not None and _bf1.event_id == 'evt-dnf-bf'
+          and _bf1.source_type == 'club' and _bf1.track_model_id == 578
+          and _bf1.location_id == int(_TrackBF.SALIDA_DESDE_MONTVERD.location.value)
+          and _bf1.flat_stage_index == 1, f'row={_bf1}')
+
+    # Shape (a): event id present, track model dropped — layout resolves it.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': _chal_bf + 1, 'event_index': 0, 'stage_index': 0,
+        'vehicle_id': 565, 'event_id': 'evt-dnf-bf',
+        'player_finished': False, 'race_status': 5,
+        'stage_time_ms': 99999,
+    })
+    check('stage-detail DNF no-track snapshot ok',
+          (r.get_json() or {}).get('ok') is True)
+    with app.app_context():
+        from app.models import StageRun as _SRBF
+        _bf2 = (db.session.query(_SRBF)
+                .filter_by(username='smokedriver', challenge_id=_chal_bf + 1,
+                           stage_index=0).first())
+    check('stage-detail: dropped track model restored from the layout',
+          _bf2 is not None and _bf2.track_model_id == 580
+          and _bf2.location_id == int(_TrackBF.DESCENSO_POR_CARRETERA.location.value)
+          and _bf2.source_type == 'club', f'row={_bf2}')
+
+    # Wipe both probes.
+    with app.app_context():
+        from app.models import Event as _EvBF, StageRun as _SRBF
+        db.session.query(_SRBF).filter_by(event_id='evt-dnf-bf').delete(
+            synchronize_session=False)
+        db.session.query(_EvBF).filter_by(id='evt-dnf-bf').delete()
+        db.session.commit()
+
     # Lobby-route runs: the /lo/ feed stamps source_route onto the snapshot
     # half, and the web side labels them 'lobby' — their challenge_type is
     # always -1, so without the stamp they would file as time trials. A

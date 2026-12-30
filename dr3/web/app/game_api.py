@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -150,6 +151,52 @@ def _stage_position(event: dict, event_index, stage_index):
     if ei >= len(layout) or si >= layout[ei]:
         return None
     return sum(layout[:ei]) + si
+
+
+def _layout_track_model(event: dict, flat_pos: int) -> int | None:
+    """The track model id at one flat championship position, from the event's
+    leg layout (same numeric space as StageRun.track_model_id on finished
+    rows). None when the position is outside the layout."""
+    evs = event.get('events')
+    legs = [ev.get('stages') or [] for ev in evs] if evs \
+        else [event.get('stages') or []]
+    pos = 0
+    for stages in legs:
+        if flat_pos < pos + len(stages):
+            return _as_int(stages[flat_pos - pos].get('track_id'))
+        pos += len(stages)
+    return None
+
+
+# The dispatcher serves a club championship's challenge as md5(event_id) in the
+# 200000 space (dispatcher._stable_int_id, base=200000), leg i as base+i — a
+# deterministic function of the event id, so a snapshot that dropped its
+# event_id can still be linked back (DNF close-outs do drop it). Rebuilt at
+# most once per TTL; collisions are dropped from the map rather than guessed.
+_CLUB_CHAL_REVERSE_TTL_S = 300
+_chal_reverse_cache = {'at': 0.0, 'map': {}}
+
+
+def _club_event_from_challenge(challenge_id: int) -> str | None:
+    """Reverse the deterministic club-challenge id to its event id, or None
+    when the id isn't a known club championship (or the match is ambiguous)."""
+    now = time.monotonic()
+    if now - _chal_reverse_cache['at'] < _CLUB_CHAL_REVERSE_TTL_S and \
+            _chal_reverse_cache['map']:
+        return _chal_reverse_cache['map'].get(challenge_id)
+    hits: dict[int, set] = {}
+    for e in get_all_events():
+        eid = str(e.get('id') or '')
+        if not eid:
+            continue
+        base = _stable_int_id(eid, 200000)
+        n = max(len(champ_stage_layout(e)), 1)
+        for cid in set([base]) | set(range(base, base + n)):
+            hits.setdefault(cid, set()).add(eid)
+    _chal_reverse_cache['at'] = now
+    _chal_reverse_cache['map'] = {c: next(iter(s)) for c, s in hits.items()
+                                  if len(s) == 1}
+    return _chal_reverse_cache['map'].get(challenge_id)
 
 
 def _submission_leg_class(event: dict, pos, event_index) -> str:
@@ -1715,6 +1762,43 @@ def api_game_stage_detail():
         # when never detected — club rows keep reading club_results entries).
         'penalties_ms': _int('penalties_ms'),
     }
+
+    # DNF close-out snapshots can drop the event id and/or the track (the game
+    # no longer knows the wrecked stage's model) — resolve both from the
+    # championship layout so the row lands complete instead of trackless: the
+    # challenge id is a deterministic function of the event id, and the flat
+    # position's track is fixed by the event's leg layout.
+    if fields['challenge_id'] is not None and \
+            (fields['event_id'] is None or fields['track_model_id'] is None):
+        if fields['event_id'] is None and \
+                source_type in ('unknown', 'club'):
+            _resolved_evt = _club_event_from_challenge(
+                fields['challenge_id'])
+            if _resolved_evt:
+                fields['event_id'] = _resolved_evt
+                fields['source_type'] = 'club'
+        if fields['event_id']:
+            _ev = get_event(fields['event_id'])
+            if _ev is not None:
+                _pos = _stage_position(
+                    _ev, fields['event_index'], fields['stage_index'])
+                if _pos is None:
+                    _fpi = _as_int(fields['flat_stage_index'])
+                    _total = sum(champ_stage_layout(_ev)) or 0
+                    _pos = (_fpi
+                            if _fpi is not None and 0 <= _fpi < _total
+                            else None)
+                if _pos is not None and fields['flat_stage_index'] is None:
+                    fields['flat_stage_index'] = _pos
+                if _pos is not None and fields['track_model_id'] is None:
+                    fields['track_model_id'] = _layout_track_model(_ev, _pos)
+                if fields['track_model_id'] is not None and \
+                        fields['location_id'] is None:
+                    try:
+                        fields['location_id'] = Track(
+                            int(fields['track_model_id'])).location.value
+                    except (ValueError, TypeError):
+                        pass
 
     # Ghost cache consultation: if a decoded ghost for this run exists (filed
     # by the PostTime handler in possibly another worker), its sector times are

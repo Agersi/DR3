@@ -6,8 +6,15 @@
 #      fields only the siblings have (event_id, flat_stage_index, track,
 #      splits, conditions, penalties, comp damage, source), re-point any
 #      best_times.run_id that referenced a deleted row, delete the rest.
-#   2. NO-EVENT    - club row without event_id: backfill event_id from the
-#      challenge_id -> event_id map (same challenge, any user).
+#   2. NO-EVENT    - row without event_id: backfill it from the
+#      challenge_id -> event_id map — observed siblings (any user) PLUS the
+#      deterministic club-challenge reverse map (base = 200000 + md5(event_id)
+#      % 90000, leg i = base + i; dispatcher._stable_int_id). Also stamps
+#      source_type='club', and when the row's position is inside the
+#      championship layout: flat_stage_index, track_model_id, location_id.
+#   2b. NO-TRACK   - event-linked row with track_model_id NULL (DNF close-out
+#      snapshots drop the track): backfill track_model_id + location_id from
+#      the event's legs_json layout at the row's flat position.
 #   3. BT-ORPHAN   - best_times row with NULL/dangling run_id: set run_id when
 #      exactly one candidate stage_runs row matches (user + car + track +
 #      <=1 s; a candidate deleted by step 1 maps to its survivor).
@@ -32,7 +39,7 @@ DAYS="${1:-7}"
 APPLY="${2:-dry}"
 FLAT_OVERRIDES="${3:-}"
 /opt/dr3/.venv/bin/python - "$DAYS" "$APPLY" "$FLAT_OVERRIDES" <<'EOF'
-import re, sys
+import hashlib, json, re, sys
 from datetime import timedelta
 from collections import defaultdict
 days = int(sys.argv[1])
@@ -60,15 +67,15 @@ cur = conn.cursor()
 # --- window rows (same clustering input as the census, plus the fields a
 #     merge can backfill)
 cur.execute("SELECT id, username, received_at, source_type, event_id, challenge_id, "
-            "event_index, stage_index, track_model_id, vehicle_id, time_ms, "
-            "player_finished, conditions_id, penalties_ms, flat_stage_index, "
-            "splits_json, comp_damage_json "
+            "event_index, stage_index, track_model_id, location_id, vehicle_id, "
+            "time_ms, player_finished, conditions_id, penalties_ms, "
+            "flat_stage_index, splits_json, comp_damage_json "
             "FROM stage_runs WHERE received_at >= NOW() - INTERVAL %s DAY "
             "ORDER BY received_at", (days,))
 COLS = ("id username received_at source_type event_id challenge_id event_index "
-        "stage_index track_model_id vehicle_id time_ms player_finished "
-        "conditions_id penalties_ms flat_stage_index splits_json "
-        "comp_damage_json").split()
+        "stage_index track_model_id location_id vehicle_id time_ms "
+        "player_finished conditions_id penalties_ms flat_stage_index "
+        "splits_json comp_damage_json").split()
 runs = [dict(zip(COLS, r)) for r in cur.fetchall()]
 run_ids = {r['id'] for r in runs}
 by_id = {r['id']: r for r in runs}
@@ -92,6 +99,81 @@ cur.execute("SELECT DISTINCT challenge_id, event_id FROM stage_runs "
             "WHERE challenge_id IS NOT NULL AND event_id IS NOT NULL")
 for c, e in cur.fetchall():
     chal2evt.setdefault(c, set()).add(e)
+
+# --- deterministic club-challenge reverse map (mirrors
+#     dispatcher._stable_int_id / app.game_api._club_event_from_challenge):
+#     the dispatcher serves a championship as base = 200000 + md5(event_id)
+#     % 90000, leg i as base + i — a pure function of the event id, so a
+#     snapshot that dropped its event_id (DNF close-outs do) can be linked
+#     back. Colliding ids are dropped from the map, never guessed.
+def _stable_int_id(string_id, base):
+    h = int.from_bytes(hashlib.md5(string_id.encode()).digest()[:4], 'little')
+    return base + (h % 90000)
+
+event_layout = {}   # eid -> (flat [track_model per position, None gaps], per-leg counts)
+cur.execute("SELECT id, legs_json, stages_json FROM events")
+for eid, legs_j, stages_j in cur.fetchall():
+    try:
+        legs = json.loads(legs_j or '[]')
+    except ValueError:
+        legs = []
+    if not legs:
+        try:
+            legs = [{'stages': json.loads(stages_j or '[]')}]
+        except ValueError:
+            legs = []
+    flat, counts = [], []
+    for leg in legs:
+        st = leg.get('stages') or []
+        counts.append(len(st))
+        for s in st:
+            tid = s.get('track_id')
+            flat.append(int(tid) if tid is not None else None)
+    if flat:
+        event_layout[eid] = (flat, counts)
+
+chal2evt_det = {}
+for eid in event_layout:
+    base = _stable_int_id(eid, 200000)
+    n = max(len(event_layout[eid][1]), 1)
+    for cid in {base} | set(range(base, base + n)):
+        chal2evt_det.setdefault(cid, set()).add(eid)
+for c in [c for c, s in chal2evt_det.items() if len(s) > 1]:
+    print(f"DET-MAP: challenge {c} ambiguous {sorted(chal2evt_det[c])} — dropped")
+    del chal2evt_det[c]
+
+# track model -> location id (dr2server.game_data.Track, same table the web
+# app resolves against)
+sys.path.insert(0, '/opt/dr3')
+from dr2server.game_data import Track
+TRACK_LOC = {}
+for t in Track:
+    try:
+        loc = t.location
+    except (KeyError, AttributeError):
+        continue
+    TRACK_LOC[t.value] = int(loc.value)
+
+def layout_pos(counts, flat, ei, si):
+    """Validated flat position for (event_index, stage_index), or None —
+    mirrors app.game_api._stage_position (leg 0 accepts a global index)."""
+    if si is None or si < 0:
+        return None
+    total = sum(counts)
+    if ei is None or ei <= 0:
+        return si if si < total else None
+    if ei >= len(counts) or si >= counts[ei]:
+        return None
+    return sum(counts[:ei]) + si
+
+def layout_track(flat, pos):
+    """(track_model, location) at a flat position, or (None, None)."""
+    if pos is None or pos < 0 or pos >= len(flat):
+        return None, None
+    model = flat[pos]
+    if model is None:
+        return None, None
+    return model, TRACK_LOC.get(model)
 
 # --- twin clustering (identical to the census)
 by_user_run = defaultdict(list)
@@ -259,26 +341,95 @@ for rid, flat in flat_overrides.items():
     row['flat_stage_index'] = flat
     n_flat += 1
 
-# --- 2. no-event club rows: backfill event_id from the challenge map
+# --- 2. NULL-event rows: link via the challenge map (observed siblings +
+#     deterministic club-challenge reverse), stamp 'club', and complete the
+#     row from the championship layout when its position is in bounds.
 noevent = [r for r in runs
-           if r['source_type'] == 'club' and r['event_id'] is None
+           if r['event_id'] is None and r['challenge_id'] is not None
            and r['id'] not in deleted_to_survivor]
 n_evt = 0
 for r in noevent:
-    cands = chal2evt.get(r['challenge_id'], set())
+    cands = set(chal2evt.get(r['challenge_id'], set()))
+    det = chal2evt_det.get(r['challenge_id'])
+    if det:
+        cands |= det
     if len(cands) != 1:
         print(f"\nNO-EVENT #{r['id']} {r['username']} chal={r['challenge_id']}: "
               + (f"AMBIGUOUS {sorted(cands)} — left as-is" if cands
                  else "no candidate — left as-is"))
         continue
     target = next(iter(cands))
+    sets = []
+    if r['source_type'] != 'club':
+        sets.append(('source_type', 'club'))
+    layout = event_layout.get(target)
+    pos = None
+    if layout:
+        flat, counts = layout
+        pos = r['flat_stage_index']
+        if pos is None:
+            pos = layout_pos(counts, flat, r['event_index'], r['stage_index'])
+        if pos is not None and r['flat_stage_index'] is None:
+            sets.append(('flat_stage_index', pos))
+        if r['track_model_id'] is None:
+            model, loc = layout_track(flat, pos)
+            if model is not None:
+                sets.append(('track_model_id', model))
+                if r['location_id'] is None and loc is not None:
+                    sets.append(('location_id', loc))
     print(f"\nNO-EVENT #{r['id']} {r['username']} chal={r['challenge_id']} "
-          f"-> {target}")
+          f"-> {target}"
+          + (f"  BACKFILL " + ", ".join(f"{f}={v}" for f, v in sets)
+             if sets else "  (event link only)"))
     if APPLY:
-        cur.execute("UPDATE stage_runs SET event_id=%s WHERE id=%s",
-                    (target, r['id']))
+        assigns = "event_id=%s" + (", " + ", ".join(f"{f}=%s" for f, _ in sets)
+                                   if sets else "")
+        cur.execute(f"UPDATE stage_runs SET {assigns} WHERE id=%s",
+                    [target] + [v for _, v in sets] + [r['id']])
         conn.commit()
+    r['event_id'] = target          # keep in-memory state in sync (2b/3)
+    for f, v in sets:
+        r[f] = v
     n_evt += 1
+
+# --- 2b. event-linked rows with a NULL track (DNF close-out snapshots drop
+#     the track model): backfill track + location from the championship
+#     layout at the row's flat position (layout-verified only).
+n_track = 0
+for r in runs:
+    if (r['id'] in deleted_to_survivor or r['event_id'] is None
+            or r['track_model_id'] is not None):
+        continue
+    layout = event_layout.get(r['event_id'])
+    if not layout:
+        print(f"\nNO-TRACK #{r['id']} {r['username']} evt={r['event_id']}: "
+              "no layout — left as-is")
+        continue
+    flat, counts = layout
+    pos = r['flat_stage_index']
+    if pos is None:
+        pos = layout_pos(counts, flat, r['event_index'], r['stage_index'])
+    model, loc = layout_track(flat, pos)
+    if model is None:
+        print(f"\nNO-TRACK #{r['id']} {r['username']} evt={r['event_id']} "
+              f"flat={r['flat_stage_index']}: position not in layout "
+              f"({len(flat)} stages) — left as-is")
+        continue
+    sets = [('track_model_id', model)]
+    if r['location_id'] is None and loc is not None:
+        sets.append(('location_id', loc))
+    if r['flat_stage_index'] is None and pos is not None:
+        sets.append(('flat_stage_index', pos))
+    print(f"\nNO-TRACK #{r['id']} {r['username']} evt={r['event_id']} "
+          f"flat={r['flat_stage_index']} -> track={model} loc={loc}")
+    if APPLY:
+        assigns = ", ".join(f"{f}=%s" for f, _ in sets)
+        cur.execute(f"UPDATE stage_runs SET {assigns} WHERE id=%s",
+                    [v for _, v in sets] + [r['id']])
+        conn.commit()
+    for f, v in sets:
+        r[f] = v
+    n_track += 1
 
 # --- 3. bt orphans: set run_id on a single unambiguous candidate
 cur.execute("SELECT b.id, b.username, b.vehicle_id, b.track, b.stage_time_ms, "
@@ -319,5 +470,6 @@ for bid, user, vid, track, tms, rid in orphans:
 print(f"\nSUMMARY ({'APPLIED' if APPLY else 'dry run'}): "
       f"groups merged {n_merged} (rows deleted {n_deleted}), "
       f"groups aborted {n_abort}, flat overrides {n_flat}, "
-      f"event_id backfilled {n_evt}, bt run_id set {n_bt}")
+      f"event linked {n_evt}, track backfilled {n_track}, "
+      f"bt run_id set {n_bt}")
 EOF

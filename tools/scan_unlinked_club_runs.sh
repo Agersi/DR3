@@ -7,8 +7,13 @@
 #                 Left by the stale-snapshot collapse bug (fixed in code
 #                 2026-12-30, 212e417) - everything before that deploy is
 #                 suspect. Groups are clustered via transitive closure.
-#   NO-EVENT    - club row without event_id and no twin: candidate event_id
-#                 from sibling rows (any user) sharing the challenge_id.
+#   NO-EVENT    - row without event_id and no twin (any source_type):
+#                 candidate event_id from sibling rows (any user) sharing the
+#                 challenge_id PLUS the deterministic club-challenge reverse
+#                 map (base = 200000 + md5(event_id) % 90000, leg i = base + i).
+#   NO-TRACK    - event-linked row with track_model_id NULL (DNF close-out
+#                 snapshots drop the track): resolvable from the event's
+#                 legs_json layout at the row's flat position.
 #   BT-ORPHAN   - best_times row whose run_id is NULL or dangles, with a
 #                 candidate stage_runs row (username + car + track + <=1 s).
 # Read-only. Full output also written to /tmp/scan_unlinked_<DAYS>d.txt.
@@ -17,7 +22,7 @@ cd /opt/dr3/web
 DAYS="${1:-7}"
 OUT="/tmp/scan_unlinked_${DAYS}d.txt"
 /opt/dr3/.venv/bin/python - "$DAYS" <<'EOF' 2>&1 | tee "$OUT"
-import re, sys
+import hashlib, json, re, sys
 from datetime import timedelta
 from collections import defaultdict
 days = int(sys.argv[1])
@@ -35,15 +40,16 @@ conn = pymysql.connect(host=m.group(3), port=int(m.group(4) or 3306),
 cur = conn.cursor()
 
 cur.execute("SELECT id, username, received_at, source_type, event_id, challenge_id, "
-            "event_index, stage_index, track_model_id, vehicle_id, time_ms, "
-            "player_finished, tyre_compound, conditions_id, flat_stage_index, "
-            "LENGTH(splits_json) AS splits_len, camera_position, input_method "
-            "FROM stage_runs WHERE received_at >= NOW() - INTERVAL %s DAY "
+            "event_index, stage_index, track_model_id, location_id, vehicle_id, "
+            "time_ms, player_finished, tyre_compound, conditions_id, "
+            "flat_stage_index, LENGTH(splits_json) AS splits_len, "
+            "camera_position, input_method "
+             "FROM stage_runs WHERE received_at >= NOW() - INTERVAL %s DAY "
             "ORDER BY received_at", (days,))
 COLS = ("id username received_at source_type event_id challenge_id event_index "
-        "stage_index track_model_id vehicle_id time_ms player_finished "
-        "tyre_compound conditions_id flat_stage_index splits_len "
-        "camera_position input_method").split()
+        "stage_index track_model_id location_id vehicle_id time_ms "
+        "player_finished tyre_compound conditions_id flat_stage_index "
+        "splits_len camera_position input_method").split()
 runs = [dict(zip(COLS, r)) for r in cur.fetchall()]
 run_ids = {r['id'] for r in runs}
 print(f"window: last {days}d | stage_runs rows: {len(runs)}")
@@ -58,6 +64,76 @@ cur.execute("SELECT DISTINCT challenge_id, event_id FROM stage_runs "
             "WHERE challenge_id IS NOT NULL AND event_id IS NOT NULL")
 for c, e in cur.fetchall():
     chal2evt.setdefault(c, set()).add(e)
+
+# --- deterministic club-challenge reverse map (mirrors
+#     dispatcher._stable_int_id / app.game_api._club_event_from_challenge)
+#     + each event's flat track layout (legs_json, top-level stages fallback).
+def _stable_int_id(string_id, base):
+    h = int.from_bytes(hashlib.md5(string_id.encode()).digest()[:4], 'little')
+    return base + (h % 90000)
+
+event_layout = {}   # eid -> (flat [track_model per position, None gaps], per-leg counts)
+cur.execute("SELECT id, legs_json, stages_json FROM events")
+for eid, legs_j, stages_j in cur.fetchall():
+    try:
+        legs = json.loads(legs_j or '[]')
+    except ValueError:
+        legs = []
+    if not legs:
+        try:
+            legs = [{'stages': json.loads(stages_j or '[]')}]
+        except ValueError:
+            legs = []
+    flat, counts = [], []
+    for leg in legs:
+        st = leg.get('stages') or []
+        counts.append(len(st))
+        for s in st:
+            tid = s.get('track_id')
+            flat.append(int(tid) if tid is not None else None)
+    if flat:
+        event_layout[eid] = (flat, counts)
+
+chal2evt_det = {}
+for eid in event_layout:
+    base = _stable_int_id(eid, 200000)
+    n = max(len(event_layout[eid][1]), 1)
+    for cid in {base} | set(range(base, base + n)):
+        chal2evt_det.setdefault(cid, set()).add(eid)
+for c in [c for c, s in chal2evt_det.items() if len(s) > 1]:
+    del chal2evt_det[c]
+
+sys.path.insert(0, '/opt/dr3')
+from dr2server.game_data import Track
+TRACK_LOC = {}
+for t in Track:
+    try:
+        TRACK_LOC[t.value] = int(t.location.value)
+    except (KeyError, AttributeError):
+        pass
+
+def layout_pos(counts, ei, si):
+    """Validated flat position for (event_index, stage_index), or None."""
+    if si is None or si < 0:
+        return None
+    total = sum(counts)
+    if ei is None or ei <= 0:
+        return si if si < total else None
+    if ei >= len(counts) or si >= counts[ei]:
+        return None
+    return sum(counts[:ei]) + si
+
+def layout_track(flat, pos):
+    if pos is None or pos < 0 or pos >= len(flat):
+        return None, None
+    model = flat[pos]
+    if model is None:
+        return None, None
+    return model, TRACK_LOC.get(model)
+
+def det_candidates(chal):
+    c = set(chal2evt.get(chal, set())) | (chal2evt_det.get(chal) or set())
+    return c
 
 # index runs for twin clustering + best-matching lookups
 by_user_run = defaultdict(list)   # (username, challenge_id, event_index, vehicle_id)
@@ -122,12 +198,29 @@ for r in runs:
 twin_groups = {k: sorted(v, key=lambda x: x['id']) for k, v in clusters.items() if len(v) >= 2}
 twin_ids = {r['id'] for v in twin_groups.values() for r in v}
 
-# --- no-event club rows (not part of a twin group)
+# --- no-event rows, any source_type (not part of a twin group):
+#     candidates = observed siblings + deterministic club-challenge map
 no_event = []
 for r in runs:
-    if r['source_type'] == 'club' and not r['event_id'] and r['id'] not in twin_ids:
-        no_event.append((r, chal2evt.get(r['challenge_id'], set())))
+    if not r['event_id'] and r['challenge_id'] and r['id'] not in twin_ids:
+        no_event.append((r, det_candidates(r['challenge_id'])))
 no_event.sort(key=lambda p: p[0]['received_at'])
+
+# --- event-linked rows with a NULL track model (DNF close-out shape):
+#     resolvable from the event's layout at the row's flat position
+no_track = []
+for r in runs:
+    if r['event_id'] and r['track_model_id'] is None and r['id'] not in twin_ids:
+        layout = event_layout.get(r['event_id'])
+        pos = r['flat_stage_index']
+        if pos is None and layout:
+            pos = layout_pos(layout[1], r['event_index'], r['stage_index'])
+        if layout:
+            model, loc = layout_track(layout[0], pos)
+        else:
+            model, loc = None, None
+        no_track.append((r, pos, model, loc))
+no_track.sort(key=lambda p: p[0]['received_at'])
 
 # --- best_times rows with a NULL / dangling run pointer (LEFT JOIN)
 cur.execute("SELECT b.id, b.username, b.vehicle_id, b.track, b.conditions, "
@@ -147,11 +240,13 @@ def row_desc(r):
             f"src={r['source_type']}")
 
 n_linkable = sum(1 for _, c in no_event if len(c) == 1)
+n_resolv = sum(1 for _, _, m, _ in no_track if m is not None)
 print("\nSUMMARY")
 print(f"  twin groups: {len(twin_groups)} (rows involved: {len(twin_ids)})")
-print(f"  no-event club rows: {len(no_event)} (linkable: {n_linkable}, "
+print(f"  no-event rows (any source): {len(no_event)} (linkable: {n_linkable}, "
       f"ambiguous: {sum(1 for _, c in no_event if len(c) > 1)}, no-candidate: "
       f"{sum(1 for _, c in no_event if not c)})")
+print(f"  no-track event rows (DNF shape): {len(no_track)} (resolvable: {n_resolv})")
 print(f"  bt orphans (run_id NULL/dangling): {len(bt_orphans)}")
 
 print(f"\n=== TWIN GROUPS: {len(twin_groups)} ===")
@@ -164,13 +259,24 @@ for root, rows in sorted(twin_groups.items(), key=lambda p: (p[1][0]['username']
         p = f" bt->" + ",".join(f"bt#{x['id']}" for x in ptrs) if ptrs else ""
         print(f"    {row_desc(r)}{p}")
 
-print(f"\n=== NO-EVENT (club row, no event_id, no twin): {len(no_event)} ===")
+print(f"\n=== NO-EVENT (row, any source, no event_id, no twin): {len(no_event)} ===")
 for r, cands in no_event:
     c = ','.join(sorted(cands)) if len(cands) == 1 else \
         (f'AMBIGUOUS({len(cands)})' if cands else 'none')
     print(f"  {r['username']} recv={r['received_at']} #{r['id']} chal="
           f"{r['challenge_id']} eidx={r['event_index']} vid={r['vehicle_id']} "
-          f"track={r['track_model_id']} ms={r['time_ms']} -> {c}")
+          f"track={r['track_model_id']} ms={r['time_ms']} src={r['source_type']} "
+          f"-> {c}")
+
+print(f"\n=== NO-TRACK (event row, track_model_id NULL): {len(no_track)} ===")
+for r, pos, model, loc in no_track:
+    st = (f"track={model} loc={loc}" if model is not None
+          else f"unresolvable (flat={pos}, layout="
+               f"{len(event_layout.get(r['event_id'], (None,))[0] or [])})")
+    print(f"  {r['username']} recv={r['received_at']} #{r['id']} evt="
+          f"{r['event_id']} flat={r['flat_stage_index']} "
+          f"eidx={r['event_index']} stidx={r['stage_index']} ms={r['time_ms']} "
+          f"-> {st}")
 
 print(f"\n=== BT-ORPHAN (best_times run_id NULL / dangling): {len(bt_orphans)} ===")
 for b in bt_orphans:
