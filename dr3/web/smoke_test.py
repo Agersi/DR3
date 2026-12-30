@@ -2104,6 +2104,36 @@ def main() -> int:
           and _d2.camera_position == 'bonnet' and _d2.player_finished is False,
           f'row={_d2}')
 
+    # Buggy-snapshot shape (observed live 2026-12-29, seven club rows): the
+    # EgoNet snapshot says player_finished=False (even with end status 0)
+    # while the RPC half records a clean finish (race_status=0) — the
+    # authoritative finish signal must win, so the row counts as finished.
+    r = client.post('/api/game/stage-detail', headers=headers, json={
+        'challenge_id': 900015, 'event_index': 0, 'stage_index': 5,
+        'challenge_type': 2, 'track_id': 636, 'track_model_id': 636,
+        'location_id': 4, 'vehicle_class_id': 97, 'vehicle_id': 565,
+        'event_id': 'evt-smoke', 'player_finished': False,
+        'player_end_status': 0, 'race_status': 0,
+        'stage_time_ms': 191066, 'distance_driven': 6847,
+        'splits': [49.213, 51.877, 44.599, 45.377],
+        'flat_stage_index': 16,
+    })
+    check('stage-detail buggy-snapshot finish ok',
+          (r.get_json() or {}).get('ok') is True, str(r.get_json()))
+    with app.app_context():
+        from app.models import StageRun
+        _bf = (db.session.query(StageRun)
+               .filter_by(username='smokedriver', challenge_id=900015).first())
+    check("stage-detail: race_status=0 wins over the snapshot's player_finished=0",
+          _bf is not None and _bf.player_finished is True
+          and _bf.time_ms == 191066 and _bf.flat_stage_index == 16,
+          f'row={_bf}')
+    # Wipe the probe row so later global StageRun count pins stay intact.
+    with app.app_context():
+        from app.models import StageRun as _SRBF
+        db.session.query(_SRBF).filter_by(challenge_id=900015).delete()
+        db.session.commit()
+
     # Wrecked-stage half (v0.1.93): the dispatcher feeds the wrecked stage's
     # own key with PARTIAL splits — fewer segments than a clean finish, only
     # the split points the car actually reached — plus its flat ordinal, so

@@ -1763,6 +1763,17 @@ def api_game_stage_detail():
         'penalties_ms': _int('penalties_ms'),
     }
 
+    # The EgoNet snapshot's player_finished can be 0 for a stage the player
+    # actually completed (observed 2026-12-29: seven live club rows, repaired
+    # via tools/scan_player_finished_club_runs.sh) — the RPC half's
+    # race_status is the authoritative finish signal (0 = clean finish), so
+    # whenever it is present and says finished it wins over the snapshot. A
+    # finished stage must never count as unfinished in the completed-stage
+    # aggregates. DNF shapes (race_status 4/5/6) and snapshot-only records
+    # (no RPC half, e.g. TTs) are untouched.
+    if race_status == 0 and time_ms > 0:
+        fields['player_finished'] = True
+
     # DNF close-out snapshots can drop the event id and/or the track (the game
     # no longer knows the wrecked stage's model) — resolve both from the
     # championship layout so the row lands complete instead of trackless: the
