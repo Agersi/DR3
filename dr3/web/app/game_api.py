@@ -833,6 +833,98 @@ _BEST_TOL_MS = 1000
 _SAME_RUN_WINDOW_S = 120
 
 
+def _best_entry_apply(entry, *, tm, vclass=None, category=None,
+                      livery_id=None, nationality_id=None,
+                      using_wheel=None, using_assists=None,
+                      ghost_b64=None, splits_json=None, penalties_ms=None,
+                      run_id=None, splits_authoritative=False):
+    """Apply this channel's payload to an existing best row. A strictly faster
+    time replaces the stored payload (the ghost belongs to the best run); the
+    same run arriving over its second channel (equal ms, or within
+    _BEST_TOL_MS above the stored ms when the row was filed moments ago — the
+    channels read the same game clock as round vs truncate) absorbs only the
+    pieces the stored row lacks; a genuinely slower attempt never touches the
+    record. Nationality is only ever written from a non-zero value — a channel
+    that carried none must not wipe a flag the other stored. run_id is
+    replaced when it differs so the pointer matches the stored payload."""
+    if tm < (entry.stage_time_ms or 0):
+        entry.stage_time_ms = tm
+        if vclass:
+            entry.vclass = str(vclass)[:8]
+        if category:
+            entry.category = int(category)
+        if livery_id is not None:
+            entry.livery_id = livery_id
+        if nationality_id:
+            entry.nationality_id = int(nationality_id)
+        if using_wheel is not None:
+            entry.using_wheel = using_wheel
+        if using_assists is not None:
+            entry.using_assists = using_assists
+        # The ghost + splits describe the best run itself — take what THIS run
+        # carried (NULL when it had none; the equal-ms follow-up from the other
+        # channel can still fill them in).
+        entry.ghost_data_b64 = ghost_b64 or None
+        entry.splits_json = splits_json
+        if penalties_ms is not None:
+            entry.penalties_ms = int(penalties_ms)
+        # The stored payload is now THIS run's — point the run pointer at it
+        # when we know it (the equal-ms follow-up settles it otherwise).
+        if run_id is not None:
+            entry.run_id = run_id
+        entry.submitted_at = utcnow()
+    else:
+        # Not strictly faster — the same run over its second channel, or a
+        # slower attempt? Exact ms equality says same run; a hair above (up to
+        # _BEST_TOL_MS) does too WHEN the stored row was filed moments ago:
+        # the channels read the same game clock as round vs truncate, so the
+        # snapshot's ms can sit a millisecond over the PostTime's, and one run's
+        # two channels file seconds apart (a TT's snapshot-only half waits out
+        # the client's 45 s flush). A genuinely different, slightly slower
+        # attempt at the same stage can't file within _SAME_RUN_WINDOW_S of the
+        # record being set — re-entry plus another full run takes minutes — so
+        # without that wall-clock proximity a slower time never touches the
+        # record. (Production 2026-11-26: a TT's PostTime filed comp=1 at
+        # 157707, its snapshot follow-up carried 157708 — neither branch fired
+        # and run_id stayed NULL.)
+        stored_ms = entry.stage_time_ms or 0
+        same_run = tm == stored_ms or (
+            0 < tm - stored_ms <= _BEST_TOL_MS
+            and entry.submitted_at is not None
+            and (utcnow() - entry.submitted_at).total_seconds()
+            <= _SAME_RUN_WINDOW_S)
+        if same_run:
+            # Same run, second channel: absorb only what the stored row lacks.
+            # When splits_authoritative is set (decoded ghost), force-overwrite
+            # the splits and penalties — the decoded values are the ground truth.
+            changed = False
+            if ghost_b64 and not entry.ghost_data_b64:
+                entry.ghost_data_b64 = ghost_b64
+                changed = True
+            if splits_json is not None:
+                if splits_authoritative or entry.splits_json is None:
+                    entry.splits_json = splits_json
+                    changed = True
+            if penalties_ms is not None and (
+                    splits_authoritative or entry.penalties_ms is None):
+                entry.penalties_ms = int(penalties_ms)
+                changed = True
+            if category and not entry.category:
+                entry.category = int(category)
+                changed = True
+            if nationality_id and not entry.nationality_id:
+                entry.nationality_id = int(nationality_id)
+                changed = True
+            # The follow-up (stage-detail after the PostTime placeholder, or a
+            # faster-run's snapshot after its PostTime) carries the run id —
+            # replace whatever was stored so the pointer matches the payload.
+            if run_id is not None and entry.run_id != run_id:
+                entry.run_id = run_id
+                changed = True
+            if changed:
+                entry.submitted_at = utcnow()
+
+
 def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                  category=None, vclass=None, livery_id=None,
                  nationality_id=None,
@@ -949,95 +1041,54 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                 entry = None
 
     if entry is None:
-        db.session.add(TimeTrialEntry(
-            vclass=str(vclass or '0')[:8], track=str(track)[:8],
-            conditions=str(conditions)[:8], category=int(category or 0),
-            username=username, stage_time_ms=tm, vehicle_id=vehicle_id,
-            livery_id=livery_id, nationality_id=int(nationality_id or 0),
-            tyre_compound=compound, physics=physics,
-            using_wheel=using_wheel, using_assists=using_assists,
-            ghost_data_b64=ghost_b64 or None, splits_json=splits_json,
-            penalties_ms=int(penalties_ms) if penalties_ms is not None else None,
-            run_id=run_id))
+        def _make() -> TimeTrialEntry:
+            return TimeTrialEntry(
+                vclass=str(vclass or '0')[:8], track=str(track)[:8],
+                conditions=str(conditions)[:8], category=int(category or 0),
+                username=username, stage_time_ms=tm, vehicle_id=vehicle_id,
+                livery_id=livery_id, nationality_id=int(nationality_id or 0),
+                tyre_compound=compound, physics=physics,
+                using_wheel=using_wheel, using_assists=using_assists,
+                ghost_data_b64=ghost_b64 or None, splits_json=splits_json,
+                penalties_ms=int(penalties_ms) if penalties_ms is not None
+                else None, run_id=run_id)
+
+        db.session.add(_make())
+        try:
+            db.session.flush()
+        except IntegrityError:
+            # A sibling channel on another worker committed this run's key row
+            # after our read pinned its snapshot (that read predates the
+            # handler's GET_LOCK wait, so the lock cannot help it): the unique
+            # key rejected our insert. Roll back to a fresh snapshot, re-read
+            # the winner row and absorb this channel's pieces into it — the
+            # two channels still merge instead of the POST 500ing (which
+            # surfaces in-game as a PostTime error).
+            db.session.rollback()
+            winner = db.session.query(TimeTrialEntry).filter_by(
+                vehicle_id=vehicle_id, track=str(track)[:8],
+                conditions=str(conditions)[:8], username=username,
+                tyre_compound=compound, physics=physics).first()
+            if winner is None:
+                # The winner vanished in the meantime (boot backfill) — re-file.
+                db.session.add(_make())
+            else:
+                _best_entry_apply(
+                    winner, tm=tm, vclass=vclass, category=category,
+                    livery_id=livery_id, nationality_id=nationality_id,
+                    using_wheel=using_wheel, using_assists=using_assists,
+                    ghost_b64=ghost_b64, splits_json=splits_json,
+                    penalties_ms=penalties_ms, run_id=run_id,
+                    splits_authoritative=splits_authoritative)
+            db.session.flush()
         return
 
-    if tm < (entry.stage_time_ms or 0):
-        entry.stage_time_ms = tm
-        if vclass:
-            entry.vclass = str(vclass)[:8]
-        if category:
-            entry.category = int(category)
-        if livery_id is not None:
-            entry.livery_id = livery_id
-        if nationality_id:
-            entry.nationality_id = int(nationality_id)
-        if using_wheel is not None:
-            entry.using_wheel = using_wheel
-        if using_assists is not None:
-            entry.using_assists = using_assists
-        # The ghost + splits describe the best run itself — take what THIS run
-        # carried (NULL when it had none; the equal-ms follow-up from the other
-        # channel can still fill them in).
-        entry.ghost_data_b64 = ghost_b64 or None
-        entry.splits_json = splits_json
-        if penalties_ms is not None:
-            entry.penalties_ms = int(penalties_ms)
-        # The stored payload is now THIS run's — point the run pointer at it
-        # when we know it (the equal-ms follow-up settles it otherwise).
-        if run_id is not None:
-            entry.run_id = run_id
-        entry.submitted_at = utcnow()
-    else:
-        # Not strictly faster — the same run over its second channel, or a
-        # slower attempt? Exact ms equality says same run; a hair above (up to
-        # _BEST_TOL_MS) does too WHEN the stored row was filed moments ago:
-        # the channels read the same game clock as round vs truncate, so the
-        # snapshot's ms can sit a millisecond over the PostTime's, and one run's
-        # two channels file seconds apart (a TT's snapshot-only half waits out
-        # the client's 45 s flush). A genuinely different, slightly slower
-        # attempt at the same stage can't file within _SAME_RUN_WINDOW_S of the
-        # record being set — re-entry plus another full run takes minutes — so
-        # without that wall-clock proximity a slower time never touches the
-        # record. (Production 2026-11-26: a TT's PostTime filed comp=1 at
-        # 157707, its snapshot follow-up carried 157708 — neither branch fired
-        # and run_id stayed NULL.)
-        stored_ms = entry.stage_time_ms or 0
-        same_run = tm == stored_ms or (
-            0 < tm - stored_ms <= _BEST_TOL_MS
-            and entry.submitted_at is not None
-            and (utcnow() - entry.submitted_at).total_seconds()
-            <= _SAME_RUN_WINDOW_S)
-        if same_run:
-            # Same run, second channel: absorb only what the stored row lacks.
-            # When splits_authoritative is set (decoded ghost), force-overwrite
-            # the splits and penalties — the decoded values are the ground truth.
-            changed = False
-            if ghost_b64 and not entry.ghost_data_b64:
-                entry.ghost_data_b64 = ghost_b64
-                changed = True
-            if splits_json is not None:
-                if splits_authoritative or entry.splits_json is None:
-                    entry.splits_json = splits_json
-                    changed = True
-            if penalties_ms is not None and (
-                    splits_authoritative or entry.penalties_ms is None):
-                entry.penalties_ms = int(penalties_ms)
-                changed = True
-            if category and not entry.category:
-                entry.category = int(category)
-                changed = True
-            if nationality_id and not entry.nationality_id:
-                entry.nationality_id = int(nationality_id)
-                changed = True
-            # The follow-up (stage-detail after the PostTime placeholder, or a
-            # faster-run's snapshot after its PostTime) carries the run id —
-            # replace whatever was stored so the pointer matches the payload.
-            if run_id is not None and entry.run_id != run_id:
-                entry.run_id = run_id
-                changed = True
-            if changed:
-                entry.submitted_at = utcnow()
-
+    _best_entry_apply(
+        entry, tm=tm, vclass=vclass, category=category, livery_id=livery_id,
+        nationality_id=nationality_id, using_wheel=using_wheel,
+        using_assists=using_assists, ghost_b64=ghost_b64,
+        splits_json=splits_json, penalties_ms=penalties_ms,
+        run_id=run_id, splits_authoritative=splits_authoritative)
     if vessel is not None and vessel is not entry:
         db.session.delete(vessel)
 
@@ -1734,6 +1785,15 @@ def api_game_stage_detail():
     with _run_record_lock(user.id, fields['challenge_id'],
                           fields['event_index'],
                           fields['track_model_id'], fields['vehicle_id']):
+        # The pre-lock reads (auth, source-type resolution, ghost cache, the
+        # DNF results lookup) pinned this connection's REPEATABLE READ
+        # snapshot BEFORE the lock was granted. A sibling half committed by
+        # the other worker while we waited stayed invisible to the collapse
+        # query below, so both halves inserted their own row (observed live:
+        # DonDiEGO66, Dec 30 — four split pairs in one evening). Drop the
+        # stale snapshot: the collapse reads start a fresh transaction and
+        # see everything committed by the time the lock was granted.
+        db.session.rollback()
         existing = None
         burst_rows = []
         if fields['challenge_id'] is not None:
@@ -1750,6 +1810,12 @@ def api_game_stage_detail():
                 # and time so back-to-back repeats don't collapse into one row.
                 q = q.filter(StageRun.track_model_id == fields['track_model_id'],
                              StageRun.vehicle_id == fields['vehicle_id'])
+            # Locking read: always sees the latest committed rows regardless of
+            # the transaction's snapshot, and locks the candidate so the merge
+            # below can't race a third arrival (belt to the lock + fresh
+            # snapshot above — it also covers the degraded path where
+            # GET_LOCK timed out).
+            q = q.with_for_update()
             for cand in q.order_by(StageRun.received_at.desc()).all():
                 # Non-TT slots always collapse; TT rows must also be within
                 # tolerance on time (a back-to-back repeat is NOT a retransmit).
@@ -1809,13 +1875,17 @@ def api_game_stage_detail():
             run_row = StageRun(username=user.username, **fields)
             db.session.add(run_row)
 
+        # Commit the run row BEFORE the best upsert: _upsert_best's
+        # cross-worker collision retry rolls back its transaction and must not
+        # take the just-filed run row down with it.
+        db.session.commit()
+
         # Personal best: a clean finish updates the driver's best for car + track
         # + conditions. The PostTime that preceded this StageComplete usually got
         # there first (with the ghost) at the SAME ms — then this call only absorbs
         # the splits; when the PostTime POST failed, it lands the best outright.
         if (not is_dnf and time_ms > 0 and fields['vehicle_id']
                 and fields['track_model_id']):
-            db.session.flush()
             _upsert_best(
                 user.username, fields['vehicle_id'], fields['track_model_id'],
                 fields['conditions_id'] or '0', time_ms,
@@ -1938,6 +2008,10 @@ def api_game_time_trial_submit():
                     json.dumps(ghost_splits), penalties_ms)
             except Exception:
                 pass  # cache is best-effort; never block the submit
+    # Persist the cache entry now so _upsert_best's collision retry (which
+    # rolls back its transaction) can't take it down with the best row — the
+    # sibling stage-detail half in another worker reads it.
+    db.session.commit()
 
     _upsert_best(
         user.username, vehicle_id, track, conditions, time_ms,

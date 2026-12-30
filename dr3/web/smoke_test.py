@@ -1701,6 +1701,62 @@ def main() -> int:
           _k2_ms == 600000 and _k2_run == _sr_tt_id and _k2_gh == 'cG9zdA==',
           f'ms={_k2_ms} run={_k2_run} gh={_k2_gh}')
 
+    # Cross-worker key collision (production 2026-12-30, DonDiEGO66): a sibling
+    # channel on another worker commits this run's key row while we wait on the
+    # handler's GET_LOCK, after our pre-lock SELECT pinned its stale snapshot —
+    # the lookup misses and the insert violates uq_best_times_key. The retry
+    # must roll back, re-read the winner on a fresh snapshot and merge into it;
+    # a raw IntegrityError would 500 the POST (in-game: PostTime error).
+    with app.app_context():
+        db.session.add(_SR2(username='smokedriver', vehicle_id=17,
+                            track_model_id=26, conditions_id=9, time_ms=550000))
+        db.session.commit()
+        _sr_col_id = (db.session.query(_SR2).filter_by(
+            username='smokedriver', vehicle_id=17).first().id)
+        # The sibling worker's PostTime: committed and present in the DB.
+        db.session.add(_Best(vclass='97', track='26', conditions='9',
+                             category=1, username='smokedriver',
+                             stage_time_ms=550000, vehicle_id=17,
+                             livery_id=1, tyre_compound=3, physics='orig',
+                             ghost_data_b64='c2libGluZw=='))
+        db.session.commit()
+        _real_query = db.session.query
+        _blind = {'n': 1}
+
+        def _stale_query(*a, **kw):
+            # First TimeTrialEntry lookup = the pre-lock SELECT: blind to the
+            # committed sibling row (its snapshot predates that commit).
+            if _blind['n'] and len(a) == 1 and a[0] is _Best:
+                _blind['n'] = 0
+                return _real_query(_Best).filter(_Best.id < 0)
+            return _real_query(*a, **kw)
+
+        db.session.query = _stale_query
+        try:
+            _upsert_best('smokedriver', 17, '26', '9', 550000,
+                         category=1, vclass=97, splits=[70.0, 71.0],
+                         tyre_compound=3, physics='orig', run_id=_sr_col_id)
+        finally:
+            db.session.query = _real_query
+        crows = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=17, track='26',
+            conditions='9').all()
+        _c = crows[0] if crows else None
+        _c_ms = _c.stage_time_ms if _c else None
+        _c_run = _c.run_id if _c else None
+        _c_splits = json.loads(_c.splits_json) if _c and _c.splits_json else None
+        _c_gh = _c.ghost_data_b64 if _c else None
+        # Clean the fixture rows so later sections' global counts stay exact.
+        for _r in crows:
+            db.session.delete(_r)
+        db.session.query(_SR2).filter_by(
+            username='smokedriver', vehicle_id=17).delete()
+        db.session.commit()
+    check('bests: cross-worker key collision merges into sibling row (unit)',
+          len(crows) == 1 and _c_ms == 550000 and _c_run == _sr_col_id
+          and _c_splits == [70.0, 71.0] and _c_gh == 'c2libGluZw==',
+          f'rows={len(crows)} ms={_c_ms} run={_c_run}')
+
     # The boot backfill must merge an orphaned placeholder into its existing
     # per-compound sibling (the production 2026-11-21 crash loop) instead of
     # violating the unique key: keep the strictly faster time, one row remains.
