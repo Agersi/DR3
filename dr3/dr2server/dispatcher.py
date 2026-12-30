@@ -1488,6 +1488,10 @@ class RpcDispatcher:
                 surface_degrad=surface_degrad,
                 leaderboard_id=self._stage_lb(chal_id, ei, si),
                 stage_conditions=stage_conditions,
+                # LO tyre pool: the service before this stage adds a set to
+                # the event's shared pool.  Stored per stage by the builder;
+                # legacy legs without the key keep the old behaviour (True).
+                new_tyres=bool(ws.get("new_tyres", True)),
             )
             if is_rx:
                 # A rallycross stage is a lapped race; the stored service-area
@@ -1612,6 +1616,29 @@ class RpcDispatcher:
         physics = settings.get("physics")
         if isinstance(physics, list) and physics:
             chal["physics"] = [str(p) for p in physics]
+        # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): same contract
+        # as physics — lowercase keys the DLL reads and removes before the
+        # game parses the challenge.  Absent key = game default / allowed.
+        def _compound(v) -> int:
+            try:
+                cid = int(v)
+            except (TypeError, ValueError):
+                return 0
+            return cid if 1 <= cid <= 13 else 0
+
+        compounds = settings.get("tyre_compounds")
+        if isinstance(compounds, list):
+            allowed = [cid for c in compounds if (cid := _compound(c))]
+            if allowed:
+                chal["tyre_compounds"] = allowed
+        tyre_default = settings.get("tyre_default")
+        if isinstance(tyre_default, dict):
+            fitted = {k: _compound(v) for k, v in tyre_default.items() if k in ("dry", "wet")}
+            fitted = {k: cid for k, cid in fitted.items() if cid}
+            if fitted:
+                chal["tyre_default"] = fitted
+        if settings.get("tuning") is False:
+            chal["tuning"] = False
         return chal
 
     # VehicleDamage field order MUST match upstream exactly — the game

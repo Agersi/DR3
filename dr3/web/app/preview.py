@@ -2000,7 +2000,7 @@ def champ_preview(club_id, draft_id):
     from .pages.clubs import _offset_label, countdown_text
     from .scoring import SCORING_SYSTEMS, SCORING_WRC, duration_label
     from .tables import (CHAMP_MODE_MULTI, CHAMP_MODE_SEASON, RX_LOCATIONS,
-                         championship_duration, leg_duration)
+                         TYRE_COMPOUNDS, championship_duration, leg_duration)
 
     club = g.preview_club
     draft = _preview_require_draft(club_id, draft_id)
@@ -2047,7 +2047,7 @@ def champ_preview(club_id, draft_id):
     return render_template(
         'dr2_championship_preview.html', club=club, draft=draft, mode=mode,
         scoring=scoring, power_stage=bool(dsettings.get('power_stage', False)),
-        physics_text=physics_text,
+        physics_text=physics_text, tyre_compounds=TYRE_COMPOUNDS,
         summary_rows=rows, has_rx=has_rx, end_display=end_display,
         total_label=duration_label({
             'days': total.days,
@@ -2076,8 +2076,9 @@ def champ_submit(club_id, draft_id):
     from .pages.clubs import _parse_start, countdown_text
     from .scoring import SCORING_SYSTEMS, SCORING_WRC
     from .tables import (CHAMP_MODE_MULTI, CHAMP_MODES, LOCATION_SURFACE,
-                         MAX_CHAMP_DURATION, RX_LOCATIONS, bucket_for_duration,
-                         championship_duration, enrich_stage, validate_championship)
+                         MAX_CHAMP_DURATION, RX_LOCATIONS, TYRE_COMPOUND_IDS,
+                         bucket_for_duration, championship_duration,
+                         enrich_stage, to_int_or_none, validate_championship)
 
     club = g.preview_club
     draft = _preview_require_draft(club_id, draft_id)
@@ -2104,6 +2105,20 @@ def champ_submit(club_id, draft_id):
         'scoring': scoring,
         'power_stage': bool(dsettings.get('power_stage', False)),
         'physics': [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES],
+        # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): empty list /
+        # empty dict = no restriction (game defaults); tuning False = locked.
+        'tyre_compounds': sorted({
+            c for c in (to_int_or_none(v) for v in
+                        request.form.getlist('adv_tyre_compounds'))
+            if c in TYRE_COMPOUND_IDS
+        }),
+        'tyre_default': {
+            k: c for k, c in (
+                ('dry', to_int_or_none(request.form.get('adv_tyre_default_dry'))),
+                ('wet', to_int_or_none(request.form.get('adv_tyre_default_wet'))),
+            ) if c in TYRE_COMPOUND_IDS
+        },
+        'tuning': request.form.get('adv_lock_tuning') != '1',
     }
     draft['start_at'] = start_at
     draft['settings'] = settings

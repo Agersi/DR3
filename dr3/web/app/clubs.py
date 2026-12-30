@@ -382,6 +382,9 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
                     'conditions_id': st.get('conditions_id'),
                     'surface_deg': st.get('surface_deg', 'Medium'),
                     'service_area': st.get('service_area', 'Medium'),
+                    # Legacy legs stored before the key existed default to
+                    # True (new tyres at every service).
+                    'new_tyres': bool(st.get('new_tyres', True)),
                 }
                 for st in leg.get('stages', [])
             ],
@@ -399,6 +402,13 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
             'allow_assists': bool(s.get('allow_assists', False)),
             'scoring': scoring,
             'power_stage': bool(s.get('power_stage', False)),
+            # Carried through raw — champ_submit re-validates both.
+            'physics': list(s.get('physics') or []),
+            'tyre_compounds': [int(c) for c in (s.get('tyre_compounds') or [])
+                               if str(c).isdigit()],
+            'tyre_default': {k: v for k, v in (s.get('tyre_default') or {}).items()
+                             if k in ('dry', 'wet') and v is not None},
+            'tuning': bool(s.get('tuning', True)),
         },
         'events': events,
     }

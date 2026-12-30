@@ -4389,6 +4389,8 @@ def main() -> int:
         edit_form['events[0][stages][0][conditions]'] = str(stage_conditions_for_location(qloc)[0])
         edit_form['events[0][stages][0][surface_deg]'] = 'Medium'
         edit_form['events[0][stages][0][service_area]'] = 'Medium'
+    # Checked = new tyres at the service (the default); absent would store False.
+    edit_form['events[0][stages][0][new_tyres]'] = '1'
 
     r = client.post(f'/club/{club_id}/championship/{draft_id}', data=edit_form, follow_redirects=False)
     check('championship preview redirect', r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
@@ -4400,6 +4402,14 @@ def main() -> int:
           and b'name="adv_force_cockpit" value="1" checked' in r.data
           and b'name="adv_unexpected_moments" value="1" checked' not in r.data
           and b'name="adv_allow_assists" value="1" checked' not in r.data, f'status={r.status_code}')
+    check('preview tyre rules defaults: 13 compounds, game defaults, tuning unlocked',
+          r.data.count(b'name="adv_tyre_compounds"') == 13
+          and b'1_soft_gravel.png' in r.data
+          and b'name="adv_tyre_default_dry"' in r.data
+          and b'name="adv_tyre_default_wet"' in r.data
+          and r.data.count(b'>Game default<') == 2
+          and b'name="adv_lock_tuning" value="1" checked' not in r.data,
+          f'status={r.status_code}')
 
     future_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 3600))
     r = client.post(f'/club/{club_id}/championship/{draft_id}/submit', data={
@@ -4407,6 +4417,12 @@ def main() -> int:
         'adv_hardcore_damage': '1',
         'adv_unexpected_moments': '1',
         'adv_allow_assists': '1',
+        # LO tyre rules: allow only compounds 2+3, fit hard-dry/wet-gravel as
+        # the stage-start defaults, and hide the Tuning row.
+        'adv_tyre_compounds': ['2', '3'],
+        'adv_tyre_default_dry': '3',
+        'adv_tyre_default_wet': '2',
+        'adv_lock_tuning': '1',
     }, follow_redirects=False)
     check('championship submit redirects to club detail',
           r.status_code == 302 and r.headers.get('Location', '').rstrip('/') == f'/club/{club_id}',
@@ -4422,6 +4438,15 @@ def main() -> int:
         _all_physics = json.loads(champ.settings_json or '{}').get('physics') if champ else None
         check('all physics models checked stores empty (all allowed) list',
               _all_physics == [], f"physics={_all_physics!r}")
+        _ts = json.loads(champ.settings_json or '{}') if champ else {}
+        check('tyre rules stored: compounds [2, 3], dry 3 / wet 2, tuning locked',
+              _ts.get('tyre_compounds') == [2, 3]
+              and _ts.get('tyre_default') == {'dry': 3, 'wet': 2}
+              and _ts.get('tuning') is False, str(_ts))
+        _clegs = json.loads(champ.legs_json or '[]') if champ else []
+        check('per-stage new_tyres stored (checked box = True)',
+              bool(_clegs) and _clegs[0].get('stages', [{}])[0].get('new_tyres') is True,
+              str(_clegs[:1]))
     r = client.get(f'/club/{club_id}')
     check('selector window cells render as local-time <time> markup',
           r.status_code == 200 and b'time class="js-local"' in r.data, '')
@@ -4484,6 +4509,15 @@ def main() -> int:
             zero = {'days': 0, 'hours': 0, 'mins': 0}
             check('season mode persisted in settings', settings.get('mode') == 'season',
                   f"settings={settings}")
+            check('tyre rules untouched store the no-restriction defaults',
+                  settings.get('tyre_compounds') == []
+                  and settings.get('tyre_default') == {}
+                  and settings.get('tuning') is True, f"settings={settings}")
+            check('per-stage new_tyres: unchecked checkbox stores False',
+                  bool(legs)
+                  and all(st.get('new_tyres') is False
+                          for leg in legs for st in leg.get('stages', [{}])),
+                  f"legs={legs}")
             check('both season legs keep their own durations',
                   len(legs) == 2 and legs[0].get('duration') != zero
                   and legs[1].get('duration') != zero, f"legs={legs}")
@@ -5918,15 +5952,20 @@ def main() -> int:
             id='evt-footer-lab', name='Footer Lab', club_id=fl.id,
             start_time=now - _td(hours=1), end_time=now + _td(days=3),
             location='Monte Carlo', car_class='Group A',
-            settings_json=json.dumps({'mode': 'multi'}),
+            # LO tyre rules fixture: allowed compounds, fitted defaults and a
+            # locked setup on the challenge; per-stage new_tyres (stage 2's
+            # service does not add a set to the pool).
+            settings_json=json.dumps({'mode': 'multi', 'tyre_compounds': [2, 3],
+                                      'tyre_default': {'dry': 3, 'wet': 2},
+                                      'tuning': False}),
             stages_json=json.dumps([{'id': 'fl1', 'name': 'FL Stage 1'},
                                     {'id': 'fl2', 'name': 'FL Stage 2'}]),
             legs_json=json.dumps([{
                 'location': 'Monte Carlo', 'car_class': 'Group A',
                 'surface': 'Gravel',
                 'duration': {'days': 3, 'hours': 0, 'mins': 0},
-                'stages': [{'id': 'fl1', 'name': 'FL Stage 1'},
-                           {'id': 'fl2', 'name': 'FL Stage 2'}]}]),
+                'stages': [{'id': 'fl1', 'name': 'FL Stage 1', 'new_tyres': True},
+                           {'id': 'fl2', 'name': 'FL Stage 2', 'new_tyres': False}]}]),
             active=True))
         # Distinct members each complete a different stage (flat 0 / flat 1):
         # both count for the single leg and for the championship total.
@@ -5983,6 +6022,18 @@ def main() -> int:
               len(_chals) == 1 and _chals[0].get('NumEntrants') == 2
               and int(getattr(_chals[0].get('ClubId'), 'value', -1))
               == int(getattr(_fl_out.get('Id'), 'value', -2)), str(_chals))
+        _ch = _chals[0] if _chals else {}
+        _ch_stages = ((_ch.get('Events') or [{}])[0].get('Stages') or [])
+        check('lo GetClubs: challenge carries the LO tyre rules',
+              _ch.get('tyre_compounds') == [2, 3]
+              and _ch.get('tyre_default') == {'dry': 3, 'wet': 2}
+              and _ch.get('tuning') is False,
+              f"compounds={_ch.get('tyre_compounds')!r} default={_ch.get('tyre_default')!r} tuning={_ch.get('tuning')!r}")
+        check('lo GetClubs: per-stage new_tyres served (True then False)',
+              len(_ch_stages) == 2
+              and _ch_stages[0].get('new_tyres') is True
+              and _ch_stages[1].get('new_tyres') is False,
+              str([s.get('new_tyres') for s in _ch_stages]))
     finally:
         _UpstreamClientFL.get_clubs = _real_get_clubs
 

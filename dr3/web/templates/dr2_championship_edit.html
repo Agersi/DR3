@@ -68,7 +68,9 @@
 
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Stage</th><th>Time of day / conditions</th><th>Surface deg.</th><th>Service area</th><th></th></tr></thead>
+          <thead><tr><th>#</th><th>Stage</th><th>Time of day / conditions</th><th>Surface deg.</th><th>Service area</th><th>
+            <input type="checkbox" title="New tyres at this stage's service — uncheck to give the players one fewer tyre change in the shared pool">
+            <span>New tyres</span></th><th></th></tr></thead>
           <tbody>
           {% for stage in event.stages %}
           {%- set sj = loop.index0 -%}
@@ -103,6 +105,9 @@
               <select name="events[{{ ei }}][stages][{{ sj }}][service_area]">
                 {% for opt in service_area_options %}<option value="{{ opt }}" {% if stage.service_area == opt %}selected{% endif %}>{{ opt }}</option>{% endfor %}
               </select>
+            </td>
+            <td class="num">
+              <input type="checkbox" name="events[{{ ei }}][stages][{{ sj }}][new_tyres]" value="1" {% if stage.new_tyres|default(true) %}checked{% endif %} title="New tyres at this stage's service — uncheck to give the players one fewer tyre change in the shared pool">
             </td>
             <td>
               <button type="submit" name="action" value="delete_stage:{{ ei }}:{{ sj }}" class="danger small">Remove</button>

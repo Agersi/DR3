@@ -923,6 +923,16 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 /* advanced-settings checkboxes keep their account-page look inside the panel */
 .dr3-champ__event .dr3-check { margin-top: 0; font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-80); text-transform: none; letter-spacing: normal; }
 
+/* tyre compound picker (advanced settings, LO tyre rules) */
+.dr3-tyre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(240 * var(--px)), 1fr)); gap: calc(10 * var(--px)); margin-top: calc(10 * var(--px)); }
+.dr3-tyre { display: flex; align-items: center; gap: calc(10 * var(--px)); padding: calc(8 * var(--px)) calc(10 * var(--px)); background: var(--k-40); border: max(1px, calc(2 * var(--px))) solid var(--w-10); font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-80); text-transform: none; letter-spacing: normal; cursor: pointer; }
+.dr3-tyre input[type="checkbox"] { width: calc(24 * var(--px)); height: calc(24 * var(--px)); flex: none; accent-color: var(--dr2-red); }
+.dr3-tyre img { width: calc(48 * var(--px)); flex: none; }
+.dr3-tyre:has(input:checked) { border-color: var(--dr2-red); color: var(--w-100); }
+.dr3-tyre-defaults { display: flex; flex-wrap: wrap; gap: calc(12 * var(--px)); margin-top: calc(14 * var(--px)); }
+.dr3-tyre-defaults label { display: flex; flex-direction: column; gap: calc(6 * var(--px)); font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--w-80); text-transform: none; letter-spacing: normal; }
+.dr3-tyre-defaults select { min-width: calc(240 * var(--px)); }
+
 /* ==========================================================================
     Upload + downloads pages (versioned LO release tables) — site classes;
     kit .dr2-btn / .dr2-table untouched except the compact in-row button.

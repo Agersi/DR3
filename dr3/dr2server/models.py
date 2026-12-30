@@ -35,6 +35,10 @@ class Stage:
     leaderboard_id: int = 0
     delta_time: float = 0.0
     svc_settings_id: int = 2
+    # LO-only (dr3_club_tyre_setup_rules_2026-12-28): whether the service
+    # before this stage adds a set to the event's shared tyre-change pool.
+    # The DLL strips it before the game reads the reply; missing = True.
+    new_tyres: bool = True
 
     def to_egonet(self) -> Dict[str, Any]:
         return {
@@ -55,6 +59,9 @@ class Stage:
             "LeaderboardId": self.leaderboard_id,
             "DeltaTime": self.delta_time,
             "SvcSettingsId": UInt32(self.svc_settings_id),
+            # LO-only key, lowercase like `physics`; the DLL consumes and
+            # removes it before the game parses the stage dict.
+            "new_tyres": self.new_tyres,
         }
 
 

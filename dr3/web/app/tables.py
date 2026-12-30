@@ -309,6 +309,11 @@ DEFAULT_CHAMP_SETTINGS: dict = {
     'scoring': 'wrc',
     'power_stage': False,
     'physics': [],
+    # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): empty list = no
+    # restriction, empty dict = game defaults, tuning True = allowed.
+    'tyre_compounds': [],
+    'tyre_default': {},
+    'tuning': True,
 }
 
 # Championship modes.  'multi' (Multi-Location Rally): every rally is
@@ -319,6 +324,27 @@ DEFAULT_CHAMP_SETTINGS: dict = {
 CHAMP_MODE_MULTI = 'multi'
 CHAMP_MODE_SEASON = 'season'
 CHAMP_MODES: tuple[str, str] = (CHAMP_MODE_MULTI, CHAMP_MODE_SEASON)
+
+# LO tyre compound ids (dr3_club_tyre_setup_rules_2026-12-28): the same ids
+# the game sends back as TyreCompound.  (id, display label, image file) — the
+# id is what the DLL enforces; label + image are builder UI data.  Compound
+# 12 ships no image in the game's set, so it renders with the unknown tyre.
+TYRE_COMPOUNDS: list[tuple[int, str, str]] = [
+    (1, 'Soft — gravel', '1_soft_gravel'),
+    (2, 'Medium — gravel', '2_medium_gravel'),
+    (3, 'Hard — gravel', '3_hard_gravel'),
+    (4, 'Wet — tarmac', '4_wet_tarmac'),
+    (5, 'Supersoft — tarmac', '5_supersoft_tarmac'),
+    (6, 'Soft — tarmac', '6_soft_tarmac'),
+    (7, 'Medium — tarmac', '7_medium_tarmac'),
+    (8, 'Hard — tarmac', '8_hard_tarmac'),
+    (9, 'Winter', '9_winter'),
+    (10, 'Snow', '10_snow'),
+    (11, 'Wet — rallycross', '11_wet_rx'),
+    (12, 'Compound 12', 'unknown'),
+    (13, 'Dry — rallycross', '13_dry_rx'),
+]
+TYRE_COMPOUND_IDS: frozenset[int] = frozenset(cid for cid, _l, _f in TYRE_COMPOUNDS)
 
 
 def _event_timedelta(d: dict) -> timedelta:
@@ -430,7 +456,8 @@ def service_area_for_pos(pos: int) -> str:
 
 def blank_stage(pos: int = 0) -> dict:
     return {'track_id': None, 'conditions_id': None,
-            'surface_deg': 'Medium', 'service_area': service_area_for_pos(pos)}
+            'surface_deg': 'Medium', 'service_area': service_area_for_pos(pos),
+            'new_tyres': True}
 
 
 def blank_event(num_stages: int = 1) -> dict:
@@ -487,6 +514,7 @@ def random_championship_events(num_events: int, num_stages: int) -> list[dict]:
                 'conditions_id': default_conditions_id_for_location(location),
                 'surface_deg': rng.choice(_RANDOM_SURFACE_DEG),
                 'service_area': service_area_for_pos(i),
+                'new_tyres': True,
             }
             for i, (tid, _name, _km) in enumerate(picked)
         ] or [blank_stage(i) for i in range(num_stages)]
@@ -552,6 +580,8 @@ def parse_championship_form(form) -> dict:
                 'conditions_id': cond_id,
                 'surface_deg': (s.get('surface_deg') or 'Medium').strip(),
                 'service_area': (s.get('service_area') or 'Medium').strip(),
+                # Unchecked checkbox = field absent from the form = False.
+                'new_tyres': s.get('new_tyres') == '1',
             })
         out_events.append({
             'location': location,
@@ -578,6 +608,9 @@ def enrich_stage(location: str, s: dict) -> dict:
         'conditions_id': cid, 'conditions': label,
         'surface_deg': s.get('surface_deg', 'Medium'),
         'service_area': s.get('service_area', 'Medium'),
+        # Legacy stages stored before the key existed default to True (new
+        # tyres at every service), which is the game's existing behaviour.
+        'new_tyres': bool(s.get('new_tyres', True)),
     }
 
 
