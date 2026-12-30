@@ -328,7 +328,8 @@ CHAMP_MODES: tuple[str, str] = (CHAMP_MODE_MULTI, CHAMP_MODE_SEASON)
 # LO tyre compound ids (dr3_club_tyre_setup_rules_2026-12-28): the same ids
 # the game sends back as TyreCompound.  (id, display label, image file) — the
 # id is what the DLL enforces; label + image are builder UI data.  Compound
-# 12 ships no image in the game's set, so it renders with the unknown tyre.
+# 12 (intermediate RX) had no image in the original set — user-supplied.
+
 TYRE_COMPOUNDS: list[tuple[int, str, str]] = [
     (1, 'Soft — gravel', '1_soft_gravel'),
     (2, 'Medium — gravel', '2_medium_gravel'),
@@ -341,7 +342,7 @@ TYRE_COMPOUNDS: list[tuple[int, str, str]] = [
     (9, 'Winter', '9_winter'),
     (10, 'Snow', '10_snow'),
     (11, 'Wet — rallycross', '11_wet_rx'),
-    (12, 'Compound 12', 'unknown'),
+    (12, 'Intermediate — rallycross', '12_intermediate_rx'),
     (13, 'Dry — rallycross', '13_dry_rx'),
 ]
 TYRE_COMPOUND_IDS: frozenset[int] = frozenset(cid for cid, _l, _f in TYRE_COMPOUNDS)
