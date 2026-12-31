@@ -3,10 +3,15 @@
 # with a live token, then decode the vdic response (club names + each
 # challenge's physics restriction array). Token is never printed.
 #
-# Optional arg: club id — pick a live token from a member of that club
-# (default: newest token in the DB).
+# Optional args:
+#   $1 club id — pick a live token from a member of that club (default: newest token in the DB)
+#   $2 User-Agent (default: Legacy Overhaul/0.96) — the version gate serves the
+#      tyre keys only to a parseable version >= DLL 0.7.44 / v0.95; pass an
+#      older version or "no-version" to see the stripped challenge.
 cd /opt/dr3/web
 CLUB="${1:-}"
+UA="${2:-Legacy Overhaul/0.96}"
+[ "$UA" = "no-version" ] && UA=""
 TOKEN=$(/opt/dr3/.venv/bin/python - "$CLUB" <<'EOF'
 import re, sys
 import pymysql
@@ -31,12 +36,15 @@ print(row[0])
 EOF
 ) || exit 1
 printf 'vdic\x00\x00\x00\x00' > /tmp/lo_req.bin
+UA_ARG=()
+[ -n "$UA" ] && UA_ARG=(-H "User-Agent: $UA")
 CODE=$(curl -s -D /tmp/lo_hdrs.txt -o /tmp/lo_resp.bin -w "%{http_code}" http://127.0.0.1:8001/lo/orig/clubs/0.7.36-cl1/RP17/1.18.0/STEAM/x \
   -H "Content-Type: application/egonet-stream" \
   -H "X-EgoNet-Function: Clubs.GetClubs" \
   -H "X-EgoNet-SessionID: $TOKEN" \
+  "${UA_ARG[@]}" \
   --data-binary @/tmp/lo_req.bin)
-echo "== POST /lo/orig/clubs/... -> HTTP $CODE (token redacted${CLUB:+, club=$CLUB}) =="
+echo "== POST /lo/orig/clubs/... -> HTTP $CODE (token redacted${CLUB:+, club=$CLUB}, UA=${UA:-<none>}) =="
 grep -i '^X-EgoNet-' /tmp/lo_hdrs.txt | sed 's/^/  header: /'
 cd /opt/dr3 && /opt/dr3/.venv/bin/python - <<'EOF'
 import sys
@@ -54,5 +62,12 @@ for c in chals:
     name = c.get('Name', '?')
     phys = c.get('physics')
     evts = c.get('Events', [])
-    print(f'  challenge {name!r} physics={phys!r} events={len(evts)}')
+    tyre_bits = [f' ty={c["tyre_compounds"]}' if 'tyre_compounds' in c else '',
+                 f' tydef={c["tyre_default"]}' if 'tyre_default' in c else '',
+                 f' tuning={c.get("tuning")}' if 'tuning' in c else '']
+    print(f'  challenge {name!r} physics={phys!r} events={len(evts)}' + ''.join(tyre_bits))
+    for i, e in enumerate(evts):
+        for j, s in enumerate(e.get('Stages', [])):
+            if 'new_tyres' in s:
+                print(f'    evt {i} stage {j} new_tyres={s.get("new_tyres")}')
 EOF
