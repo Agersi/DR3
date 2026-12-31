@@ -68,9 +68,7 @@
 
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Stage</th><th>Time of day / conditions</th><th>Surface deg.</th><th>Service area</th><th>
-            <input type="checkbox" title="New tyres at this stage's service — uncheck to give the players one fewer tyre change in the shared pool">
-            <span>New tyres</span></th><th></th></tr></thead>
+          <thead><tr><th>#</th><th>Stage</th><th>Time of day / conditions</th><th>Surface deg.</th><th>Service area</th><th>New tyres</th><th></th></tr></thead>
           <tbody>
           {% for stage in event.stages %}
           {%- set sj = loop.index0 -%}
@@ -102,12 +100,12 @@
               </select>
             </td>
             <td>
-              <select name="events[{{ ei }}][stages][{{ sj }}][service_area]">
+              <select name="events[{{ ei }}][stages][{{ sj }}][service_area]" class="champ-service" data-event="{{ ei }}" title="A new tyre set is only handed out if this stage services">
                 {% for opt in service_area_options %}<option value="{{ opt }}" {% if stage.service_area == opt %}selected{% endif %}>{{ opt }}</option>{% endfor %}
               </select>
             </td>
             <td class="num">
-              <input type="checkbox" name="events[{{ ei }}][stages][{{ sj }}][new_tyres]" value="1" {% if stage.new_tyres|default(true) %}checked{% endif %} title="New tyres at this stage's service — uncheck to give the players one fewer tyre change in the shared pool">
+              <input type="checkbox" name="events[{{ ei }}][stages][{{ sj }}][new_tyres]" class="champ-new-tyres" data-event="{{ ei }}" value="1" {% if stage.new_tyres|default(true) %}checked{% endif %} {% if stage.service_area == 'None' %}disabled{% endif %} title="New tyres at this stage's service — uncheck to give the players one fewer tyre change in the shared pool">
             </td>
             <td>
               <button type="submit" name="action" value="delete_stage:{{ ei }}:{{ sj }}" class="danger small">Remove</button>
@@ -127,6 +125,7 @@
     </section>
     {% endfor %}
 
+    <p class="dr3-note">Tyre rules (allowed compounds, default dry/wet) and the other advanced options are set in the next step — <em>Continue to preview</em>.</p>
     <div class="dr3-champ__actions">
       <button type="submit" name="action" value="save" class="ghost">Save draft</button>
       <button type="submit" name="action" value="preview">Continue to preview</button>
@@ -199,6 +198,22 @@ document.addEventListener('DOMContentLoaded', function () {
 
   document.querySelectorAll('.champ-stage-row').forEach(function (row) {
     updateStageHint(row.getAttribute('data-event'));
+  });
+
+  // New-tyres interlock: a stage only hands out a new tyre set if it
+  // services.  Picking a service ticks the box and enables it; picking
+  // "None" unticks it and disables it.  Run once at load so legacy rows
+  // stored before the interlock normalize on display.
+  function syncNewTyres(serviceSel) {
+    var cb = serviceSel.parentElement.querySelector('.champ-new-tyres');
+    if (!cb) return;
+    var hasService = serviceSel.value !== 'None';
+    cb.checked = hasService;
+    cb.disabled = !hasService;
+  }
+  document.querySelectorAll('.champ-service').forEach(function (sel) {
+    syncNewTyres(sel);
+    sel.addEventListener('change', function () { syncNewTyres(sel); });
   });
 });
 </script>

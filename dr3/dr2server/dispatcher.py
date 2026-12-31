@@ -257,6 +257,12 @@ class RpcDispatcher:
         # on the local-server path (the loopback flow carries no physics).
         # Forwarded to stage-begin/stage-complete so the web can file + flag it.
         self._current_physics: Optional[str] = None
+        # Installed LO version tuple from the User-Agent suffix (e.g. (0, 96)
+        # or (0, 7, 44)), set per request by the /lo/ channel; None = unknown
+        # (local-server path, or a client that reports no version).  Drives
+        # the version gate on the club tyre-rule keys — see
+        # _supports_tyre_rules().
+        self._current_lo_version: Optional[tuple] = None
         # The most recent GetLeaderboardId request — used by PostTime to
         # recover the 4-tuple (VehicleClassId is absent in PostTime params).
         self._last_tt_request: Optional[tuple] = None
@@ -1496,8 +1502,14 @@ class RpcDispatcher:
             if is_rx:
                 # A rallycross stage is a lapped race; the stored service-area
                 # and surface-degradation levels are rally concepts, so the
-                # values RaceNet always used for RX replace them.
+                # values RaceNet always used for RX replace them.  RX always
+                # services, so it always adds a tyre set to the pool.
                 _apply_rallycross_stage_format(stage, *rx_plan[si])
+                stage.new_tyres = True
+            elif not has_service_area:
+                # Builder interlock (enforced at parse time too): a stage
+                # without a service area can never hand out a new tyre set.
+                stage.new_tyres = False
             stages.append(stage)
         if not stages:
             stage = Stage(
@@ -1582,6 +1594,25 @@ class RpcDispatcher:
         return (challenge_id in self._challenge_subevent_map
                 or challenge_id in self._multi_event_challenges)
 
+    def _supports_tyre_rules(self) -> bool:
+        """True when the requesting LO client understands the club tyre rules.
+
+        The first build that strips the keys is DLL 0.7.44 (== public
+        release v0.95).  A client that reports no version (or an older one)
+        does NOT strip them — leaving them in the challenge dict would let
+        them reach the game's parser and crash it — so the keys are served
+        only to versions that consume them.  Two-part public form compares
+        against (0, 95); three-part build form against (0, 7, 44).
+        """
+        v = self._current_lo_version
+        if v is None:
+            return False
+        if len(v) == 2:
+            return v >= (0, 95)
+        if len(v) == 3:
+            return v >= (0, 7, 44)
+        return False
+
     def _challenge_egonet(self, wevt: Dict[str, Any], chal_id: int, club_int_id: int,
                           requirements: List[Dict[str, Any]], events_out: List[Event],
                           num_entrants: int, default_name: str,
@@ -1619,26 +1650,39 @@ class RpcDispatcher:
         # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): same contract
         # as physics — lowercase keys the DLL reads and removes before the
         # game parses the challenge.  Absent key = game default / allowed.
-        def _compound(v) -> int:
-            try:
-                cid = int(v)
-            except (TypeError, ValueError):
-                return 0
-            return cid if 1 <= cid <= 13 else 0
+        #
+        # Version gate: only clients that STRIP these keys (DLL 0.7.44 /
+        # v0.95 and newer) may receive them.  An older client leaves them in
+        # the dict and the game's parser chokes, so for unsupported versions
+        # we suppress the challenge-level keys AND pop the per-stage
+        # new_tyres flag (models.Stage.to_egonet always emits it) out of the
+        # already-serialized stages.  Unknown/absent version = unsupported.
+        if self._supports_tyre_rules():
+            def _compound(v) -> int:
+                try:
+                    cid = int(v)
+                except (TypeError, ValueError):
+                    return 0
+                return cid if 1 <= cid <= 13 else 0
 
-        compounds = settings.get("tyre_compounds")
-        if isinstance(compounds, list):
-            allowed = [cid for c in compounds if (cid := _compound(c))]
-            if allowed:
-                chal["tyre_compounds"] = allowed
-        tyre_default = settings.get("tyre_default")
-        if isinstance(tyre_default, dict):
-            fitted = {k: _compound(v) for k, v in tyre_default.items() if k in ("dry", "wet")}
-            fitted = {k: cid for k, cid in fitted.items() if cid}
-            if fitted:
-                chal["tyre_default"] = fitted
-        if settings.get("tuning") is False:
-            chal["tuning"] = False
+            compounds = settings.get("tyre_compounds")
+            if isinstance(compounds, list):
+                allowed = [cid for c in compounds if (cid := _compound(c))]
+                if allowed:
+                    chal["tyre_compounds"] = allowed
+            tyre_default = settings.get("tyre_default")
+            if isinstance(tyre_default, dict):
+                fitted = {k: _compound(v) for k, v in tyre_default.items() if k in ("dry", "wet")}
+                fitted = {k: cid for k, cid in fitted.items() if cid}
+                if fitted:
+                    chal["tyre_default"] = fitted
+            if settings.get("tuning") is False:
+                chal["tuning"] = False
+        else:
+            for ev in chal.get("Events") or []:
+                for st in ev.get("Stages") or []:
+                    if isinstance(st, dict):
+                        st.pop("new_tyres", None)
         return chal
 
     # VehicleDamage field order MUST match upstream exactly — the game

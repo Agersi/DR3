@@ -421,6 +421,13 @@ def main() -> int:
         draft_id = edit_path.rstrip('/').split('/')[-1]
         r = client.get(f'/club/{club_id}/championship/{draft_id}/preview')
         check('auth GET championship preview', r.status_code == 200, f'status={r.status_code}')
+        _prev = r.get_data(as_text=True) if r.status_code == 200 else ''
+        check('championship preview: standalone tyre rules section',
+              '<h2>Tyre rules (Legacy Overhaul)</h2>' in _prev
+              and 'Allowed tyre compounds' in _prev
+              and 'Default dry tyre' in _prev
+              and 'Default wet tyre' in _prev,
+              f'status={r.status_code}')
         r = client.post(f'/club/{club_id}/championship/{draft_id}/discard')
         check('champ draft discarded -> back to the club page',
               r.status_code == 302 and (r.headers.get('Location') or '').rstrip('/') == f'/club/{club_id}',

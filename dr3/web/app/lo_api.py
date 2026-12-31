@@ -34,9 +34,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from flask import Blueprint, Response, g, jsonify, request
 
@@ -176,6 +177,24 @@ def _get_dispatcher(token: str) -> Any:
         return dispatcher
 
 
+def parse_lo_version(user_agent: str) -> Optional[Tuple[int, ...]]:
+    """The installed LO version from the agreed User-Agent suffix.
+
+    LO reports ``User-Agent: Legacy Overhaul/<installed version>`` (agreed
+    2026-12-27): public releases are two-part (``0.96``) and build builds
+    three-part (``0.7.44`` == public v0.95).  Absent / unparseable → None —
+    callers must treat that as "unknown version", i.e. NOT capable of the
+    new keys.
+    """
+    m = re.search(r"Legacy Overhaul/(\d+(?:\.\d+)*)", user_agent or "")
+    if not m:
+        return None
+    try:
+        return tuple(int(p) for p in m.group(1).split(".")[:3])
+    except ValueError:
+        return None
+
+
 def _tt_lb_prepopulate(dispatcher: Any, payload: Dict[str, Any]) -> None:
     """Recover the 4-tuple for a time-trial board id on a dispatcher that did
     not serve the GetLeaderboardId call. The two calls can land in different
@@ -234,6 +253,11 @@ def lo_egonet(rest: str):
 
     dispatcher = _get_dispatcher(token)
     dispatcher._current_physics = physics
+    # Installed LO version (UA suffix) — stamped per request because the
+    # dispatcher is cached per token across requests and workers: it drives
+    # which version-gated keys the served challenge carries.
+    dispatcher._current_lo_version = parse_lo_version(
+        request.headers.get("User-Agent", ""))
     if method in ("RaceNetLeaderboard.GetLeaderboardEntries",
                   "RaceNetLeaderboard.GetFriendsEntries"):
         _tt_lb_prepopulate(dispatcher, payload)

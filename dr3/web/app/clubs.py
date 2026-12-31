@@ -383,8 +383,10 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
                     'surface_deg': st.get('surface_deg', 'Medium'),
                     'service_area': st.get('service_area', 'Medium'),
                     # Legacy legs stored before the key existed default to
-                    # True (new tyres at every service).
-                    'new_tyres': bool(st.get('new_tyres', True)),
+                    # True (new tyres at every service).  Interlock: a stage
+                    # without a service area can never hand out a new set.
+                    'new_tyres': (bool(st.get('new_tyres', True))
+                                  and st.get('service_area', 'Medium') != 'None'),
                 }
                 for st in leg.get('stages', [])
             ],

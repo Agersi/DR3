@@ -64,7 +64,11 @@
         <label class="dr3-check"><input type="checkbox" name="adv_allow_assists" value="1" {% if draft.settings.allow_assists %}checked{% endif %}> Allow Assists</label>
         <label class="dr3-check"><input type="checkbox" name="adv_lock_tuning" value="1" {% if draft.settings.tuning is defined and not draft.settings.tuning %}checked{% endif %}> Lock car setup (hide the Tuning row)</label>
       </div>
-      <p class="dr3-note">Tyre rules (Legacy Overhaul): leave everything at its default to keep the game behaviour — every compound allowed, the game's default dry/wet tyre. "New tyres" per stage is set in the edit view.</p>
+    </section>
+
+    <section class="dr3-champ__event dr3-champ__tyres">
+      <h2>Tyre rules (Legacy Overhaul)</h2>
+      <p class="dr3-note">Leave everything at its default to keep the stock game behaviour — every compound allowed, the game's default dry/wet tyre. Per-stage "New tyres" (one fewer tyre set in the shared pool) is set per stage in the edit view; only stages with a service area can hand out a set.</p>
       <label>Allowed tyre compounds — none selected = all allowed</label>
       <div class="dr3-tyre-grid">
         {% for cid, label, fname in tyre_compounds %}

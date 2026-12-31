@@ -4776,6 +4776,49 @@ def main() -> int:
                   and len(rx_legs) == 1 and rx_legs[0].get('car_class') == qrxclass,
                   f"event={rx_event.car_class if rx_event else None} legs={rx_legs}")
 
+    # 19e. new-tyres interlock: a stage without a service area can never hand
+    #      out a set — the server forces the flag off even when the form
+    #      submits it checked (the UI disables the box too, but the form is
+    #      the contract).
+    r = client.post(f'/club/{club_id}/championship/new', data={
+        'num_events': '1', 'num_stages': '1', 'mode': 'multi',
+        'physics': ['orig', 'rev', 'sim', 'epm'],
+    }, follow_redirects=False)
+    int_draft = r.headers.get('Location', '').rstrip('/').split('/')[-1]
+    check('interlock: new draft generated', bool(int_draft), f"loc={r.headers.get('Location')}")
+    client.post(f'/club/{club_id}/championship/{int_draft}', data={
+        'events[0][location]': qloc or '',
+        'events[0][car_class]': qclass or '',
+        'events[0][duration_days]': '1',
+        'events[0][duration_hours]': '0',
+        'events[0][duration_mins]': '0',
+        'events[0][stages][0][route]': str(routes[0][0]) if routes else '',
+        'events[0][stages][0][conditions]': (
+            str(stage_conditions_for_location(qloc)[0]) if routes else ''),
+        'events[0][stages][0][surface_deg]': 'Medium',
+        'events[0][stages][0][service_area]': 'None',
+        'events[0][stages][0][new_tyres]': '1',
+        'action': 'save',
+    }, follow_redirects=False)
+    with app.app_context():
+        from app.models import ChampionshipDraft as _CDInt
+        _int_dr = _CDInt.query.filter_by(id=int_draft).first()
+        _int_events = json.loads(_int_dr.data_json or '{}').get('events', [])
+        check('interlock: no-service stage stores new_tyres False even when form says 1',
+              bool(_int_events)
+              and _int_events[0].get('stages', [{}])[0].get('new_tyres') is False,
+              str(_int_events[:1]))
+        # And the edit view renders the box unchecked + disabled for that stage.
+        _int_html = client.get(f'/club/{club_id}/championship/{int_draft}').data
+        _int_cb = re.search(
+            r'<input type="checkbox" name="events\[0\]\[stages\]\[0\]\[new_tyres\]"[^>]*>',
+            _int_html.decode(errors='replace'))
+        check('interlock: edit view disables the new-tyres box on the no-service stage',
+              bool(_int_cb) and 'disabled' in _int_cb.group(0)
+              and 'checked' not in _int_cb.group(0),
+              f"input={_int_cb.group(0) if _int_cb else None}")
+    client.post(f'/club/{club_id}/championship/{int_draft}/discard')
+
     # 19d. scoring system + power stage option: picked on the new screen, shown
     #      in preview, persisted in settings_json
     from app.scoring import codemasters_points
@@ -6161,10 +6204,13 @@ def main() -> int:
 
     _UpstreamClientFL.get_clubs = _spy_get_clubs
     try:
+        # The agreed UA suffix reports the installed LO version; 0.96 (>= v0.95
+        # / DLL 0.7.44) passes the tyre-rule version gate.
         r = client.post('/lo/orig/mod/1.0.0/mod',
                         headers={'Content-Type': 'application/egonet-stream',
                                  'X-EgoNet-SessionID': token,
-                                 'X-EgoNet-Function': 'Clubs.GetClubs'},
+                                 'X-EgoNet-Function': 'Clubs.GetClubs',
+                                 'User-Agent': 'Legacy Overhaul/0.96'},
                         data=encode_stream({}))
         try:
             gc = decode_stream(r.data) if r.data else {}
@@ -6202,6 +6248,42 @@ def main() -> int:
               and _ch_stages[0].get('new_tyres') is True
               and _ch_stages[1].get('new_tyres') is False,
               str([s.get('new_tyres') for s in _ch_stages]))
+        # Version gate: a client that reports no version (or < DLL 0.7.44 /
+        # v0.95) receives NO tyre keys at all — an older client would leave
+        # them in the dict and crash the game's parser.  The dispatcher is
+        # cached per token, so the per-request UA stamp must override it.
+        r_old = client.post('/lo/orig/mod/1.0.0/mod',
+                            headers={'Content-Type': 'application/egonet-stream',
+                                     'X-EgoNet-SessionID': token,
+                                     'X-EgoNet-Function': 'Clubs.GetClubs'},
+                            data=encode_stream({}))
+        try:
+            gc_old = decode_stream(r_old.data) if r_old.data else {}
+        except Exception:
+            gc_old = {'_decode_error': True}
+        _ch_old = (gc_old.get('Challenges') or [{}])[0] if gc_old.get('Challenges') else {}
+        _st_old = ((_ch_old.get('Events') or [{}])[0].get('Stages') or [])
+        check('lo GetClubs: no-version client gets no tyre keys (version gate)',
+              r_old.status_code == 200 and 'tyre_compounds' not in _ch_old
+              and 'tyre_default' not in _ch_old and 'tuning' not in _ch_old
+              and bool(_st_old) and all('new_tyres' not in s for s in _st_old),
+              f"keys={list(_ch_old.keys())} stages={_st_old}")
+        # An explicitly older version is gated out too (build form 0.7.43 < 0.7.44).
+        r_pre = client.post('/lo/orig/mod/1.0.0/mod',
+                            headers={'Content-Type': 'application/egonet-stream',
+                                     'X-EgoNet-SessionID': token,
+                                     'X-EgoNet-Function': 'Clubs.GetClubs',
+                                     'User-Agent': 'Legacy Overhaul/0.7.43'},
+                            data=encode_stream({}))
+        try:
+            gc_pre = decode_stream(r_pre.data) if r_pre.data else {}
+        except Exception:
+            gc_pre = {'_decode_error': True}
+        _ch_pre = (gc_pre.get('Challenges') or [{}])[0] if gc_pre.get('Challenges') else {}
+        check('lo GetClubs: pre-0.7.44 version (0.7.43) gets no tyre keys',
+              r_pre.status_code == 200 and 'tyre_compounds' not in _ch_pre
+              and 'tyre_default' not in _ch_pre and 'tuning' not in _ch_pre,
+              f"keys={list(_ch_pre.keys())}")
     finally:
         _UpstreamClientFL.get_clubs = _real_get_clubs
 

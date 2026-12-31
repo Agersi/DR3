@@ -456,9 +456,11 @@ def service_area_for_pos(pos: int) -> str:
 
 
 def blank_stage(pos: int = 0) -> dict:
+    # Interlock: a stage only hands out a new tyre set if it services.
+    service = service_area_for_pos(pos)
     return {'track_id': None, 'conditions_id': None,
-            'surface_deg': 'Medium', 'service_area': service_area_for_pos(pos),
-            'new_tyres': True}
+            'surface_deg': 'Medium', 'service_area': service,
+            'new_tyres': service != 'None'}
 
 
 def blank_event(num_stages: int = 1) -> dict:
@@ -515,7 +517,7 @@ def random_championship_events(num_events: int, num_stages: int) -> list[dict]:
                 'conditions_id': default_conditions_id_for_location(location),
                 'surface_deg': rng.choice(_RANDOM_SURFACE_DEG),
                 'service_area': service_area_for_pos(i),
-                'new_tyres': True,
+                'new_tyres': service_area_for_pos(i) != 'None',
             }
             for i, (tid, _name, _km) in enumerate(picked)
         ] or [blank_stage(i) for i in range(num_stages)]
@@ -582,7 +584,11 @@ def parse_championship_form(form) -> dict:
                 'surface_deg': (s.get('surface_deg') or 'Medium').strip(),
                 'service_area': (s.get('service_area') or 'Medium').strip(),
                 # Unchecked checkbox = field absent from the form = False.
-                'new_tyres': s.get('new_tyres') == '1',
+                # Interlock: a stage without a service area can never hand
+                # out a new tyre set (the UI also disables the checkbox, so
+                # this is the server-side belt to the UI's braces).
+                'new_tyres': (s.get('new_tyres') == '1'
+                              and (s.get('service_area') or 'Medium').strip() != 'None'),
             })
         out_events.append({
             'location': location,
@@ -611,7 +617,10 @@ def enrich_stage(location: str, s: dict) -> dict:
         'service_area': s.get('service_area', 'Medium'),
         # Legacy stages stored before the key existed default to True (new
         # tyres at every service), which is the game's existing behaviour.
-        'new_tyres': bool(s.get('new_tyres', True)),
+        # Interlock: a stage without a service area can never hand out a
+        # new set — this also normalizes legacy rows on display.
+        'new_tyres': (bool(s.get('new_tyres', True))
+                      and s.get('service_area', 'Medium') != 'None'),
     }
 
 
