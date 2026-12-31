@@ -600,6 +600,13 @@ def parse_championship_form(form) -> dict:
             },
             'rx_laps': to_int_or_none(f.get('rx_laps')),
             'stages': stages_out or [blank_stage()],
+            # Per-event allowed tyre compounds (LO tyre rules): repeated
+            # checkbox fields, so getlist — an empty pool = no restriction
+            # (the game's default tyres for the location).
+            'tyre_compounds': sorted({
+                int(v) for v in form.getlist(f'events[{ei}][tyre_compounds]')
+                if str(v).strip().isdigit()
+            }),
         })
     return {'name': (form.get('name') or '').strip(), 'events': out_events}
 
@@ -642,6 +649,9 @@ def validate_championship(events: list[dict], mode: str = CHAMP_MODE_MULTI) -> l
                 or vclass_id not in CONFIRMED_VEHICLE_CLASS_IDS:
             errors.append(f'Event {i}: invalid or unsupported vehicle class.')
         errors.extend(f'Event {i}: {e}' for e in validate_event_duration(ev.get('duration', {})))
+        for cid in ev.get('tyre_compounds') or []:
+            if not isinstance(cid, int) or cid not in TYRE_COMPOUND_IDS:
+                errors.append(f'Event {i}: invalid tyre compound {cid!r}.')
         # In a Rally Season every rally owns its own staggered window, so each
         # one needs a real duration.  In a Multi-Location Rally only the
         # first event's duration matters (the shared window) — later events'

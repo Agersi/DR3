@@ -83,6 +83,7 @@ from ..tables import (
     STAGE_ROUTES,
     STAGES,
     SURFACE_DEG_OPTIONS,
+    TYRE_COMPOUNDS,
     blank_stage,
     default_conditions_id_for_location,
 )
@@ -144,6 +145,8 @@ def _championship_edit_context(club: Club, draft: dict) -> dict:
         },
         surface_deg_options=SURFACE_DEG_OPTIONS,
         service_area_options=SERVICE_AREA_OPTIONS,
+        # Per-event allowed tyre compound pools (LO tyre rules).
+        tyre_compounds=TYRE_COMPOUNDS,
         # RX circuits run several lapped stages on their single verified route,
         # so the route-count cap (and its editor hint) doesn't apply to them.
         stage_routes=STAGE_ROUTES,

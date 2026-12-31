@@ -369,6 +369,8 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
     mode = s.get('mode')
     if mode not in CHAMP_MODES:
         mode = CHAMP_MODE_MULTI
+    legacy_tyres = [int(c) for c in (s.get('tyre_compounds') or [])
+                    if str(c).isdigit()]
     events = []
     for leg in normalize_championship(event)['events']:
         events.append({
@@ -376,6 +378,14 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
             'car_class': leg.get('car_class') or '',
             'duration': dict(leg.get('duration') or {'days': 0, 'hours': 0, 'mins': 0}),
             'rx_laps': leg.get('rx_laps'),
+            # Per-leg tyre pool: championships stored before the per-event
+            # picker carried it at the championship level (settings) —
+            # backfill it onto each leg so the edit view can show and
+            # change it per rally.
+            'tyre_compounds': ([int(c) for c in (leg.get('tyre_compounds') or [])
+                                if str(c).isdigit()]
+                               if 'tyre_compounds' in leg
+                               else legacy_tyres),
             'stages': [
                 {
                     'track_id': st.get('track_id'),
@@ -405,9 +415,8 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
             'scoring': scoring,
             'power_stage': bool(s.get('power_stage', False)),
             # Carried through raw — champ_submit re-validates both.
+            # (tyre_compounds moved per-leg in 2026-12-31 — backfilled above)
             'physics': list(s.get('physics') or []),
-            'tyre_compounds': [int(c) for c in (s.get('tyre_compounds') or [])
-                               if str(c).isdigit()],
             'tyre_default': {k: v for k, v in (s.get('tyre_default') or {}).items()
                              if k in ('dry', 'wet') and v is not None},
             'tuning': bool(s.get('tuning', True)),

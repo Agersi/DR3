@@ -418,15 +418,23 @@ def main() -> int:
         edit_path = r.headers['Location'].split('?')[0]
         r = client.get(edit_path)
         check(f'auth GET {edit_path}', r.status_code == 200, f'status={r.status_code}')
+        _edit = r.get_data(as_text=True) if r.status_code == 200 else ''
+        check('championship edit: per-event Tyres section (13 compounds per rally)',
+              _edit.count('<h2>Tyres</h2>') == 2
+              and _edit.count('name="events[0][tyre_compounds]"') == 13
+              and _edit.count('name="events[1][tyre_compounds]"') == 13
+              and 'Allowed Tyre Compounds \u2014 None Selected = Default Tyres for each location' in _edit,
+              f'status={r.status_code}')
         draft_id = edit_path.rstrip('/').split('/')[-1]
         r = client.get(f'/club/{club_id}/championship/{draft_id}/preview')
         check('auth GET championship preview', r.status_code == 200, f'status={r.status_code}')
         _prev = r.get_data(as_text=True) if r.status_code == 200 else ''
-        check('championship preview: standalone tyre rules section',
-              '<h2>Tyre rules (Legacy Overhaul)</h2>' in _prev
-              and 'Allowed tyre compounds' in _prev
+        check('championship preview: tyre defaults in advanced settings, per-rally Tyres column, no standalone tyre section',
+              '<h2>Tyre rules (Legacy Overhaul)</h2>' not in _prev
               and 'Default dry tyre' in _prev
-              and 'Default wet tyre' in _prev,
+              and 'Default wet tyre' in _prev
+              and '<th>Tyres</th>' in _prev
+              and _prev.count('tyre_compounds"') == 0,
               f'status={r.status_code}')
         r = client.post(f'/club/{club_id}/championship/{draft_id}/discard')
         check('champ draft discarded -> back to the club page',

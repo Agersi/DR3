@@ -116,6 +116,18 @@
         </table>
       </div>
 
+      <h2>Tyres</h2>
+      <p class="dr3-note">Allowed Tyre Compounds — None Selected = Default Tyres for each location</p>
+      <div class="dr3-tyre-grid">
+        {% for cid, label, fname in tyre_compounds %}
+        <label class="dr3-tyre">
+          <input type="checkbox" name="events[{{ ei }}][tyre_compounds]" value="{{ cid }}" {% if cid in (event.tyre_compounds or []) %}checked{% endif %}>
+          <img src="{{ url_for('static', filename='dr2/tyres/' + fname + '.png') }}" alt="" width="48">
+          <span>{{ cid }} · {{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+
       <div class="dr3-champ__actions dr3-champ__actions--event">
         <button type="submit" name="action" value="add_stage:{{ ei }}" class="ghost small">+ Add stage</button>
         <span class="dr3-champ__hint meta" data-event="{{ ei }}"></span>
@@ -125,7 +137,7 @@
     </section>
     {% endfor %}
 
-    <p class="dr3-note">Tyre rules (allowed compounds, default dry/wet) and the other advanced options are set in the next step — <em>Continue to preview</em>.</p>
+    <p class="dr3-note">Default dry/wet tyres and the other advanced options are set in the next step — <em>Continue to preview</em>.</p>
     <div class="dr3-champ__actions">
       <button type="submit" name="action" value="save" class="ghost">Save draft</button>
       <button type="submit" name="action" value="preview">Continue to preview</button>
@@ -202,18 +214,22 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // New-tyres interlock: a stage only hands out a new tyre set if it
   // services.  Picking a service ticks the box and enables it; picking
-  // "None" unticks it and disables it.  Run once at load so legacy rows
-  // stored before the interlock normalize on display.
-  function syncNewTyres(serviceSel) {
-    var cb = serviceSel.parentElement.querySelector('.champ-new-tyres');
+  // "None" unticks it and disables it.  At load it only normalizes rows
+  // stored before the interlock ("None" = untick + disable); a stored
+  // manual untick on a serviced stage is preserved, so the owner can
+  // hand out one fewer set per serviced stage.
+  function syncNewTyres(serviceSel, force) {
+    var row = serviceSel.closest('tr');
+    var cb = row ? row.querySelector('.champ-new-tyres') : null;
     if (!cb) return;
     var hasService = serviceSel.value !== 'None';
-    cb.checked = hasService;
+    if (force) cb.checked = hasService;
+    else if (!hasService) cb.checked = false;
     cb.disabled = !hasService;
   }
   document.querySelectorAll('.champ-service').forEach(function (sel) {
-    syncNewTyres(sel);
-    sel.addEventListener('change', function () { syncNewTyres(sel); });
+    syncNewTyres(sel, false);
+    sel.addEventListener('change', function () { syncNewTyres(sel, true); });
   });
 });
 </script>

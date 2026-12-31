@@ -2015,6 +2015,12 @@ def champ_preview(club_id, draft_id):
             'stages': len(ev.get('stages', [])),
             'car_class': ev.get('car_class') or '',
             'duration_label': duration_label(ev.get('duration', {})),
+            # Per-rally allowed compounds (LO tyre rules): empty pool = the
+            # game's default tyres for the location.
+            'tyres': ', '.join(f'{cid} {lbl}'
+                               for cid, lbl, _f in TYRE_COMPOUNDS
+                               if cid in (ev.get('tyre_compounds') or []))
+                     or 'default',
         }
         if ev.get('location') in RX_LOCATIONS:
             has_rx = True
@@ -2105,13 +2111,9 @@ def champ_submit(club_id, draft_id):
         'scoring': scoring,
         'power_stage': bool(dsettings.get('power_stage', False)),
         'physics': [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES],
-        # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): empty list /
-        # empty dict = no restriction (game defaults); tuning False = locked.
-        'tyre_compounds': sorted({
-            c for c in (to_int_or_none(v) for v in
-                        request.form.getlist('adv_tyre_compounds'))
-            if c in TYRE_COMPOUND_IDS
-        }),
+        # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): empty dict =
+        # no restriction (game defaults); tuning False = locked.  The allowed
+        # compounds moved to the per-event picker (stored per leg below).
         'tyre_default': {
             k: c for k, c in (
                 ('dry', to_int_or_none(request.form.get('adv_tyre_default_dry'))),
@@ -2171,6 +2173,11 @@ def champ_submit(club_id, draft_id):
             # it to every stage of the leg. Stripped for rally locations so a
             # stale form value can never leak into the served shape.
             'rx_laps': ev.get('rx_laps') if ev['location'] in RX_LOCATIONS else None,
+            # Per-leg allowed tyre compounds (LO): [] = no restriction (the
+            # game's default tyres for the location); the dispatcher emits the
+            # key only when the pool is non-empty.
+            'tyre_compounds': [c for c in (ev.get('tyre_compounds') or [])
+                               if c in TYRE_COMPOUND_IDS],
             'stages': [enrich_stage(ev['location'], s) for s in ev.get('stages', [])],
         }
         v2_events.append(leg)

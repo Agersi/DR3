@@ -25,7 +25,7 @@
 
     <div class="table-wrap">
       <table>
-        <thead><tr><th>#</th><th>Location</th>{% if mode == 'season' %}<th>Vehicle class</th>{% endif %}<th>Stages</th>{% if has_rx %}<th>Laps</th>{% endif %}{% if mode == 'season' %}<th>Duration</th><th>Window (from start)</th>{% endif %}</tr></thead>
+        <thead><tr><th>#</th><th>Location</th>{% if mode == 'season' %}<th>Vehicle class</th>{% endif %}<th>Stages</th>{% if has_rx %}<th>Laps</th>{% endif %}<th>Tyres</th>{% if mode == 'season' %}<th>Duration</th><th>Window (from start)</th>{% endif %}</tr></thead>
         <tbody>
         {% for row in summary_rows %}
         <tr>
@@ -34,6 +34,7 @@
           {% if mode == 'season' %}<td>{{ row.car_class or '(none)' }}</td>{% endif %}
           <td class="num">{{ row.stages }}</td>
           {% if has_rx %}<td class="num">{% if row.rx is defined %}{{ row.laps }}{% endif %}</td>{% endif %}
+          <td>{{ row.tyres }}</td>
           {% if mode == 'season' %}
           <td>{{ row.duration_label }}</td>
           <td class="num">{{ row.window }}</td>
@@ -64,21 +65,7 @@
         <label class="dr3-check"><input type="checkbox" name="adv_allow_assists" value="1" {% if draft.settings.allow_assists %}checked{% endif %}> Allow Assists</label>
         <label class="dr3-check"><input type="checkbox" name="adv_lock_tuning" value="1" {% if draft.settings.tuning is defined and not draft.settings.tuning %}checked{% endif %}> Lock car setup (hide the Tuning row)</label>
       </div>
-    </section>
-
-    <section class="dr3-champ__event dr3-champ__tyres">
-      <h2>Tyre rules (Legacy Overhaul)</h2>
-      <p class="dr3-note">Leave everything at its default to keep the stock game behaviour — every compound allowed, the game's default dry/wet tyre. Per-stage "New tyres" (one fewer tyre set in the shared pool) is set per stage in the edit view; only stages with a service area can hand out a set.</p>
-      <label>Allowed tyre compounds — none selected = all allowed</label>
-      <div class="dr3-tyre-grid">
-        {% for cid, label, fname in tyre_compounds %}
-        <label class="dr3-tyre">
-          <input type="checkbox" name="adv_tyre_compounds" value="{{ cid }}" {% if cid in (draft.settings.tyre_compounds or []) %}checked{% endif %}>
-          <img src="{{ url_for('static', filename='dr2/tyres/' + fname + '.png') }}" alt="" width="48">
-          <span>{{ cid }} · {{ label }}</span>
-        </label>
-        {% endfor %}
-      </div>
+      <p class="dr3-note">Allowed tyre compounds are set per rally in the edit view — none selected there = the default tyres for each location. These defaults apply to the whole championship.</p>
       <div class="dr3-tyre-defaults">
         <label>Default dry tyre
           <select name="adv_tyre_default_dry">
