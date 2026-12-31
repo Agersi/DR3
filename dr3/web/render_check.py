@@ -429,10 +429,16 @@ def main() -> int:
         r = client.get(f'/club/{club_id}/championship/{draft_id}/preview')
         check('auth GET championship preview', r.status_code == 200, f'status={r.status_code}')
         _prev = r.get_data(as_text=True) if r.status_code == 200 else ''
-        check('championship preview: tyre defaults in advanced settings, per-rally Tyres column, no standalone tyre section',
+        check('championship edit: per-rally default dry/wet tyre selects (13 options each, blank = game default)',
+              _edit.count('name="events[0][tyre_default_dry]"') == 1
+              and _edit.count('name="events[0][tyre_default_wet]"') == 1
+              and _edit.count('name="events[1][tyre_default_dry]"') == 1
+              and _edit.count('name="events[1][tyre_default_wet]"') == 1,
+              f'status={r.status_code}')
+        check('championship preview: no advanced tyre selects (defaults moved per-rally), per-rally Tyres column',
               '<h2>Tyre rules (Legacy Overhaul)</h2>' not in _prev
-              and 'Default dry tyre' in _prev
-              and 'Default wet tyre' in _prev
+              and 'Default dry tyre' not in _prev
+              and 'Default wet tyre' not in _prev
               and '<th>Tyres</th>' in _prev
               and _prev.count('tyre_compounds"') == 0,
               f'status={r.status_code}')

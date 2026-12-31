@@ -1221,10 +1221,11 @@ class RpcDispatcher:
             entry_window=entry_window,
             use_inv_vehicle=self._use_inv_vehicle(wevt, vreqs),
             # Per-leg model (default): the served challenge IS the active leg,
-            # so the challenge-level key carries that leg's own pool.  The
-            # #39 single-challenge experiment carries every leg in one
-            # challenge → union/omit rule.
-            leg=None if single else events[active],
+            # so the challenge-level tyre keys carry that leg's own values.
+            # The #39 single-challenge experiment carries every leg in one
+            # challenge → union/omit (compounds) + identical-only
+            # (defaults) rule.
+            leg=self._challenge_tyre_leg(wevt) if single else events[active],
         )
         prev_was_rx = (
             self._leg_is_rx(wevt, events[active - 1])
@@ -1639,31 +1640,83 @@ class RpcDispatcher:
             return list(leg.get("tyre_compounds") or [])
         return (wevt.get("settings") or {}).get("tyre_compounds")
 
+    @staticmethod
+    def _leg_tyre_default(wevt: Dict[str, Any],
+                          leg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Effective default dry/wet tyres for one served leg (2026-12-31).
+
+        Same model as :meth:`_leg_tyre_pool`: a leg carrying its own
+        ``tyre_default`` key (per-event picker) wins — an explicit ``{}``
+        means "game defaults" and must NOT fall back to the championship
+        settings.  A leg WITHOUT the key (stored before the per-event
+        picker) falls back to ``settings.tyre_default``.  ``leg=None`` always
+        uses the settings.  Returns a plain dict (possibly empty).
+        """
+        if leg is not None and "tyre_default" in leg:
+            d = leg.get("tyre_default")
+            return dict(d) if isinstance(d, dict) else {}
+        d = (wevt.get("settings") or {}).get("tyre_default")
+        return dict(d) if isinstance(d, dict) else {}
+
+    @staticmethod
+    def _all_legs_tyre_default(wevt: Dict[str, Any]) -> Dict[str, Any]:
+        """Default dry/wet tyres for a challenge carrying EVERY leg.
+
+        Analogue of the compound union/omit rule: each leg is resolved to
+        its effective default via :meth:`_leg_tyre_default` (per-leg key
+        wins, legacy legs take the settings).  The single challenge-level
+        key can only be emitted when EVERY leg resolves to the SAME
+        defaults — otherwise a value fitted for one leg would wrongly apply
+        to another, so ``{}`` (game defaults) is the safe direction.  All
+        legacy legs share the settings value, so legacy events keep their
+        exact previous behaviour.
+        """
+        events = wevt.get("events") or [{
+            "location": wevt.get("location", ""),
+            "car_class": wevt.get("car_class", ""),
+            "stages": wevt.get("stages", []),
+        }]
+        effs = [
+            {k: v for k, v in RpcDispatcher._leg_tyre_default(wevt, ev).items()
+             if k in ("dry", "wet") and v is not None}
+            for ev in events
+        ]
+        if effs and all(e == effs[0] for e in effs):
+            return effs[0]
+        return {}
+
     def _challenge_tyre_leg(self, wevt: Dict[str, Any],
                             leg: Optional[Dict[str, Any]] = None
                             ) -> Optional[Dict[str, Any]]:
         """Resolve the ``leg`` argument for :meth:`_challenge_egonet`.
 
         ``leg`` set → the single leg the served challenge carries (per-leg
-        pool; settings fallback for legacy legs).  ``leg`` None → the
-        challenge carries EVERY leg of the championship in ``Events[]`` (the
-        legacy one-challenge shape), where the single challenge-level
-        ``tyre_compounds`` key can only safely be the UNION of the per-leg
-        pools when ALL legs restrict the pool; if any leg is unrestricted
-        the key is omitted (empty pool = the game's default tyres per
-        location).  The union may be over-permissive between legs but
-        never wrongly restrictive — the safety direction for current DLLs.
+        pool and per-leg defaults; settings fallback for legacy legs).
+        ``leg`` None → the challenge carries EVERY leg of the championship in
+        ``Events[]`` (the legacy one-challenge shape), where the single
+        challenge-level ``tyre_compounds`` key can only safely be the UNION
+        of the per-leg pools when ALL legs restrict the pool; if any leg is
+        unrestricted the key is omitted (empty pool = the game's default
+        tyres per location).  The union may be over-permissive between legs
+        but never wrongly restrictive.  ``tyre_default`` follows the
+        identical-only rule (:meth:`_all_legs_tyre_default`).  The returned
+        synthetic dict ALWAYS carries both keys so the per-leg resolvers
+        treat it as a resolved leg, never as the settings.
         """
         if leg is not None:
             return leg
         pools = [self._leg_tyre_pool(wevt, ev) for ev in self._events_of(wevt)]
         restricted = [p for p in pools if isinstance(p, list) and p]
+        resolved: Dict[str, Any] = {}
         if pools and len(restricted) == len(pools):
             union = sorted({int(c) for p in restricted
                             for c in p if str(c).strip().isdigit()})
             if union:
-                return {"tyre_compounds": union}
-        return {"tyre_compounds": []}  # explicit empty pool = omit the key
+                resolved["tyre_compounds"] = union
+        else:
+            resolved["tyre_compounds"] = []  # explicit empty pool = omit
+        resolved["tyre_default"] = self._all_legs_tyre_default(wevt)
+        return resolved
 
     def _challenge_egonet(self, wevt: Dict[str, Any], chal_id: int, club_int_id: int,
                           requirements: List[Dict[str, Any]], events_out: List[Event],
@@ -1704,13 +1757,15 @@ class RpcDispatcher:
         # as physics — lowercase keys the DLL reads and removes before the
         # game parses the challenge.  Absent key = game default / allowed.
         #
-        # Per-leg pools (2026-12-31): the allowed compounds are stored per
-        # rally (leg).  The per-leg serving model serves one leg as its own
-        # single-Event challenge, so the challenge-level key naturally carries
-        # that leg's pool (``leg``).  A challenge carrying EVERY leg resolves
-        # via the union/omit rule in ``_challenge_tyre_leg``.  The stored
-        # per-leg pools ride along in ``legs_json`` for the record; the wire
-        # contract stays challenge-level (spec: filipe reply 2026-12-31).
+        # Per-leg pools AND default dry/wet tyres (2026-12-31): both tyre
+        # picks are stored per rally (leg).  The per-leg serving model serves
+        # one leg as its own single-Event challenge, so the challenge-level
+        # keys naturally carry that leg's own values (``leg``).  A challenge
+        # carrying EVERY leg resolves via the union/omit (compounds) and
+        # identical-only (defaults) rules in ``_challenge_tyre_leg``.  The
+        # stored per-leg values ride along in ``legs_json`` for the record;
+        # the wire contract stays challenge-level (spec: filipe reply
+        # 2026-12-31).
         #
         # Version gate: only clients that STRIP these keys (DLL 0.7.44 /
         # v0.95 and newer) may receive them.  An older client leaves them in
@@ -1731,7 +1786,7 @@ class RpcDispatcher:
                 allowed = [cid for c in compounds if (cid := _compound(c))]
                 if allowed:
                     chal["tyre_compounds"] = allowed
-            tyre_default = settings.get("tyre_default")
+            tyre_default = self._leg_tyre_default(wevt, leg)
             if isinstance(tyre_default, dict):
                 fitted = {k: _compound(v) for k, v in tyre_default.items() if k in ("dry", "wet")}
                 fitted = {k: cid for k, cid in fitted.items() if cid}

@@ -65,25 +65,7 @@
         <label class="dr3-check"><input type="checkbox" name="adv_allow_assists" value="1" {% if draft.settings.allow_assists %}checked{% endif %}> Allow Assists</label>
         <label class="dr3-check"><input type="checkbox" name="adv_lock_tuning" value="1" {% if draft.settings.tuning is defined and not draft.settings.tuning %}checked{% endif %}> Lock car setup (hide the Tuning row)</label>
       </div>
-      <p class="dr3-note">Allowed tyre compounds are set per rally in the edit view — none selected there = the default tyres for each location. These defaults apply to the whole championship.</p>
-      <div class="dr3-tyre-defaults">
-        <label>Default dry tyre
-          <select name="adv_tyre_default_dry">
-            <option value="">Game default</option>
-            {% for cid, label, fname in tyre_compounds %}
-            <option value="{{ cid }}" {% if (draft.settings.tyre_default or {}).get('dry') == cid %}selected{% endif %}>{{ cid }} · {{ label }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label>Default wet tyre
-          <select name="adv_tyre_default_wet">
-            <option value="">Game default</option>
-            {% for cid, label, fname in tyre_compounds %}
-            <option value="{{ cid }}" {% if (draft.settings.tyre_default or {}).get('wet') == cid %}selected{% endif %}>{{ cid }} · {{ label }}</option>
-            {% endfor %}
-          </select>
-        </label>
-      </div>
+      <p class="dr3-note">Tyre compounds and the default dry/wet tyres are set per rally in the edit view — nothing selected there = the game's default tyres for each location.</p>
     </section>
 
     <div class="dr3-champ__actions">

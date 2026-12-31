@@ -127,6 +127,25 @@
         </label>
         {% endfor %}
       </div>
+      <p class="dr3-note">Default dry/wet tyre — <em>Game default</em> = the stock tyre for this location</p>
+      <div class="dr3-tyre-defaults">
+        <label>Default dry tyre
+          <select name="events[{{ ei }}][tyre_default_dry]">
+            <option value="">Game default</option>
+            {% for cid, label, fname in tyre_compounds %}
+            <option value="{{ cid }}" {% if (event.tyre_default or {}).get('dry') == cid %}selected{% endif %}>{{ cid }} · {{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Default wet tyre
+          <select name="events[{{ ei }}][tyre_default_wet]">
+            <option value="">Game default</option>
+            {% for cid, label, fname in tyre_compounds %}
+            <option value="{{ cid }}" {% if (event.tyre_default or {}).get('wet') == cid %}selected{% endif %}>{{ cid }} · {{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
 
       <div class="dr3-champ__actions dr3-champ__actions--event">
         <button type="submit" name="action" value="add_stage:{{ ei }}" class="ghost small">+ Add stage</button>
@@ -137,7 +156,7 @@
     </section>
     {% endfor %}
 
-    <p class="dr3-note">Default dry/wet tyres and the other advanced options are set in the next step — <em>Continue to preview</em>.</p>
+    <p class="dr3-note">The other advanced options (damage, camera, assists, tuning lock) are set in the next step — <em>Continue to preview</em>.</p>
     <div class="dr3-champ__actions">
       <button type="submit" name="action" value="save" class="ghost">Save draft</button>
       <button type="submit" name="action" value="preview">Continue to preview</button>

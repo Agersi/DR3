@@ -371,6 +371,8 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
         mode = CHAMP_MODE_MULTI
     legacy_tyres = [int(c) for c in (s.get('tyre_compounds') or [])
                     if str(c).isdigit()]
+    legacy_defaults = {k: v for k, v in (s.get('tyre_default') or {}).items()
+                       if k in ('dry', 'wet') and v is not None}
     events = []
     for leg in normalize_championship(event)['events']:
         events.append({
@@ -386,6 +388,13 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
                                 if str(c).isdigit()]
                                if 'tyre_compounds' in leg
                                else legacy_tyres),
+            # Per-leg default dry/wet tyres: same backfill model as the
+            # compound pool (leg key wins — explicit {} = game defaults —
+            # legacy legs take the championship settings).
+            'tyre_default': ({k: v for k, v in (leg.get('tyre_default') or {}).items()
+                              if k in ('dry', 'wet') and v is not None}
+                             if 'tyre_default' in leg
+                             else dict(legacy_defaults)),
             'stages': [
                 {
                     'track_id': st.get('track_id'),
@@ -414,8 +423,9 @@ def draft_from_event(event: dict, club_id: str, owner: str) -> dict:
             'allow_assists': bool(s.get('allow_assists', False)),
             'scoring': scoring,
             'power_stage': bool(s.get('power_stage', False)),
-            # Carried through raw — champ_submit re-validates both.
-            # (tyre_compounds moved per-leg in 2026-12-31 — backfilled above)
+            # Carried through raw — champ_submit re-validates both.  The two
+            # tyre picks moved per-leg in 2026-12-31 (backfilled above); the
+            # settings copies stay for legacy-leg serving fallback.
             'physics': list(s.get('physics') or []),
             'tyre_default': {k: v for k, v in (s.get('tyre_default') or {}).items()
                              if k in ('dry', 'wet') and v is not None},

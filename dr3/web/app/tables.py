@@ -310,7 +310,10 @@ DEFAULT_CHAMP_SETTINGS: dict = {
     'power_stage': False,
     'physics': [],
     # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): empty list = no
-    # restriction, empty dict = game defaults, tuning True = allowed.
+    # restriction, empty dict = game defaults, tuning True = allowed.  Both
+    # tyre keys now live PER LEG (legs_json) for events built on/after
+    # 2026-12-31; the settings copies stay as the serving fallback for
+    # legacy events whose legs predate the per-event pickers.
     'tyre_compounds': [],
     'tyre_default': {},
     'tuning': True,
@@ -607,6 +610,12 @@ def parse_championship_form(form) -> dict:
                 int(v) for v in form.getlist(f'events[{ei}][tyre_compounds]')
                 if str(v).strip().isdigit()
             }),
+            # Per-event default dry/wet tyres (LO): blank select = game
+            # default (None); validate_championship rejects ids like the pool.
+            'tyre_default': {
+                'dry': to_int_or_none(f.get('tyre_default_dry')),
+                'wet': to_int_or_none(f.get('tyre_default_wet')),
+            },
         })
     return {'name': (form.get('name') or '').strip(), 'events': out_events}
 
@@ -652,6 +661,14 @@ def validate_championship(events: list[dict], mode: str = CHAMP_MODE_MULTI) -> l
         for cid in ev.get('tyre_compounds') or []:
             if not isinstance(cid, int) or cid not in TYRE_COMPOUND_IDS:
                 errors.append(f'Event {i}: invalid tyre compound {cid!r}.')
+        tdef = ev.get('tyre_default')
+        if isinstance(tdef, dict):
+            for axis in ('dry', 'wet'):
+                cid = tdef.get(axis)
+                if cid is not None and (not isinstance(cid, int)
+                                        or cid not in TYRE_COMPOUND_IDS):
+                    errors.append(
+                        f'Event {i}: invalid default {axis} tyre {cid!r}.')
         # In a Rally Season every rally owns its own staggered window, so each
         # one needs a real duration.  In a Multi-Location Rally only the
         # first event's duration matters (the shared window) — later events'

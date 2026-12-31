@@ -2000,7 +2000,8 @@ def champ_preview(club_id, draft_id):
     from .pages.clubs import _offset_label, countdown_text
     from .scoring import SCORING_SYSTEMS, SCORING_WRC, duration_label
     from .tables import (CHAMP_MODE_MULTI, CHAMP_MODE_SEASON, RX_LOCATIONS,
-                         TYRE_COMPOUNDS, championship_duration, leg_duration)
+                         TYRE_COMPOUNDS, TYRE_COMPOUND_IDS, championship_duration,
+                         leg_duration)
 
     club = g.preview_club
     draft = _preview_require_draft(club_id, draft_id)
@@ -2010,17 +2011,22 @@ def champ_preview(club_id, draft_id):
     has_rx = False
     for ev in draft.get('events', []):
         d = leg_duration(ev)
+        pool_text = ', '.join(f'{cid} {lbl}'
+                              for cid, lbl, _f in TYRE_COMPOUNDS
+                              if cid in (ev.get('tyre_compounds') or [])) or 'default'
+        td = ev.get('tyre_default') or {}
+        td_bits = [f'{axis} {td[axis]}' for axis in ('dry', 'wet')
+                   if td.get(axis) in TYRE_COMPOUND_IDS]
         row = {
             'location': ev.get('location') or '(none)',
             'stages': len(ev.get('stages', [])),
             'car_class': ev.get('car_class') or '',
             'duration_label': duration_label(ev.get('duration', {})),
-            # Per-rally allowed compounds (LO tyre rules): empty pool = the
-            # game's default tyres for the location.
-            'tyres': ', '.join(f'{cid} {lbl}'
-                               for cid, lbl, _f in TYRE_COMPOUNDS
-                               if cid in (ev.get('tyre_compounds') or []))
-                     or 'default',
+            # Per-rally allowed compounds + default dry/wet tyres (LO tyre
+            # rules): empty pool / blank default = the game's defaults for
+            # the location.
+            'tyres': pool_text + (f' · default {" / ".join(td_bits)}'
+                                  if td_bits else ''),
         }
         if ev.get('location') in RX_LOCATIONS:
             has_rx = True
@@ -2084,7 +2090,7 @@ def champ_submit(club_id, draft_id):
     from .tables import (CHAMP_MODE_MULTI, CHAMP_MODES, LOCATION_SURFACE,
                          MAX_CHAMP_DURATION, RX_LOCATIONS, TYRE_COMPOUND_IDS,
                          bucket_for_duration, championship_duration,
-                         enrich_stage, to_int_or_none, validate_championship)
+                         enrich_stage, validate_championship)
 
     club = g.preview_club
     draft = _preview_require_draft(club_id, draft_id)
@@ -2111,15 +2117,11 @@ def champ_submit(club_id, draft_id):
         'scoring': scoring,
         'power_stage': bool(dsettings.get('power_stage', False)),
         'physics': [p for p in (dsettings.get('physics') or []) if p in PHYSICS_VALUES],
-        # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): empty dict =
-        # no restriction (game defaults); tuning False = locked.  The allowed
-        # compounds moved to the per-event picker (stored per leg below).
-        'tyre_default': {
-            k: c for k, c in (
-                ('dry', to_int_or_none(request.form.get('adv_tyre_default_dry'))),
-                ('wet', to_int_or_none(request.form.get('adv_tyre_default_wet'))),
-            ) if c in TYRE_COMPOUND_IDS
-        },
+        # LO tyre rules (dr3_club_tyre_setup_rules_2026-12-28): tuning False =
+        # locked.  Both tyre picks (allowed compounds + default dry/wet) moved
+        # to the per-event Tyres section — stored per leg below; this empty
+        # dict stays as the serving fallback for legacy legs.
+        'tyre_default': {},
         'tuning': request.form.get('adv_lock_tuning') != '1',
     }
     draft['start_at'] = start_at
@@ -2178,6 +2180,13 @@ def champ_submit(club_id, draft_id):
             # key only when the pool is non-empty.
             'tyre_compounds': [c for c in (ev.get('tyre_compounds') or [])
                                if c in TYRE_COMPOUND_IDS],
+            # Per-leg default dry/wet tyres (LO): empty dict = game defaults
+            # (the dispatcher emits the key only when a leg restricts it);
+            # invalid/blank picks are dropped like the compound pool.
+            'tyre_default': {k: c for k, c in (
+                ('dry', (ev.get('tyre_default') or {}).get('dry')),
+                ('wet', (ev.get('tyre_default') or {}).get('wet')),
+            ) if isinstance(c, int) and c in TYRE_COMPOUND_IDS},
             'stages': [enrich_stage(ev['location'], s) for s in ev.get('stages', [])],
         }
         v2_events.append(leg)

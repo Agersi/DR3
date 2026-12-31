@@ -4567,6 +4567,9 @@ def main() -> int:
     edit_form['events[0][stages][0][new_tyres]'] = '1'
     # Per-rally allowed compounds (repeated checkbox fields on the edit form).
     edit_form['events[0][tyre_compounds]'] = ['2', '3']
+    # Per-rally default dry/wet tyres (selects; blank = game default).
+    edit_form['events[0][tyre_default_dry]'] = '3'
+    edit_form['events[0][tyre_default_wet]'] = '2'
 
     r = client.post(f'/club/{club_id}/championship/{draft_id}', data=edit_form, follow_redirects=False)
     check('championship preview redirect', r.status_code == 302 and '/preview' in r.headers.get('Location', ''),
@@ -4578,16 +4581,16 @@ def main() -> int:
           and b'name="adv_force_cockpit" value="1" checked' in r.data
           and b'name="adv_unexpected_moments" value="1" checked' not in r.data
           and b'name="adv_allow_assists" value="1" checked' not in r.data, f'status={r.status_code}')
-    check('preview tyre defaults in advanced settings: 13 compounds per select, game defaults, tuning unlocked',
-          r.data.count(b'name="adv_tyre_compounds"') == 0
-          and b'name="adv_tyre_default_dry"' in r.data
-          and b'name="adv_tyre_default_wet"' in r.data
-          and r.data.count(b'>Game default<') == 2
+    check('preview: advanced tyre selects gone (defaults moved per-rally), tuning unlocked',
+          b'name="adv_tyre_compounds"' not in r.data
+          and b'name="adv_tyre_default_dry"' not in r.data
+          and b'name="adv_tyre_default_wet"' not in r.data
+          and b'Default dry tyre' not in r.data
           and b'name="adv_lock_tuning" value="1" checked' not in r.data,
           f'status={r.status_code}')
-    check('preview summary shows the per-rally compound pick (2+3)',
+    check('preview summary shows the per-rally compound pick + defaults (2+3, dry 3 / wet 2)',
           b'<th>Tyres</th>' in r.data
-          and ('2 Medium \u2014 gravel, 3 Hard \u2014 gravel').encode() in r.data,
+          and ('2 Medium \u2014 gravel, 3 Hard \u2014 gravel \u00b7 default dry 3 / wet 2').encode() in r.data,
           f'status={r.status_code}')
 
     future_iso = time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() + 3600))
@@ -4596,11 +4599,8 @@ def main() -> int:
         'adv_hardcore_damage': '1',
         'adv_unexpected_moments': '1',
         'adv_allow_assists': '1',
-        # LO tyre rules: fit hard-dry/wet-gravel as the stage-start defaults
-        # and hide the Tuning row.  (Allowed compounds were picked per rally
-        # in the edit form above.)
-        'adv_tyre_default_dry': '3',
-        'adv_tyre_default_wet': '2',
+        # LO tyre rules: hide the Tuning row.  (Allowed compounds AND the
+        # default dry/wet tyres were picked per rally in the edit form above.)
         'adv_lock_tuning': '1',
     }, follow_redirects=False)
     check('championship submit redirects to club detail',
@@ -4619,10 +4619,11 @@ def main() -> int:
               _all_physics == [], f"physics={_all_physics!r}")
         _ts = json.loads(champ.settings_json or '{}') if champ else {}
         _clegs = json.loads(champ.legs_json or '[]') if champ else []
-        check('tyre rules stored: per-leg compounds [2, 3], dry 3 / wet 2, tuning locked',
+        check('tyre rules stored: per-leg compounds [2, 3] + defaults dry 3 / wet 2, tuning locked, settings fallback empty',
               'tyre_compounds' not in _ts
               and (_clegs[0].get('tyre_compounds') == [2, 3] if _clegs else False)
-              and _ts.get('tyre_default') == {'dry': 3, 'wet': 2}
+              and (_clegs[0].get('tyre_default') == {'dry': 3, 'wet': 2} if _clegs else False)
+              and _ts.get('tyre_default') == {}
               and _ts.get('tuning') is False,
               f"settings={_ts} leg={_clegs[:1]}")
         check('per-stage new_tyres stored (checked box = True)',
@@ -4690,9 +4691,10 @@ def main() -> int:
             zero = {'days': 0, 'hours': 0, 'mins': 0}
             check('season mode persisted in settings', settings.get('mode') == 'season',
                   f"settings={settings}")
-            check('tyre rules untouched store the no-restriction defaults',
+            check('tyre rules untouched store the no-restriction defaults (per-leg + empty settings fallback)',
                   'tyre_compounds' not in settings
                   and all(leg.get('tyre_compounds') == [] for leg in legs)
+                  and all(leg.get('tyre_default') == {} for leg in legs)
                   and settings.get('tyre_default') == {}
                   and settings.get('tuning') is True, f"settings={settings}")
             check('per-stage new_tyres: unchecked checkbox stores False',
@@ -6326,16 +6328,39 @@ def main() -> int:
     check('per-leg pool: leg=None always uses the championship settings',
           _RD._leg_tyre_pool(_wevt_legs, None) == [2, 3], '')
     _d = _RD.__new__(_RD)  # no __init__ — these helpers only read the wevt
-    check('all-legs challenge: any unrestricted leg omits the key (never over-restricts)',
-          _d._challenge_tyre_leg(_wevt_legs) == {'tyre_compounds': []},
+    check('all-legs challenge: any unrestricted leg omits the key (never over-restricts), identical legacy defaults emitted',
+          _d._challenge_tyre_leg(_wevt_legs) == {'tyre_compounds': [], 'tyre_default': {'dry': 3, 'wet': 2}},
           str(_d._challenge_tyre_leg(_wevt_legs)))
     _wevt_all = {'settings': {}, 'events': [
         {'tyre_compounds': [2]}, {'tyre_compounds': [13, 2]}]}
-    check('all-legs challenge: all legs restricted -> union pool',
-          _d._challenge_tyre_leg(_wevt_all) == {'tyre_compounds': [2, 13]},
+    check('all-legs challenge: all legs restricted -> union pool, no defaults anywhere -> empty dict',
+          _d._challenge_tyre_leg(_wevt_all) == {'tyre_compounds': [2, 13], 'tyre_default': {}},
           str(_d._challenge_tyre_leg(_wevt_all)))
     check('all-legs resolution: an explicit leg passes through untouched',
           _d._challenge_tyre_leg(_wevt_legs, leg=_leg0) is _leg0, '')
+    # Per-leg default dry/wet tyres (2026-12-31): same resolution model as the
+    # pools — owner-set leg key wins, explicit {} = game defaults (NO fallback),
+    # legacy leg / leg=None take the settings.
+    check('per-leg defaults: owner-set leg key wins over championship settings',
+          _RD._leg_tyre_default(_wevt_legs, {'tyre_default': {'dry': 5}}) == {'dry': 5}, '')
+    check('per-leg defaults: explicit {} does NOT fall back to settings',
+          _RD._leg_tyre_default(_wevt_legs, {'tyre_default': {}}) == {}, '')
+    check('per-leg defaults: legacy leg (no key) falls back to settings',
+          _RD._leg_tyre_default(_wevt_legs, _leg2) == {'dry': 3, 'wet': 2}, '')
+    check('per-leg defaults: leg=None always uses the championship settings',
+          _RD._leg_tyre_default(_wevt_legs, None) == {'dry': 3, 'wet': 2}, '')
+    _wevt_defdiff = {'settings': {}, 'events': [
+        {'tyre_default': {'dry': 5}}, {'tyre_default': {'wet': 7}}]}
+    check('all-legs challenge: differing per-leg defaults omit the key (never emit the wrong value)',
+          _RD._all_legs_tyre_default(_wevt_defdiff) == {}, '')
+    _wevt_defsame = {'settings': {}, 'events': [
+        {'tyre_default': {'dry': 5}}, {'tyre_default': {'dry': 5, 'wet': 7}}]}
+    check('all-legs challenge: differing defaults still omit even when one leg is a subset',
+          _RD._all_legs_tyre_default(_wevt_defsame) == {}, '')
+    _wevt_defident = {'settings': {}, 'events': [
+        {'tyre_default': {'dry': 5, 'wet': 7}}, {'tyre_default': {'dry': 5, 'wet': 7}}]}
+    check('all-legs challenge: every leg identical -> that value is emitted',
+          _RD._all_legs_tyre_default(_wevt_defident) == {'dry': 5, 'wet': 7}, '')
 
     # 23. home page: site stats + footer social links (backlog #25-#29)
     r = client.get('/')
