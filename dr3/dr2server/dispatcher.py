@@ -258,11 +258,17 @@ class RpcDispatcher:
         # Forwarded to stage-begin/stage-complete so the web can file + flag it.
         self._current_physics: Optional[str] = None
         # Installed LO version tuple from the User-Agent suffix (e.g. (0, 96)
-        # or (0, 7, 44)), set per request by the /lo/ channel; None = unknown
-        # (local-server path, or a client that reports no version).  Drives
-        # the version gate on the club tyre-rule keys — see
-        # _supports_tyre_rules().
+        # or (0, 7, 44)), set per request by the /lo/ channel; None = no LO
+        # suffix in the UA (released builds send the game's
+        # Codemasters-Egonet string on the EgoNet routes — the primary
+        # signal there is the path version below).  See
+        # _effective_lo_version() for how the two signals combine.
         self._current_lo_version: Optional[tuple] = None
+        # DLL version tuple parsed from the EgoNet URL path
+        # (/lo/<physics>/<route>/<dll version>/...), set per request by the
+        # /lo/ channel; None = unparseable segment.  The DLL assembles the
+        # URL itself, so a parseable value is the authoritative DLL version.
+        self._current_dll_version: Optional[tuple] = None
         # The most recent GetLeaderboardId request — used by PostTime to
         # recover the 4-tuple (VehicleClassId is absent in PostTime params).
         self._last_tt_request: Optional[tuple] = None
@@ -1573,12 +1579,16 @@ class RpcDispatcher:
         tried put a car id first and crashed the client (dirtrally2.exe +
         0xF3FB0); official single-car dailies never reach that list because
         StateChallengeStart reads each requirement by Type.  Returns None when
-        unset or when any entry is not a confirmed id — invalid ids crash the
-        game client, so callers fall back to the class requirement.
+        unset, when any entry is not a confirmed id (invalid ids crash the
+        game client, so callers fall back to the class requirement), or when
+        the requesting DLL predates car-list filtering (0.7.48) — Type=0
+        entries would reach the game's car screen and crash it.
         """
         settings = wevt.get("settings") or {}
         vids = settings.get("vehicle_ids")
         if not isinstance(vids, list) or not vids:
+            return None
+        if not self._supports_vehicle_restrictions():
             return None
         t0: List[Dict[str, Any]] = []
         for v in vids:
@@ -1632,17 +1642,31 @@ class RpcDispatcher:
         return (challenge_id in self._challenge_subevent_map
                 or challenge_id in self._multi_event_challenges)
 
+    def _effective_lo_version(self) -> Optional[tuple]:
+        """Best available version signal for the requesting LO client.
+
+        The DLL version from the URL path is authoritative: the DLL assembles
+        the URL and stamps its own version there, while released builds send
+        the game's own ``Codemasters-Egonet`` User-Agent (the LO suffix on
+        the EgoNet routes only starts with DLL 0.7.49).  When the path
+        segment is unparseable, fall back to the User-Agent suffix.
+        None = no usable signal → treat as "unknown version" (NOT capable).
+        """
+        if self._current_dll_version is not None:
+            return self._current_dll_version
+        return self._current_lo_version
+
     def _supports_tyre_rules(self) -> bool:
         """True when the requesting LO client understands the club tyre rules.
 
         The first build that strips the keys is DLL 0.7.44 (== public
-        release v0.95).  A client that reports no version (or an older one)
-        does NOT strip them — leaving them in the challenge dict would let
-        them reach the game's parser and crash it — so the keys are served
-        only to versions that consume them.  Two-part public form compares
-        against (0, 95); three-part build form against (0, 7, 44).
+        release v0.95).  A client with no usable version signal (or an older
+        one) does NOT strip them — leaving them in the challenge dict would
+        let them reach the game's parser and crash it — so the keys are
+        served only to versions that consume them.  Two-part public form
+        compares against (0, 95); three-part build form against (0, 7, 44).
         """
-        v = self._current_lo_version
+        v = self._effective_lo_version()
         if v is None:
             return False
         if len(v) == 2:
@@ -1650,6 +1674,19 @@ class RpcDispatcher:
         if len(v) == 3:
             return v >= (0, 7, 44)
         return False
+
+    def _supports_vehicle_restrictions(self) -> bool:
+        """True when the requesting DLL filters per-vehicle (Type=0) car lists.
+
+        Car-list filtering is a DLL feature from 0.7.48 (the class entry plus
+        the Type=0 cars, the DLL hides all but the listed cars in the car
+        screen).  Older DLLs pass the Requirement array through to the game,
+        whose car screen crashes on a Type=0 entry — so the cars are served
+        only to DLLs that filter them.  Only the three-part DLL form counts:
+        there is no agreed mod-version equivalent of 0.7.48.
+        """
+        v = self._effective_lo_version()
+        return v is not None and len(v) == 3 and v >= (0, 7, 48)
 
     @staticmethod
     def _leg_tyre_pool(wevt: Dict[str, Any],

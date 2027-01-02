@@ -6241,13 +6241,15 @@ def main() -> int:
 
     _UpstreamClientFL.get_clubs = _spy_get_clubs
     try:
-        # The agreed UA suffix reports the installed LO version; 0.96 (>= v0.95
-        # / DLL 0.7.44) passes the tyre-rule version gate.
-        r = client.post('/lo/orig/mod/1.0.0/mod',
+        # Production shape (2027-01-02): released DLLs stamp their own version
+        # in the URL path and send the game's Codemasters-Egonet UA (no LO
+        # version) — the PATH version is what gates them.  0.7.46 (>= 0.7.44)
+        # passes the tyre-rule version gate.
+        r = client.post('/lo/orig/clubs/0.7.46/RP17/1.18.0/STEAM/x',
                         headers={'Content-Type': 'application/egonet-stream',
                                  'X-EgoNet-SessionID': token,
                                  'X-EgoNet-Function': 'Clubs.GetClubs',
-                                 'User-Agent': 'Legacy Overhaul/0.96'},
+                                 'User-Agent': 'Codemasters-Egonet'},
                         data=encode_stream({}))
         try:
             gc = decode_stream(r.data) if r.data else {}
@@ -6285,10 +6287,30 @@ def main() -> int:
               and _ch_stages[0].get('new_tyres') is True
               and _ch_stages[1].get('new_tyres') is False,
               str([s.get('new_tyres') for s in _ch_stages]))
+        # UA fallback: when the path segment is unparseable (1.0.0 placeholder),
+        # the agreed User-Agent suffix decides — 0.96 (>= v0.95 / DLL 0.7.44)
+        # passes the gate.
+        r_ua = client.post('/lo/orig/mod/1.0.0/mod',
+                           headers={'Content-Type': 'application/egonet-stream',
+                                    'X-EgoNet-SessionID': token,
+                                    'X-EgoNet-Function': 'Clubs.GetClubs',
+                                    'User-Agent': 'Legacy Overhaul/0.96'},
+                           data=encode_stream({}))
+        try:
+            gc_ua = decode_stream(r_ua.data) if r_ua.data else {}
+        except Exception:
+            gc_ua = {'_decode_error': True}
+        _ch_ua = (gc_ua.get('Challenges') or [{}])[0] if gc_ua.get('Challenges') else {}
+        check('lo GetClubs: unparseable path falls back to the UA (0.96 passes)',
+              r_ua.status_code == 200
+              and _ch_ua.get('tyre_compounds') == [2, 3]
+              and _ch_ua.get('tyre_default') == {'dry': 3, 'wet': 2}
+              and _ch_ua.get('tuning') is False,
+              f"keys={list(_ch_ua.keys())}")
         # Version gate: a client that reports no version (or < DLL 0.7.44 /
         # v0.95) receives NO tyre keys at all — an older client would leave
         # them in the dict and crash the game's parser.  The dispatcher is
-        # cached per token, so the per-request UA stamp must override it.
+        # cached per token, so the per-request stamp must override it.
         r_old = client.post('/lo/orig/mod/1.0.0/mod',
                             headers={'Content-Type': 'application/egonet-stream',
                                      'X-EgoNet-SessionID': token,
@@ -6382,6 +6404,60 @@ def main() -> int:
         {'tyre_default': {'dry': 5, 'wet': 7}}, {'tyre_default': {'dry': 5, 'wet': 7}}]}
     check('all-legs challenge: every leg identical -> that value is emitted',
           _RD._all_legs_tyre_default(_wevt_defident) == {'dry': 5, 'wet': 7}, '')
+
+    # 21f-c. DLL version from the EgoNet URL path (2027-01-02): the DLL
+    # assembles the URL itself and stamps its own version in the third segment
+    # (live: .../clubs/0.7.46/RP17/1.18.0/STEAM/), and released builds send the
+    # game's Codemasters-Egonet UA — so the path is the authoritative signal
+    # and the UA suffix is the fallback.  Unit pins for the parser + resolver
+    # + the car-list (Type=0) gate at DLL 0.7.48.
+    from app.lo_api import parse_path_lo_version
+    check('path version: live shape parses the third segment (0.7.46)',
+          parse_path_lo_version('orig/clubs/0.7.46/RP17/1.18.0/STEAM/x') == (0, 7, 46), '')
+    check('path version: build suffix stripped (0.7.36-cl1)',
+          parse_path_lo_version('orig/mod/0.7.36-cl1/RP17/1.18.0/STEAM/x') == (0, 7, 36), '')
+    check('path version: non-0 major placeholder rejected (1.0.0)',
+          parse_path_lo_version('orig/mod/1.0.0/mod') is None, '')
+    check('path version: malformed / missing segments -> None',
+          parse_path_lo_version('orig/mod/abc/RP17/1.18.0/STEAM') is None
+          and parse_path_lo_version('orig/mod') is None
+          and parse_path_lo_version('') is None, '')
+    _dv = _RD.__new__(_RD)
+    _dv._current_dll_version = (0, 7, 46)
+    _dv._current_lo_version = (0, 94)  # even a capable-looking UA loses to the path
+    check('effective version: a parseable path version is authoritative over the UA',
+          _dv._effective_lo_version() == (0, 7, 46), '')
+    _dv._current_dll_version = None
+    check('effective version: unparseable path falls back to the UA',
+          _dv._effective_lo_version() == (0, 94), '')
+    _dv._current_dll_version = None
+    _dv._current_lo_version = None
+    check('vehicle restrictions: no version signal -> gated out (safe direction)',
+          _dv._supports_vehicle_restrictions() is False, '')
+    _dv._current_lo_version = (0, 99)  # 2-part public form: no agreed 0.7.48 equivalent
+    check('vehicle restrictions: 2-part mod form never counts (only 3-part DLL form)',
+          _dv._supports_vehicle_restrictions() is False, '')
+    for _dll, _expect in (((0, 7, 47), False), ((0, 7, 48), True), ((0, 7, 49), True)):
+        _dv._current_dll_version = _dll
+        _dv._current_lo_version = None
+        check(f'vehicle restrictions: DLL {_dll[1]}.{_dll[2]} -> {str(_expect).lower()}',
+              _dv._supports_vehicle_restrictions() is _expect, '')
+    # _vehicle_requirements: Type=0 entries served only at DLL >= 0.7.48; below
+    # it the helper returns None and the caller falls back to the class-only
+    # requirement (never a Type=0 entry the game cannot consume).
+    from dr2server.game_data import CONFIRMED_VEHICLE_CLASS_IDS, VEHICLES as _VEHICLES
+    _vid = next(iter(sorted(_VEHICLES)))
+    _vclass = min(CONFIRMED_VEHICLE_CLASS_IDS) if CONFIRMED_VEHICLE_CLASS_IDS else 0
+    _dv._current_dll_version = (0, 7, 48)
+    _reqs = _dv._vehicle_requirements({'settings': {'vehicle_ids': [_vid]}}, _vclass)
+    check('car list: DLL 0.7.48 gets class-first shape + Type=0 entry',
+          _reqs is not None and len(_reqs) == 2
+          and _reqs[0]['Type'] == 1 and int(getattr(_reqs[0]['Value'], 'value', -1)) == _vclass
+          and _reqs[1]['Type'] == 0 and int(getattr(_reqs[1]['Value'], 'value', -1)) == _vid,
+          str(_reqs))
+    _dv._current_dll_version = (0, 7, 47)
+    check('car list: DLL 0.7.47 predates filtering -> class-only fallback (None)',
+          _dv._vehicle_requirements({'settings': {'vehicle_ids': [_vid]}}, _vclass) is None, '')
 
     # 23. home page: site stats + footer social links (backlog #25-#29)
     r = client.get('/')

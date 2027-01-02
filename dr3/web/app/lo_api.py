@@ -195,6 +195,31 @@ def parse_lo_version(user_agent: str) -> Optional[Tuple[int, ...]]:
         return None
 
 
+def parse_path_lo_version(rest: str) -> Optional[Tuple[int, ...]]:
+    """The DLL version the LO DLL stamps into the EgoNet URL path.
+
+    Every EgoNet request arrives as ``/lo/<physics>/<route>/<dll version>/
+    <game rev>/<game version>/<platform>`` (live: ``.../clubs/0.7.46/RP17/
+    1.18.0/STEAM/``).  The DLL assembles the URL itself, so the third
+    segment is the authoritative DLL version — released builds send the
+    game's own ``Codemasters-Egonet`` User-Agent, which carries no LO
+    version at all (the LO suffix on EgoNet routes only starts with DLL
+    0.7.49).  Build builds append a ``-suffix`` (``0.7.36-cl1``).
+    Unparseable segment (placeholder, malformed) → None.
+    """
+    parts = (rest or "").split("/")
+    if len(parts) < 3:
+        return None
+    seg = parts[2].split("-", 1)[0]
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", seg)
+    if not m:
+        return None
+    v = tuple(int(g) for g in m.groups())
+    # DLL versions are 0.x.y — reject anything else (test placeholders like
+    # 1.0.0, the game's own 1.18.0 segment on a malformed path, ...).
+    return v if v[0] == 0 else None
+
+
 def _tt_lb_prepopulate(dispatcher: Any, payload: Dict[str, Any]) -> None:
     """Recover the 4-tuple for a time-trial board id on a dispatcher that did
     not serve the GetLeaderboardId call. The two calls can land in different
@@ -253,9 +278,16 @@ def lo_egonet(rest: str):
 
     dispatcher = _get_dispatcher(token)
     dispatcher._current_physics = physics
-    # Installed LO version (UA suffix) — stamped per request because the
-    # dispatcher is cached per token across requests and workers: it drives
-    # which version-gated keys the served challenge carries.
+    # LO version signals — stamped per request because the dispatcher is
+    # cached per token across requests and workers: they drive which
+    # version-gated keys the served challenge carries.
+    #  - DLL version from the URL path (authoritative: the DLL assembles the
+    #    URL and stamps its own version; the released builds' UA is the
+    #    game's Codemasters-Egonet string with no LO version)
+    #  - User-Agent suffix (Legacy Overhaul/<version> — fallback when the
+    #    path segment is unparseable; from DLL 0.7.49 on it is the primary
+    #    signal on the web routes)
+    dispatcher._current_dll_version = parse_path_lo_version(rest)
     dispatcher._current_lo_version = parse_lo_version(
         request.headers.get("User-Agent", ""))
     if method in ("RaceNetLeaderboard.GetLeaderboardEntries",
