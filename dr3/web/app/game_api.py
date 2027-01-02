@@ -972,6 +972,22 @@ def _best_entry_apply(entry, *, tm, vclass=None, category=None,
                 entry.submitted_at = utcnow()
 
 
+def _best_row_is_stub(entry: TimeTrialEntry) -> bool:
+    """A stub row: filed from a degraded half flush, so every track-content
+    field is the default (no compound, no vehicle class, unknown conditions,
+    no category, no nationality, no ghost). Key fields (car, backfilled
+    track, time) and the run pointer may be set — they are not content. A
+    real record always carries at least one of these (a PostTime placeholder
+    always carries its ghost), so a stub is never a real record wearing
+    defaults."""
+    return (not entry.tyre_compound
+            and (entry.vclass or '0') == '0'
+            and (entry.conditions or '0') == '0'
+            and not entry.category
+            and not entry.nationality_id
+            and not entry.ghost_data_b64)
+
+
 def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
                  category=None, vclass=None, livery_id=None,
                  nationality_id=None,
@@ -1003,7 +1019,19 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
       key pieces skip entirely.
      run_id (the producing StageRun row) follows the same rules: set on new
      rows, replaced when this run becomes the best, absorbed on the equal-ms
-     follow-up — so it always points at the run whose payload is stored."""
+     follow-up — so it always points at the run whose payload is stored.
+
+     run_id identity: the client buffer can flush one run as two records (a
+      full merged half and a degraded RPC-only half when the other half times
+      out in between); the degraded half carries no snapshot track — the layout
+      backfill keys it under the event leg's track id — so its key position
+      differs and the group query below can never see the row the full half
+      filed. Same run_id, different key position = a stub-shaped sibling. One
+      run therefore holds at most ONE best row: the stub collapses into the
+      richer row (which keeps its track key — boards and ghosts are keyed on
+      it) instead of filing a second row. The guard is strict — at most one
+      REAL row among the siblings — so the RX best-lap stamp, which may point
+      several real rows of a group at one run_id, is never touched."""
     if not username or not vehicle_id or not track or not time_ms or time_ms <= 0:
         return
     tm = int(time_ms)
@@ -1012,11 +1040,57 @@ def _upsert_best(username, vehicle_id, track, conditions, time_ms, *,
     # every pre-LO run was original physics).
     if not (isinstance(physics, str) and physics in _PHYSICS_VALUES):
         physics = 'orig'
-    rows = db.session.query(TimeTrialEntry).filter_by(
-        vehicle_id=vehicle_id, track=str(track)[:8],
-        conditions=str(conditions)[:8], username=username,
-        physics=physics).all()
+    key_track = str(track)[:8]
+    key_conditions = str(conditions)[:8]
     splits_json = json.dumps(splits) if isinstance(splits, list) and splits else None
+    # This record itself is stub-shaped (no track content at all) — the
+    # degraded half. A full record always carries at least one content field.
+    incoming_is_stub = (compound == 0
+                        and str(vclass or '0')[:8] == '0'
+                        and key_conditions == '0'
+                        and not category
+                        and not nationality_id
+                        and not ghost_b64)
+    if run_id is not None:
+        # Siblings = rows already filed for THIS run under a different key
+        # position. Same-position rows are the group query's job below.
+        siblings = [r for r in db.session.query(TimeTrialEntry).filter_by(
+            username=username, run_id=run_id).all()
+            if (r.track, r.conditions) != (key_track, key_conditions)
+            and r.vehicle_id == vehicle_id and r.physics == physics
+            and abs((r.stage_time_ms or 0) - tm) <= _BEST_TOL_MS]
+        if siblings:
+            real = [r for r in siblings if not _best_row_is_stub(r)]
+            stubs = [r for r in siblings if _best_row_is_stub(r)]
+            if incoming_is_stub and len(real) == 1:
+                # The degraded half arrives second: absorb the pieces the
+                # keeper lacks (never its stored payload — the run_id is the
+                # same-run signal here, not a time comparison) and drop any
+                # earlier stub siblings. File nothing.
+                keeper = real[0]
+                if splits_json is not None and keeper.splits_json is None:
+                    keeper.splits_json = splits_json
+                if penalties_ms is not None and keeper.penalties_ms is None:
+                    keeper.penalties_ms = int(penalties_ms)
+                if keeper.livery_id is None and livery_id is not None:
+                    keeper.livery_id = livery_id
+                if keeper.using_wheel is None and using_wheel is not None:
+                    keeper.using_wheel = using_wheel
+                if keeper.using_assists is None and using_assists is not None:
+                    keeper.using_assists = using_assists
+                for s in stubs:
+                    db.session.delete(s)
+                return
+            if not incoming_is_stub and not real:
+                # The full record arrives second: drop the stub siblings —
+                # the group query below files the real row under the
+                # snapshot's own key.
+                for s in stubs:
+                    db.session.delete(s)
+    rows = db.session.query(TimeTrialEntry).filter_by(
+        vehicle_id=vehicle_id, track=key_track,
+        conditions=key_conditions, username=username,
+        physics=physics).all()
 
     vessel = None  # this run's unresolved compound=0 placeholder, if any
     if compound > 0:

@@ -1757,6 +1757,93 @@ def main() -> int:
           and _c_splits == [70.0, 71.0] and _c_gh == 'c2libGluZw==',
           f'rows={len(crows)} ms={_c_ms} run={_c_run}')
 
+    # run_id identity: the client buffer can flush one run as TWO records —
+    # the full merged half and a degraded RPC-only half (its twin timed out in
+    # between). The degraded half carries no snapshot track, so the layout
+    # backfill keys it under the event leg's track id — a different key
+    # position the group query can never see the other row under (production
+    # 2027-01-01: 20 twin run_ids in 24 h; the twins are what show up on the
+    # front page without input/tyres/camera). The stub-shaped sibling must
+    # collapse into the richer row instead of filing a twin.
+    with app.app_context():
+        db.session.add(_SR2(username='smokedriver', vehicle_id=33,
+                            track_model_id=40, conditions_id=9, time_ms=700000))
+        db.session.commit()
+        _sr_twin1 = (db.session.query(_SR2).filter_by(
+            username='smokedriver', vehicle_id=33).first().id)
+        # (a) the full merged half lands first, under the snapshot's track
+        _upsert_best('smokedriver', 33, '40', '9', 700000, category=1, vclass=97,
+                      ghost_b64='ZnVs', run_id=_sr_twin1)
+        # the degraded half lands second: no track content at all, backfilled
+        # under a different track id
+        _upsert_best('smokedriver', 33, '41', '0', 700000, run_id=_sr_twin1,
+                      splits=[40.0, 41.0], livery_id=501)
+        tw1 = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=33).all()
+        _tw1n = len(tw1)
+        _tw1_track = tw1[0].track if tw1 else None
+        _tw1_splits = json.loads(tw1[0].splits_json) if tw1 and tw1[0].splits_json else None
+        _tw1_liv = tw1[0].livery_id if tw1 else None
+        for _r in tw1:
+            db.session.delete(_r)
+        db.session.query(_SR2).filter_by(
+            username='smokedriver', vehicle_id=33).delete()
+        db.session.commit()
+    check('bests: run_id twin — degraded half absorbed by the full row (unit)',
+          _tw1n == 1 and _tw1_track == '40' and _tw1_splits == [40.0, 41.0]
+          and _tw1_liv == 501,
+          f'n={_tw1n} tr={_tw1_track} splits={_tw1_splits}')
+
+    with app.app_context():
+        db.session.add(_SR2(username='smokedriver', vehicle_id=34,
+                            track_model_id=42, conditions_id=9, time_ms=800000))
+        db.session.commit()
+        _sr_twin2 = (db.session.query(_SR2).filter_by(
+            username='smokedriver', vehicle_id=34).first().id)
+        # (b) the degraded half lands FIRST: the stub is filed under the
+        # backfilled track; the full half follows under the snapshot's own
+        # track and must delete the stub, filing its row on its own key
+        _upsert_best('smokedriver', 34, '42', '0', 800000, run_id=_sr_twin2)
+        _upsert_best('smokedriver', 34, '43', '9', 800000, category=1, vclass=97,
+                      ghost_b64='ZnVs', splits=[60.0], tyre_compound=8,
+                      run_id=_sr_twin2)
+        tw2 = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=34).all()
+        _tw2n = len(tw2)
+        _tw2 = tw2[0] if tw2 else None
+        _tw2_track = _tw2.track if _tw2 else None
+        _tw2_cond = _tw2.conditions if _tw2 else None
+        _tw2_comp = _tw2.tyre_compound if _tw2 else None
+        for _r in tw2:
+            db.session.delete(_r)
+        db.session.query(_SR2).filter_by(
+            username='smokedriver', vehicle_id=34).delete()
+        db.session.commit()
+    check('bests: run_id twin — late full half deletes the earlier stub (unit)',
+          _tw2n == 1 and _tw2_track == '43' and _tw2_cond == '9' and _tw2_comp == 8,
+          f'n={_tw2n} tr={_tw2_track}/{_tw2_cond} comp={_tw2_comp}')
+
+    with app.app_context():
+        # (c) the guard is strict: when TWO real rows already share the run_id
+        # (the RX best-lap stamp's shape) a further arrival must not delete
+        # anything — it falls through and files under its own key only.
+        _upsert_best('smokedriver', 35, '45', '9', 900000, category=1, vclass=97,
+                      ghost_b64='YX==', run_id=990001)
+        _upsert_best('smokedriver', 35, '45', '10', 900000, category=1, vclass=97,
+                      ghost_b64='YWI=', run_id=990001)
+        _upsert_best('smokedriver', 35, '46', '0', 900000, run_id=990001)
+        tw3 = db.session.query(_Best).filter_by(
+            username='smokedriver', vehicle_id=35).all()
+        _tw3n = len(tw3)
+        _tw3_gh = {r.conditions: r.ghost_data_b64 for r in tw3}
+        for _r in tw3:
+            db.session.delete(_r)
+        db.session.commit()
+    check('bests: run_id twin — multiple real rows are never merged (unit)',
+          _tw3n == 3 and _tw3_gh.get('9') == 'YX=='
+          and _tw3_gh.get('10') == 'YWI=',
+          f'n={_tw3n} gh={_tw3_gh}')
+
     # The boot backfill must merge an orphaned placeholder into its existing
     # per-compound sibling (the production 2026-11-21 crash loop) instead of
     # violating the unique key: keep the strictly faster time, one row remains.
