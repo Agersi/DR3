@@ -788,13 +788,20 @@ class RpcDispatcher:
                         multi_event_ids.add(club_events[0].get("id", ""))
                     continue
 
-            # Emit the Club entry ONCE per club (outside the event loop)
+            # Emit the Club entry ONCE per club (outside the event loop).
+            # IsUpcoming: the web API only serves a club's upcoming events when
+            # it has no live one, so a future start on any served event means
+            # the whole club lists as upcoming (not already running).
             clubs_egonet.append(
                 Club(
                     id=club_int_id,
                     name=club_name,
                     creator_name=creator,
                     amount_of_events=len(club_events),
+                    is_upcoming=any(
+                        self._event_starts_in_future(wevt)
+                        for wevt in club_events
+                    ),
                     description=wclub.get("description", "") or "",
                     member_count=len(wclub.get("members", []) or []),
                 ).to_egonet()
@@ -931,6 +938,19 @@ class RpcDispatcher:
             visible=now - 172800, start=now - 86400,
             last_entry=now + 86400, end=now + 86400,
         )
+
+    @staticmethod
+    def _event_starts_in_future(wevt: Dict[str, Any]) -> bool:
+        """True when the championship's start is still ahead (an unparseable or
+        missing start is treated as live, matching ``_window_for``'s
+        now-relative fallback).  Drives the Club entry's ``IsUpcoming`` flag —
+        the game's clubs screen keys its started/upcoming state off it, so a
+        scheduled championship must carry True or it lists as already running."""
+        try:
+            start_ep = RpcDispatcher._epoch_utc(wevt["start_time"])
+        except (KeyError, ValueError, TypeError):
+            return False
+        return start_ep > int(time.time())
 
     @staticmethod
     def _stage_lb(chal_id: int, event_index: int, stage_index: int) -> int:
@@ -1161,6 +1181,13 @@ class RpcDispatcher:
             # window; progress decides which leg is active.
             active = self._active_event_index(layout, ep)
             entry_window = None  # whole-championship window
+        # Club entry's IsUpcoming (the game's clubs screen keys its
+        # started/upcoming state off this flag, not the challenge window):
+        # True while the served window's start is still ahead.
+        if entry_window is not None:
+            is_upcoming = entry_window.start > int(time.time())
+        else:
+            is_upcoming = self._window_for(wevt).start > int(time.time())
 
         # The served challenge must require the ACTIVE leg's class: a Rally
         # Season may give each rally its own vehicle class (the top-level
@@ -1208,6 +1235,7 @@ class RpcDispatcher:
         club_egonet = Club(
             id=club_int_id, name=club_name, creator_name=creator,
             amount_of_events=num_events, event_index=active,
+            is_upcoming=is_upcoming,
             description=description, member_count=member_count,
         ).to_egonet()
         # vehicle_ids is a championship-level setting; when set it replaces the
