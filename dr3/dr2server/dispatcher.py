@@ -2374,8 +2374,9 @@ class RpcDispatcher:
         vanishing, or worse, showing a partial time as a finish. The result is
         sorted clean-finishers-first, then by total (the web board's
         ``(dnf, score)`` order), so a DNF can never outrank a real finisher on
-        the capped board; its TimeDiff is zeroed at the call site for the same
-        reason (a negative diff would render it faster than the winner).
+        the capped board; its TimeDiff is floored at 1ms at the call site for
+        the same reason (a negative diff would render it faster than the
+        winner, and zero would render it tied with the winner).
         """
         kept: List[Dict[str, Any]] = []
         start_stage_index = max(0, start_stage_index)
@@ -2741,11 +2742,14 @@ class RpcDispatcher:
                 vehicle_id = 0
             uname = e.get("username", "Unknown")
             acc = stable_account_id(uname)
-            # A DNF row's real partial time can sit BELOW the leader's total;
-            # a negative TimeDiff would render it faster than the winner, so
-            # capped DNF rows show zero diff (the web board leaves them blank).
-            diff_ms = 0 if (use_partial and e.get("partial_dnf")) \
-                else total_ms - leader_ms
+            diff_ms = total_ms - leader_ms
+            if use_partial and e.get("partial_dnf"):
+                # A DNF row's real partial time can sit BELOW the leader's
+                # total; a negative TimeDiff would render it faster than the
+                # winner, and zero renders it tied with the winner — so keep
+                # the real gap when positive and floor the rest at 1ms (the
+                # web board leaves DNF diffs blank).
+                diff_ms = max(1, diff_ms)
             egonet_entries.append({
                 "Presence": {
                     "Name": uname,
