@@ -2637,6 +2637,10 @@ def profile(username):
         records = driver_stage_records(user.username)
     except Exception:
         records = {'overall': [], 'in_class': []}
+    record_totals = {
+        'overall': sum(row['count'] for row in records.get('overall', ())),
+        'in_class': sum(row['count'] for row in records.get('in_class', ())),
+    }
     stat_tiles = [
         {'value': f"{stats.get('runs', 0):,}", 'label': 'Stages driven'},
         {'value': f"{stats.get('distance_km', 0):,.1f} km", 'label': 'Distance via DR3'},
@@ -2646,7 +2650,7 @@ def profile(username):
         stat_tiles.append({'value': f"{stats['sessions']:,}", 'label': 'Sessions'})
     return render_template(
         'dr2_profile.html', target=user, stats=stats, records=records,
-        stat_tiles=stat_tiles)
+        record_totals=record_totals, stat_tiles=stat_tiles)
 
 
 def _preview_current_user():

@@ -2832,6 +2832,27 @@ def main() -> int:
           'Records' in prof_html and 'Fastest in class' in prof_html
           and 'Fastest overall' in prof_html, '')
 
+    # Records totals row: a table that lists records carries a tfoot total
+    # equal to its listed stage rows; a table with no records emits no tfoot.
+    def _rec_total(tid):
+        i = prof_html.find(f'<tbody id="{tid}">')
+        if i == -1:
+            return None
+        j = prof_html.index('</tbody>', i)
+        body = prof_html[i:j]
+        seg = prof_html[j:prof_html.index('</table>', j)]
+        stages = body.count('class="vf-stage"')
+        m = re.search(r'class="vf-total".*?is-num">(\d+)<', seg, re.S)
+        return (stages, int(m.group(1)) if m else None)
+
+    _ic = _rec_total('rec-class-body')
+    _ov = _rec_total('rec-overall-body')
+    check('profile: Records totals row matches the listed stage count per table',
+          _ic is not None and _ov is not None
+          and ((_ic[0] == 0 and _ic[1] is None) or _ic[0] == _ic[1])
+          and ((_ov[0] == 0 and _ov[1] is None) or _ov[0] == _ov[1]),
+          f'in_class={_ic} overall={_ov}')
+
     # Play counters render as chips on one row after the table.
     r = client.post('/account', data={
         'action': 'profile', 'display_name': 'Smoke Driver',

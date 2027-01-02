@@ -403,6 +403,10 @@ a.dr3-stat:hover .dr3-stat__value { color: var(--dr2-red); }
 .dr3-fastest .vf-stage a:hover,
 .dr3-fastest .vf-stage.is-focused a { color: var(--dr2-ink); background: rgba(255, 255, 255, .04); }
 
+/* Profile Records tables: total row under the per-location lists */
+.dr3-fastest .vf-total td { font-weight: 700; text-transform: uppercase; color: var(--w-80); }
+.dr3-fastest .vf-total .is-num { color: var(--dr2-red); }
+
 .dr3-distance { margin-top: calc(20 * var(--px)); width: 100%; }
 .dr3-distance td:first-child { padding: 0; }
 .dr3-distance .dr3-distlink { display: flex; align-items: center; gap: calc(6 * var(--px)); width: 100%; height: 100%; box-sizing: border-box; padding: 0 calc(9 * var(--px)); color: var(--w-100); text-decoration: none; }

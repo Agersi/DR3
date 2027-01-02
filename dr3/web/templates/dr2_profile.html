@@ -102,6 +102,9 @@
               <tr><td colspan="2" class="dim">No stages yet.</td></tr>
               {% endfor %}
             </tbody>
+            {% if record_totals.in_class %}
+            <tfoot><tr class="vf-total"><td>Total</td><td class="is-num">{{ record_totals.in_class }}</td></tr></tfoot>
+            {% endif %}
           </table>
         </div>
 
@@ -119,6 +122,9 @@
               <tr><td colspan="2" class="dim">No stages yet.</td></tr>
               {% endfor %}
             </tbody>
+            {% if record_totals.overall %}
+            <tfoot><tr class="vf-total"><td>Total</td><td class="is-num">{{ record_totals.overall }}</td></tr></tfoot>
+            {% endif %}
           </table>
         </div>
       </div>
