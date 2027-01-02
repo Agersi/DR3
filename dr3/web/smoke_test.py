@@ -6459,6 +6459,316 @@ def main() -> int:
     check('car list: DLL 0.7.47 predates filtering -> class-only fallback (None)',
           _dv._vehicle_requirements({'settings': {'vehicle_ids': [_vid]}}, _vclass) is None, '')
 
+    # 21g. X-LO-Board (DLL 0.7.50+): the request header lists the board
+    # features the build can render ("stage, class, splits, all"); the reply
+    # header carries the SUBSET DR3 actually applied, in request order. No
+    # request header -> byte-identical pre-0.7.50 replies (old-DLL invariant).
+    # Direct-dispatch pins (the loopback REST is unreachable under the test
+    # client, so seed the in-memory maps + a fake api_client). Real track
+    # ids: 672 -> 900000 ms game limit, 673 -> 1800000 (the item-8 DNF caps).
+    import threading as _th
+
+    class _FakeBoardApi:
+        """api_client stub answering only what the board paths call."""
+
+        def __init__(self, entries, wevt, bogeys, tt_entries=()):
+            self._entries = entries
+            self._wevt = wevt
+            self._bogeys = bogeys
+            self._tt = list(tt_entries)
+
+        def get_leaderboard_full(self, event_id, physics=None):
+            return self._entries, self._bogeys
+
+        def get_time_trial_leaderboard(self, vclass, track,
+                                       conditions, category, physics=None):
+            return self._tt
+
+        def get_event(self, event_id):
+            return self._wevt
+
+        def resolve_location_id(self, name):
+            return None  # unknown location -> never rallycross
+
+        def submit_stage(self, **kw):
+            raise AssertionError('board pins must not pre-persist (PlayerBest>0)')
+
+        def test_token(self):
+            return None
+
+    def _mk_board_disp(api):
+        d = _RD.__new__(_RD)
+        d.api_client = api
+        d._tt_lb_map = {}
+        d._challenge_event_map = {1_000_000: 'evt-smoke-board'}
+        d._challenge_subevent_map = {}
+        d._club_id_map = {}
+        d._clubs_snapshot = None
+        d._my_username = None
+        d._current_physics = None
+        d._lo_board_features = []
+        d._lo_board_reply = None
+        d._state_lock = _th.Lock()
+        return d
+
+    # Two-stage multi-mode championship; stage 2 (user-facing) = flat
+    # ordinal 1 = lb_id base*10 + 1. alice finishes both stages; bob DNFs
+    # stage 2 (stored close-out 120000); dave never attempted stage 2 (his
+    # capped total fills it with the 1800000 bogey -> 1890000).
+    _WEVT_B = {
+        'settings': {'mode': 'multi'},
+        'events': [{'location': 'Smoke', 'stages': [
+            {'name': 'S1', 'track_id': 672},
+            {'name': 'S2', 'track_id': 673},
+        ]}],
+    }
+    _ENTRIES_B = [
+        {'username': 'alice', 'vehicle_id': 1, 'nationality_id': 5, 'rank': 1,
+         'total_time_ms': 300000, 'stages': [
+             {'time_ms': 100000, 'penalties_ms': 0, 'race_status': 0,
+              'splits': [25.0, 30.25]},
+             {'time_ms': 200000, 'penalties_ms': 0, 'race_status': 0,
+              'splits': [66.666, 66.666, 66.668]}]},
+        {'username': 'bob', 'vehicle_id': 2, 'nationality_id': 6, 'rank': 2,
+         'total_time_ms': 225000, 'stages': [
+             {'time_ms': 105000, 'penalties_ms': 0, 'race_status': 0,
+              'splits': [25.5, 30.0]},
+             {'time_ms': 120000, 'penalties_ms': 0, 'race_status': 1,
+              'splits': [60.0]}]},
+        {'username': 'dave', 'vehicle_id': 3, 'nationality_id': 7, 'rank': 3,
+         'total_time_ms': 90000, 'stages': [
+             {'time_ms': 90000, 'penalties_ms': 0, 'race_status': 0}]},
+    ]
+    _BOGEYS_B = [900000, 1800000]
+    _LB_S2 = 10_000_001  # base*10 + flat ordinal 1
+
+    # PB view (SortCumulative=false): ranked by this stage's time, only rows
+    # with a result on it; the DNF row carries the item-8 synthetic time
+    # (slowest finisher + 10% = 220000, below the 1800000 limit) and
+    # per-sector LoSplits in integer ms.
+    _db = _mk_board_disp(_FakeBoardApi(_ENTRIES_B, _WEVT_B, _BOGEYS_B))
+    _db._lo_board_features = ['stage', 'splits']
+    _res = _db._leaderboard({'LeaderboardId': _LB_S2, 'SortCumulative': False,
+                             'PlayerBest': 0})
+    _be = _res['Entries']
+    check('lo board stage view (PB): only this stage\'s rows, clean first, DNF synthetic',
+          _res.get('ok') is True and _res['TotalEntries'] == 2
+          and [_e['Presence']['Name'] for _e in _be] == ['alice', 'bob']
+          and [_e['Rank'] for _e in _be] == [1, 2]
+          and [_e['PersonalBest'].value for _e in _be] == [200000, 220000],
+          f"entries={[(e['Presence']['Name'], e['PersonalBest'].value) for e in _be]}")
+    check('lo board stage view (PB): TimeDiff vs fastest + CumulativeBest/Diff over shown rows',
+          [_e['TimeDiff'].value for _e in _be] == [0, 20000]
+          and [_e['CumulativeBest'].value for _e in _be] == [300000, 225000]
+          and [_e['CumulativeDiff'].value for _e in _be] == [75000, 1],
+          f"rows={[(e['Presence']['Name'], e['TimeDiff'].value, e['CumulativeDiff'].value) for e in _be]}")
+    check('lo board stage view (PB): LoSplits = stored seconds * 1000 rounded (penalty in last)',
+          _be[0]['LoSplits'] == [66666, 66666, 66668]
+          and _be[1]['LoSplits'] == [60000],
+          f"splits={[_e.get('LoSplits') for _e in _be]}")
+    check('lo board stage view (PB): reply header = applied subset (stage, splits)',
+          _db._lo_board_reply == 'stage, splits', f"reply={_db._lo_board_reply!r}")
+
+    # Cumulative view (SortCumulative=true): every attempted row stays,
+    # un-attempted rows score PB 0 / TimeDiff 0, and "splits" is NOT applied
+    # (it only comes with an explicit SortCumulative=false).
+    _db2 = _mk_board_disp(_FakeBoardApi(_ENTRIES_B, _WEVT_B, _BOGEYS_B))
+    _db2._lo_board_features = ['stage', 'splits']
+    _res2 = _db2._leaderboard({'LeaderboardId': _LB_S2, 'SortCumulative': True,
+                               'PlayerBest': 0})
+    _ce = _res2['Entries']
+    check('lo board stage view (CB): capped order kept, un-attempted rows score PB 0',
+          _res2['TotalEntries'] == 3
+          and [_e['Presence']['Name'] for _e in _ce] == ['alice', 'bob', 'dave']
+          and [_e['PersonalBest'].value for _e in _ce] == [200000, 220000, 0]
+          and [_e['TimeDiff'].value for _e in _ce] == [0, 20000, 0]
+          and [_e['CumulativeBest'].value for _e in _ce] == [300000, 225000, 1890000]
+          and [_e['CumulativeDiff'].value for _e in _ce] == [75000, 1, 1665000],
+          f"rows={[(e['Presence']['Name'], e['PersonalBest'].value, e['CumulativeBest'].value, e['CumulativeDiff'].value) for e in _ce]}")
+    check('lo board stage view (CB): no LoSplits without explicit false; reply = stage only',
+          all('LoSplits' not in _e for _e in _ce)
+          and _db2._lo_board_reply == 'stage',
+          f"keys={[sorted(_e.keys()) for _e in _ce]} reply={_db2._lo_board_reply!r}")
+
+    # No request header: the legacy shape is byte-identical — PB mirrors the
+    # capped partial total, no CumulativeDiff key anywhere, no LoSplits, and
+    # no reply stashed.
+    _db3 = _mk_board_disp(_FakeBoardApi(_ENTRIES_B, _WEVT_B, _BOGEYS_B))
+    _res3 = _db3._leaderboard({'LeaderboardId': _LB_S2, 'PlayerBest': 0})
+    _le = _res3['Entries']
+    _LEGACY_KEYS = {'Presence', 'PersonalBest', 'CumulativeBest', 'TimeDiff',
+                    'Rank', 'VehicleId', 'IsFounder', 'IsVIP', 'Nationality',
+                    'GhostAvailable', 'LiveryId'}
+    check('lo board no header: legacy stage board unchanged (partial totals, no new keys)',
+          _res3['TotalEntries'] == 3
+          and all(set(_e.keys()) == _LEGACY_KEYS for _e in _le)
+          and [_e['PersonalBest'].value for _e in _le] == [300000, 225000, 1890000]
+          and [_e['TimeDiff'].value for _e in _le] == [0, 1, 1590000]
+          and _db3._lo_board_reply is None,
+          f"keys={[sorted(_e.keys()) for _e in _le]}")
+
+    # The "stage" feature never applies to a non-stage board (event-level id
+    # = base + 900000): even with the header, the legacy shape stands.
+    _db4 = _mk_board_disp(_FakeBoardApi(_ENTRIES_B, _WEVT_B, _BOGEYS_B))
+    _db4._lo_board_features = ['stage', 'splits']
+    _res4 = _db4._leaderboard({'LeaderboardId': 1_900_000, 'PlayerBest': 0})
+    _ee = _res4['Entries']
+    check('lo board stage feature: event-level board stays legacy (no CumulativeDiff)',
+          _res4['TotalEntries'] == 3
+          and all('CumulativeDiff' not in _e and 'LoSplits' not in _e for _e in _ee)
+          and _db4._lo_board_reply is None,
+          f"keys={[sorted(_e.keys()) for _e in _ee]} reply={_db4._lo_board_reply!r}")
+
+    # Championship standings (Clubs.GetChampionshipLeaderboard) apply no board
+    # features at all — the reply stays empty whatever the request listed.
+    _db5 = _mk_board_disp(_FakeBoardApi(_ENTRIES_B, _WEVT_B, _BOGEYS_B))
+    _db5._lo_board_features = ['stage', 'splits', 'all']
+    _res5 = _db5._clubs_leaderboard({'ClubId': 123, 'StartRank': 0, 'Limit': 50})
+    check('lo board championship standings: no features, empty reply',
+          _res5.get('ok') is True and _db5._lo_board_reply is None,
+          f"reply={_db5._lo_board_reply!r}")
+
+    # Item-8 DNF scoring, the two no-finisher cases: with a known game limit
+    # (track 673) the synthetic time IS the limit; with an unknown one
+    # (track_id 0 -> no CSV row) the stored close-out time stands.
+    _WEVT_DNF = {
+        'settings': {'mode': 'multi'},
+        'events': [{'location': 'Smoke', 'stages': [
+            {'name': 'S1', 'track_id': 673},
+            {'name': 'S2', 'track_id': 673},
+        ]}],
+    }
+    _ENTRIES_DNF = [
+        {'username': 'carol', 'vehicle_id': 4, 'nationality_id': 8, 'rank': 1,
+         'total_time_ms': 140000, 'stages': [
+             {'time_ms': 90000, 'penalties_ms': 0, 'race_status': 0,
+              'splits': []},
+             {'time_ms': 50000, 'penalties_ms': 0, 'race_status': 1,
+              'splits': []}]},
+    ]
+    _dbd = _mk_board_disp(_FakeBoardApi(_ENTRIES_DNF, _WEVT_DNF, [900000, 1800000]))
+    _dbd._lo_board_features = ['stage', 'splits']
+    _rd1 = _dbd._leaderboard({'LeaderboardId': _LB_S2, 'SortCumulative': False,
+                             'PlayerBest': 0})
+    check('lo board item-8: no finisher + known limit -> the limit is the DNF time',
+          _rd1['TotalEntries'] == 1
+          and _rd1['Entries'][0]['PersonalBest'].value == 1800000
+          and _rd1['Entries'][0]['LoSplits'] == [],
+          f"rows={[(e['Presence']['Name'], e['PersonalBest'].value, e.get('LoSplits')) for e in _rd1['Entries']]}")
+    _dbd2 = _mk_board_disp(_FakeBoardApi(
+        _ENTRIES_DNF, {'settings': {'mode': 'multi'}, 'events': [
+            {'location': 'Smoke', 'stages': [
+                {'name': 'S1', 'track_id': 0}, {'name': 'S2', 'track_id': 0}]}]},
+        [900000, 1800000]))
+    _dbd2._lo_board_features = ['stage', 'splits']
+    _rd2 = _dbd2._leaderboard({'LeaderboardId': _LB_S2, 'SortCumulative': False,
+                               'PlayerBest': 0})
+    check('lo board item-8: no finisher + unknown limit -> stored close-out time',
+          _rd2['TotalEntries'] == 1
+          and _rd2['Entries'][0]['PersonalBest'].value == 50000
+          and _rd2['Entries'][0]['LoSplits'] == [],
+          f"rows={[(e['Presence']['Name'], e['PersonalBest'].value) for e in _rd2['Entries']]}")
+
+    # An empty LoSplits list must survive the response sanitize + the EgoNet
+    # encode/decode round-trip (the DLL reads [] as "no splits stored").
+    from app.lo_api import _sanitize_egonet_value
+    _san = _sanitize_egonet_value({'LoSplits': [], 'Presence': {'Name': 'x'}})
+    _enc = encode_stream({'LoSplits': []})
+    check('lo board: empty LoSplits [] survives sanitize + egonet round-trip',
+          _san == {'LoSplits': [], 'Presence': {'Name': 'x'}}
+          and decode_stream(_enc).get('LoSplits') == [], str(_san))
+
+    # TT boards on the /lo/all/ merged view: "all" swaps the "Name [SIM]"
+    # suffix for a plain name + LoPhysics, "splits" adds LoSplits — and
+    # "all" is listed on MOD-CONTENT boards only (ids 14,000,000-14,089,999).
+    _TT_B = [
+        {'username': 'alice', 'stage_time_ms': 50000, 'vehicle_id': 1,
+         'livery_id': 0, 'nationality_id': 5, 'rank': 1, 'physics': 'orig',
+         'splits': [25.0, 25.0], 'has_ghost': False},
+        {'username': 'bob', 'stage_time_ms': 51000, 'vehicle_id': 2,
+         'livery_id': 0, 'nationality_id': 6, 'rank': 2, 'physics': 'sim',
+         'splits': [25.5, 25.5], 'has_ghost': False},
+    ]
+    _dtt = _mk_board_disp(_FakeBoardApi([], _WEVT_B, [], tt_entries=_TT_B))
+    _dtt._tt_lb_map = {14_000_001: (109, 672, 1, 0), 5_000_001: (109, 673, 1, 0)}
+    _dtt._current_physics = 'all'
+    _dtt._lo_board_features = ['splits', 'all']
+    _r1 = _dtt._leaderboard({'LeaderboardId': 14_000_001, 'SortCumulative': False})
+    _t1 = _r1['Entries']
+    check('lo board TT (all): plain Name + LoPhysics replaces the [TAG] suffix, LoSplits in ms',
+          [(_e['Presence']['Name'], _e.get('LoPhysics')) for _e in _t1]
+          == [('alice', 'orig'), ('bob', 'sim')]
+          and [_e['LoSplits'] for _e in _t1] == [[25000, 25000], [25500, 25500]]
+          and _dtt._lo_board_reply == 'splits, all',
+          f"rows={[(e['Presence']['Name'], e.get('LoPhysics'), e.get('LoSplits')) for e in _t1]}")
+    _dtt._lo_board_features = []
+    _dtt._lo_board_reply = None
+    _r2 = _dtt._leaderboard({'LeaderboardId': 14_000_001})
+    _t2 = _r2['Entries']
+    check('lo board TT no header: [TAG] suffix kept, no LoPhysics/LoSplits, empty reply',
+          [_e['Presence']['Name'] for _e in _t2] == ['alice [ORIG]', 'bob [SIM]']
+          and all('LoPhysics' not in _e and 'LoSplits' not in _e for _e in _t2)
+          and _dtt._lo_board_reply is None,
+          f"names={[e['Presence']['Name'] for e in _t2]}")
+    _dtt._lo_board_features = ['all', 'splits']
+    _dtt._lo_board_reply = None
+    _r3 = _dtt._leaderboard({'LeaderboardId': 5_000_001, 'SortCumulative': False})
+    # "all" still APPLIES (plain name + LoPhysics) — the DLL lists it because
+    # the request carried it; only the REPLY omits it (no All view exists on
+    # vanilla-band boards), so the DLL won't render the model from it.
+    check('lo board TT: "all" never listed on a vanilla-band board id (rows still carry it)',
+          _dtt._lo_board_reply == 'splits'
+          and _r3['Entries'][0]['Presence']['Name'] == 'alice'
+          and _r3['Entries'][0].get('LoPhysics') == 'orig',
+          f"reply={_dtt._lo_board_reply!r} "
+          f"rows={[(e['Presence']['Name'], e.get('LoPhysics')) for e in _r3['Entries']]}")
+
+    # Reply-header plumbing over HTTP: the request header is stamped onto the
+    # cached per-token dispatcher, and the board replies carry the applied
+    # subset back (an empty board still lists what it WOULD have applied —
+    # the loopback REST is unreachable, so entries are empty here).
+    r = client.post('/lo/all/mod/0.7.50/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers,
+                             'X-EgoNet-Function':
+                             'RaceNetLeaderboard.GetLeaderboardEntries',
+                             'X-LO-Board': 'splits, all'},
+                    data=encode_stream({'LeaderboardId': Int64(_tt_lb_id),
+                                        'SortCumulative': False}))
+    with _cache_lock:
+        _bd_entry = _dispatcher_cache.get(token)
+    _bdisp = _bd_entry[0] if _bd_entry else None
+    check('lo board HTTP: X-LO-Board reply header = applied subset (splits, all)',
+          r.status_code == 200 and r.headers.get('X-EgoNet-Result') == '0'
+          and r.headers.get('X-LO-Board') == 'splits, all'
+          and _bdisp is not None
+          and _bdisp._tt_lb_map.get(_tt_lb_id) == (109, 672, 1, 0),
+          f"status={r.status_code} hdr={r.headers.get('X-LO-Board')!r} "
+          f"map={getattr(_bdisp, '_tt_lb_map', None)}")
+    r = client.post('/lo/all/mod/0.7.50/RP17/1.18.0/STEAM/x',
+                    headers={**lo_headers,
+                             'X-EgoNet-Function':
+                             'RaceNetLeaderboard.GetLeaderboardEntries'},
+                    data=encode_stream({'LeaderboardId': Int64(_tt_lb_id)}))
+    check('lo board HTTP: no request header -> no reply header (old-DLL invariant)',
+          r.status_code == 200 and 'X-LO-Board' not in r.headers,
+          f"hdr={r.headers.get('X-LO-Board')!r}")
+
+    # game_api: the TT board entries now carry their stored per-sector
+    # splits (seconds) for the dispatcher's LoSplits conversion — the
+    # fastest mirror e2e row above is the fixture (44750 ms, splits
+    # [14.0, 30.75]).
+    r = client.get('/api/game/time-trial-leaderboard?vclass=101&track=673'
+                   '&conditions=1', headers=headers)
+    _tb_entries = (r.get_json() or {}).get('entries') or []
+    _tb_mirpilot = [e for e in _tb_entries if e.get('username') == 'mirpilot']
+    check('tt board REST: entries carry stored splits (seconds list, [] when none)',
+          r.status_code == 200 and len(_tb_entries) >= 1
+          and all(isinstance(e.get('splits'), list) for e in _tb_entries)
+          and len(_tb_mirpilot) == 1
+          and _tb_mirpilot[0]['splits'] == [14.0, 30.75]
+          and _tb_mirpilot[0]['stage_time_ms'] == 44750,
+          f"status={r.status_code} rows={[(e.get('username'), e.get('splits')) for e in _tb_entries]}")
+
     # 23. home page: site stats + footer social links (backlog #25-#29)
     r = client.get('/')
     html = r.get_data(as_text=True)

@@ -2227,6 +2227,21 @@ def _tt_board_rows(vclass: int, track: int, conditions: int,
     return rows[:limit] if limit is not None else rows
 
 
+def _tt_entry_splits(e: TimeTrialEntry) -> list:
+    """The row's stored per-sector splits (SECONDS, penalty in the last
+    sector) as a list; [] when the row has none (old rows / runs the game
+    never sent them for). Feeds the DLL's LoSplits field (the dispatcher
+    emits it only on X-LO-Board "splits" requests — DLL 0.7.50+)."""
+    if e.splits_json:
+        try:
+            loaded = json.loads(e.splits_json)
+            if isinstance(loaded, list) and loaded:
+                return loaded
+        except (ValueError, TypeError):
+            pass
+    return []
+
+
 @game_api_bp.route('/api/game/time-trial-leaderboard')
 @csrf.exempt  # type: ignore[untyped-decorator]
 @game_auth_required
@@ -2264,6 +2279,7 @@ def api_game_time_trial_leaderboard():
             # GhostCar.Download serves the row's stored ghost — tell the game
             # which rows have one (it skips the rest).
             'has_ghost': bool(e.ghost_data_b64),
+            'splits': _tt_entry_splits(e),
         })
     return jsonify({'ok': True, 'entries': entries, 'total': len(entries)})
 

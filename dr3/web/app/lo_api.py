@@ -59,6 +59,14 @@ _ALL_READONLY_METHODS = frozenset({
     "GhostCar.Download",
     "TimeTrial.GetLeaderboardId",
 })
+# The board reads that can carry the reply X-LO-Board header (the features
+# DR3 actually applied to that board — DLL 0.7.50+ feature-detects from it).
+_BOARD_METHODS = frozenset({
+    "RaceNetLeaderboard.GetLeaderboardEntries",
+    "RaceNetLeaderboard.GetFriendsEntries",
+    "Clubs.GetChampionshipLeaderboard",
+    "Clubs.GetChampionshipFriendsLeaderboard",
+})
 _CATALOGUE_VERSION = "1.18.0"
 _LOOPBACK_API = os.environ.get("DR3_LOOPBACK_API", "http://127.0.0.1:8001")
 _DISPATCHER_TTL_S = 300.0
@@ -78,15 +86,23 @@ def _sanitize_egonet_value(value: Any) -> Any:
     return value
 
 
-def _egonet_response(body: bytes, result: str) -> Response:
+def _egonet_response(body: bytes, result: str,
+                     board_features: Optional[str] = None) -> Response:
+    headers = {
+        "X-EgoNet-Result": result,
+        "X-EgoNet-Catalogue-Version": _CATALOGUE_VERSION,
+    }
+    if board_features:
+        # The board features DR3 actually applied to this reply — a
+        # request-order subset of the X-LO-Board request list (DLL 0.7.50+
+        # reads it back; older DLLs ignore it, like the other X-EgoNet-*
+        # headers).
+        headers["X-LO-Board"] = board_features
     return Response(
         body,
         status=200,
         content_type="text/html",
-        headers={
-            "X-EgoNet-Result": result,
-            "X-EgoNet-Catalogue-Version": _CATALOGUE_VERSION,
-        },
+        headers=headers,
     )
 
 
@@ -290,6 +306,15 @@ def lo_egonet(rest: str):
     dispatcher._current_dll_version = parse_path_lo_version(rest)
     dispatcher._current_lo_version = parse_lo_version(
         request.headers.get("User-Agent", ""))
+    # X-LO-Board request header (DLL 0.7.50+): the board features this build
+    # can render ("stage, class, splits, all"), kept in sent order because
+    # the reply lists the applied subset in the same order. The board
+    # handlers stash the subset they actually apply in _lo_board_reply;
+    # reset first so a cached dispatcher never answers with a stale header.
+    dispatcher._lo_board_features = [
+        f.strip().lower() for f in
+        request.headers.get("X-LO-Board", "").split(",") if f.strip()]
+    dispatcher._lo_board_reply = None
     if method in ("RaceNetLeaderboard.GetLeaderboardEntries",
                   "RaceNetLeaderboard.GetFriendsEntries"):
         _tt_lb_prepopulate(dispatcher, payload)
@@ -352,4 +377,7 @@ def lo_egonet(rest: str):
         del result["result_code"]
     _lo_debug_dump(method, physics, route, gt.user.username, status,
                    req=payload, resp=result)
+    if method in _BOARD_METHODS:
+        return _egonet_response(encode_stream(result), status,
+                                board_features=dispatcher._lo_board_reply)
     return _egonet_response(encode_stream(result), status)

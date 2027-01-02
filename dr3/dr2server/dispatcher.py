@@ -269,6 +269,17 @@ class RpcDispatcher:
         # /lo/ channel; None = unparseable segment.  The DLL assembles the
         # URL itself, so a parseable value is the authoritative DLL version.
         self._current_dll_version: Optional[tuple] = None
+        # Board features this DLL build can render, parsed from the
+        # X-LO-Board request header ("stage, class, splits, all" — DLL
+        # 0.7.50+). Ordered as sent (the reply subset keeps that order);
+        # empty list = no header (older DLL) = reply unchanged. Stamped per
+        # request by the /lo/ channel, like the version signals above.
+        self._lo_board_features: List[str] = []
+        # The features DR3 actually applies to the board just served (a
+        # request-order subset of _lo_board_features), stashed by the board
+        # handlers for this request; the /lo/ channel turns it into the
+        # reply X-LO-Board header. None/empty = no header on the reply.
+        self._lo_board_reply: Optional[str] = None
         # The most recent GetLeaderboardId request — used by PostTime to
         # recover the 4-tuple (VehicleClassId is absent in PostTime params).
         self._last_tt_request: Optional[tuple] = None
@@ -2387,6 +2398,24 @@ class RpcDispatcher:
         return True, rs == 0
 
     @staticmethod
+    def _losplits_ms(splits: Any) -> List[int]:
+        """Stored per-sector splits (SECONDS, penalty in the last sector) as
+        the integer-millisecond list the DLL's LoSplits field wants: each
+        sector ×1000 rounded, at most 12 values, nothing stored -> []. The
+        DLL does the cumulative sums itself (P1 = s1, P2 = s1 + s2)."""
+        out: List[int] = []
+        if isinstance(splits, (list, tuple)):
+            for s in splits:
+                try:
+                    v = int(round(float(s) * 1000))
+                except (TypeError, ValueError):
+                    continue
+                out.append(max(0, v))
+                if len(out) >= 12:
+                    break
+        return out
+
+    @staticmethod
     def _cap_entries_at_stage(
         entries: List[Dict[str, Any]],
         cutoff_stage_index: int,
@@ -2504,6 +2533,25 @@ class RpcDispatcher:
                 print(f"[LB] get_time_trial_leaderboard raised: {exc}")
                 entries = []
 
+            # X-LO-Board (DLL 0.7.50+): "all" swaps the merged board's
+            # "Name [SIM]" suffix for a plain name + LoPhysics key (the DLL
+            # renders the model itself, in the player's language); "splits"
+            # adds per-sector LoSplits to every row when the game's own
+            # SortCumulative field is false (it always is on TT boards). No
+            # header → the reply is byte-identical to pre-0.7.50.
+            feats = self._lo_board_features
+            sort_cum = params.get("SortCumulative")
+            sort_cum = getattr(sort_cum, "value", sort_cum)
+            want_splits = "splits" in feats and sort_cum is False
+            all_carry_physics = "all" in feats and board_physics == "all"
+            applied: set = set()
+            if want_splits:
+                applied.add("splits")
+            # "all" is listed on MOD-CONTENT boards only (ids 14,000,000 –
+            # 14,089,999): vanilla TT boards have no All view.
+            if "all" in feats and 14_000_000 <= lb_id <= 14_089_999:
+                applied.add("all")
+
             egonet_entries = []
             leader_ms = entries[0].get("stage_time_ms", 0) if entries else 0
             for e in entries:
@@ -2514,12 +2562,19 @@ class RpcDispatcher:
                 rank    = int(e.get("rank", 0))
                 uname   = e.get("username", "Unknown")
                 acc     = stable_account_id(uname)
-                if board_physics == "all":
+                row: Dict[str, Any] = {}
+                if all_carry_physics:
+                    # Plain Name + LoPhysics — the DLL strips the key before
+                    # the game reads the reply (same as it strips physics).
+                    row["LoPhysics"] = str(e.get("physics") or "").lower()
+                elif board_physics == "all":
                     # The merged board tags each line with the model its best
                     # came from: "Name [SIM]".
                     tag = str(e.get("physics") or "").upper()
                     if tag:
                         uname = f"{uname} [{tag}]"
+                if want_splits:
+                    row["LoSplits"] = self._losplits_ms(e.get("splits"))
                 egonet_entries.append({
                     "Presence": {
                         "Name": uname,
@@ -2540,7 +2595,10 @@ class RpcDispatcher:
                     # the game skips rows without one.
                     "GhostAvailable": bool(e.get("has_ghost")),
                     "LiveryId":       UInt32(lid),
+                    **row,
                 })
+            self._lo_board_reply = (
+                ", ".join(f for f in feats if f in applied) or None)
             player_rank = self._player_rank_in(egonet_entries)
             return {
                 "ok": True,
@@ -2757,57 +2815,192 @@ class RpcDispatcher:
             source = entries
             use_partial = False
 
-        def row_total(e: Dict[str, Any]) -> int:
-            if use_partial:
-                return int(e["partial_total_ms"])
-            if cap_physics is None and bogeys:
-                # Uncapped full-event board without a physics scope: the stored
-                # total is a raw sum that counts DNF partials as finishes —
-                # score the web's adjusted total instead. Physics-scoped rows
-                # already carry their filtered (bogey-adjusted) total in
-                # total_time_ms.
-                return self._adjusted_total(e, bogeys)
-            return int(e.get("total_time_ms", 0) or 0)
+        # X-LO-Board (DLL 0.7.50+): the "stage" feature re-shapes a
+        # STAGE-LEVEL club board into the DLL's Stage view. Both its views
+        # carry this stage's PersonalBest + TimeDiff on every row, and
+        # CumulativeBest/CumulativeDiff become the championship total up to
+        # and including this stage (the legacy shape below mirrors
+        # PersonalBest into CumulativeBest). SortCumulative=true keeps today's
+        # ranking (by that cumulative total); SortCumulative=false ranks by
+        # this stage's time and lists only the rows with a result on it —
+        # DNF rows scored by the item-8 synthetic time. "splits" (also only
+        # with SortCumulative=false) adds per-sector LoSplits. Event-level
+        # boards (no stage index) and no-header requests keep the legacy
+        # shape byte-identical.
+        feats = self._lo_board_features
+        sort_cum = params.get("SortCumulative")
+        sort_cum = getattr(sort_cum, "value", sort_cum)
+        stage_view = "stage" in feats and stage_index_for_lb is not None
+        want_splits = stage_view and "splits" in feats and sort_cum is False
+        pb_ranking = stage_view and sort_cum is False
 
-        leader_ms = row_total(source[0]) if source else 0
+        if not stage_view:
+            def row_total(e: Dict[str, Any]) -> int:
+                if use_partial:
+                    return int(e["partial_total_ms"])
+                if cap_physics is None and bogeys:
+                    # Uncapped full-event board without a physics scope: the
+                    # stored total is a raw sum that counts DNF partials as
+                    # finishes — score the web's adjusted total instead.
+                    # Physics-scoped rows already carry their filtered
+                    # (bogey-adjusted) total in total_time_ms.
+                    return self._adjusted_total(e, bogeys)
+                return int(e.get("total_time_ms", 0) or 0)
 
-        egonet_entries = []
-        for i, e in enumerate(source):
-            total_ms = row_total(e)
-            vehicle_id = e.get("vehicle_id", 0)
-            if not isinstance(vehicle_id, int):
-                vehicle_id = 0
-            uname = e.get("username", "Unknown")
-            acc = stable_account_id(uname)
-            diff_ms = total_ms - leader_ms
-            if use_partial and e.get("partial_dnf"):
-                # A DNF row's real partial time can sit BELOW the leader's
-                # total; a negative TimeDiff would render it faster than the
-                # winner, and zero renders it tied with the winner — so keep
-                # the real gap when positive and floor the rest at 1ms (the
-                # web board leaves DNF diffs blank).
-                diff_ms = max(1, diff_ms)
-            egonet_entries.append({
-                "Presence": {
-                    "Name": uname,
-                    "IsCrossPlatform": False,
-                    "NetworkId": Int64(0),
-                    "EgoNetId": Int64(acc),
-                    "AccountRef": Int64(acc),
-                },
-                "PersonalBest":   Int64(total_ms),
-                "CumulativeBest": Int64(total_ms),
-                "TimeDiff":       Int64(diff_ms),
-                "Rank":           (i + 1) if use_partial else e.get("rank", i + 1),
-                "VehicleId":      UInt32(vehicle_id),
-                "IsFounder":      False,
-                "IsVIP":          False,
-                # Game nationality ids are passed through as-is: the game
-                # renders its own flag from them (backlog 40).
-                "Nationality":    UInt32(int(e.get("nationality_id", 0) or 0)),
-                "GhostAvailable": False,
-                "LiveryId":       UInt32(0),
-            })
+            leader_ms = row_total(source[0]) if source else 0
+
+            egonet_entries = []
+            for i, e in enumerate(source):
+                total_ms = row_total(e)
+                vehicle_id = e.get("vehicle_id", 0)
+                if not isinstance(vehicle_id, int):
+                    vehicle_id = 0
+                uname = e.get("username", "Unknown")
+                acc = stable_account_id(uname)
+                diff_ms = total_ms - leader_ms
+                if use_partial and e.get("partial_dnf"):
+                    # A DNF row's real partial time can sit BELOW the
+                    # leader's total; a negative TimeDiff would render it
+                    # faster than the winner, and zero renders it tied with
+                    # the winner — so keep the real gap when positive and
+                    # floor the rest at 1ms (the web board leaves DNF diffs
+                    # blank).
+                    diff_ms = max(1, diff_ms)
+                egonet_entries.append({
+                    "Presence": {
+                        "Name": uname,
+                        "IsCrossPlatform": False,
+                        "NetworkId": Int64(0),
+                        "EgoNetId": Int64(acc),
+                        "AccountRef": Int64(acc),
+                    },
+                    "PersonalBest":   Int64(total_ms),
+                    "CumulativeBest": Int64(total_ms),
+                    "TimeDiff":       Int64(diff_ms),
+                    "Rank":           (i + 1) if use_partial else e.get("rank", i + 1),
+                    "VehicleId":      UInt32(vehicle_id),
+                    "IsFounder":      False,
+                    "IsVIP":          False,
+                    # Game nationality ids are passed through as-is: the game
+                    # renders its own flag from them (backlog 40).
+                    "Nationality":    UInt32(int(e.get("nationality_id", 0) or 0)),
+                    "GhostAvailable": False,
+                    "LiveryId":       UInt32(0),
+                })
+        else:
+            flat = stage_index_for_lb
+            limit_ms = self._stage_limit_for_flat(event_id, flat)
+
+            def _stage_at(e: Dict[str, Any]) -> Tuple[bool, bool, int, Any]:
+                """(attempted, finished, time_ms+penalties_ms, splits) of the
+                viewed stage for one entry, physics-scoped like the board."""
+                stages = e.get("stages") or []
+                s = stages[flat] if flat < len(stages) else None
+                attempted, finished = self._stage_state(s, cap_physics)
+                t = 0
+                sp: Any = []
+                if attempted:
+                    t = (int(s.get("time_ms", 0) or 0)
+                         + int(s.get("penalties_ms", 0) or 0))
+                    sp = s.get("splits") or []
+                return attempted, finished, t, sp
+
+            # Item-8 DNF scoring (Dec 31 decision): a DNF row's stage time is
+            # the slowest finisher + 10%, never above the game's per-stage
+            # limit (the CSV value; 0 = unknown — e.g. mod routes — in which
+            # case the +10% stands uncapped). While nobody has finished, the
+            # game's limit applies; without a known limit the stored
+            # close-out time is all there is to show.
+            finish_times: List[int] = []
+            for e in entries:
+                a, f, t, _sp = _stage_at(e)
+                if a and f and t > 0:
+                    finish_times.append(t)
+            dnf_ms: Optional[int] = None
+            if finish_times:
+                dnf_ms = int(round(max(finish_times) * 1.1))
+                if limit_ms > 0:
+                    dnf_ms = min(dnf_ms, limit_ms)
+            elif limit_ms > 0:
+                dnf_ms = limit_ms
+            fastest = min(finish_times) if finish_times else None
+
+            view_rows: List[Dict[str, Any]] = []
+            for e in source:
+                attempted, finished, t, sp = _stage_at(e)
+                if not attempted:
+                    if pb_ranking:
+                        continue  # the PB view lists this stage's results only
+                    pb, is_dnf = 0, False
+                elif finished:
+                    pb, is_dnf = t, False
+                else:
+                    # DNF on this stage: the item-8 synthetic time (falling
+                    # back to the stored close-out time when the synthetic
+                    # is undefined — no finishers and no known limit).
+                    pb, is_dnf = (dnf_ms if dnf_ms is not None else t), True
+                view_rows.append({
+                    "e": e,
+                    "dnf": is_dnf,
+                    "pb": pb,
+                    "cb": int(e.get("partial_total_ms", 0) or 0),
+                    "stage_diff": (max(0, pb - fastest)
+                                   if pb > 0 and fastest is not None
+                                   else 0),
+                    "cum_dnf": bool(e.get("partial_dnf")),
+                    "splits": self._losplits_ms(sp) if want_splits else None,
+                })
+            if pb_ranking:
+                # Clean finishers first, then the DNF rows — each by stage
+                # time, mirroring the capped board's (dnf, total) order.
+                view_rows.sort(key=lambda r: (r["dnf"], r["pb"]))
+            # The cumulative leader is the best total among the rows THIS
+            # view actually shows (the PB view drops the un-attempted rows).
+            leader_cb = min(r["cb"] for r in view_rows) if view_rows else 0
+
+            egonet_entries = []
+            for i, r in enumerate(view_rows):
+                e = r["e"]
+                uname = e.get("username", "Unknown")
+                acc = stable_account_id(uname)
+                vehicle_id = e.get("vehicle_id", 0)
+                if not isinstance(vehicle_id, int):
+                    vehicle_id = 0
+                cb = r["cb"]
+                cum_diff = cb - leader_cb
+                if r["cum_dnf"]:
+                    # Same rationale as the legacy DNF floor: a negative gap
+                    # would render the row ahead of the cumulative leader.
+                    cum_diff = max(1, cum_diff)
+                row: Dict[str, Any] = {"CumulativeDiff": Int64(cum_diff)}
+                if r["splits"] is not None:
+                    row["LoSplits"] = r["splits"]
+                egonet_entries.append({
+                    "Presence": {
+                        "Name": uname,
+                        "IsCrossPlatform": False,
+                        "NetworkId": Int64(0),
+                        "EgoNetId": Int64(acc),
+                        "AccountRef": Int64(acc),
+                    },
+                    "PersonalBest":   Int64(r["pb"]),
+                    "CumulativeBest": Int64(cb),
+                    "TimeDiff":       Int64(r["stage_diff"]),
+                    "Rank":           i + 1,
+                    "VehicleId":      UInt32(vehicle_id),
+                    "IsFounder":      False,
+                    "IsVIP":          False,
+                    "Nationality":    UInt32(int(e.get("nationality_id", 0) or 0)),
+                    "GhostAvailable": False,
+                    "LiveryId":       UInt32(0),
+                    **row,
+                })
+            applied = {"stage"}
+            if want_splits:
+                applied.add("splits")
+            self._lo_board_reply = (
+                ", ".join(f for f in feats if f in applied) or None)
+
         player_rank = self._player_rank_in(egonet_entries)
         return {
             "ok": True,
@@ -3763,6 +3956,46 @@ class RpcDispatcher:
             return int((stages[stage_index] or {}).get("track_id"))
         except (TypeError, ValueError):
             return None
+
+    def _stage_limit_for_flat(self, event_id: str, flat: int) -> int:
+        """The game's per-stage time limit (the item-8 DNF cap) for one FLAT
+        stage ordinal of a web event, in ms. 0 when unresolvable: mod routes
+        have no CSV row, unknown track ids do not, and a rallycross stage
+        without a lap count cannot be capped (stage_limits semantics)."""
+        if self.api_client is None or not event_id or flat < 0:
+            return 0
+        try:
+            ev = self.api_client.get_event(event_id)
+        except Exception:
+            return 0
+        if not ev:
+            return 0
+        offset = 0
+        for leg in self._events_of(ev):
+            stages = leg.get("stages") or []
+            n = len(stages)
+            if flat < offset + n:
+                ws = stages[flat - offset] or {}
+                try:
+                    tid = int(ws.get("track_id") or 0)
+                except (TypeError, ValueError):
+                    tid = 0
+                if not tid:
+                    return 0
+                laps: Optional[int] = None
+                try:
+                    if self._leg_is_rx(ev, leg):
+                        raw_laps = leg.get("rx_laps")
+                        plan = rallycross_stage_plan(
+                            n, laps=max(1, int(raw_laps))
+                            if raw_laps is not None else None)
+                        laps = plan[flat - offset][1] \
+                            if flat - offset < len(plan) else None
+                except (TypeError, ValueError):
+                    laps = None
+                return stage_limit_ms(tid, laps=laps)
+            offset += n
+        return 0
 
     def _club_stage_open_on(self, track_id: int) -> bool:
         """True when a club stage on this track has been begun but not yet
